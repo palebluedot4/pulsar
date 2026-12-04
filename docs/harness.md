@@ -86,7 +86,8 @@ evaluates only plugins.
   golangci-lint, Markdown, YAML and JSON via Prettier, Markdown also via
   markdownlint, shell via shfmt, one file at a time
 - **Evidence:** Vendor practice: what must happen every time is a hook
-  (Anthropic, `docs/research/ai-development.md`); untested
+  (Anthropic, `docs/research/ai-development.md`); tested
+  (`internal/harness`)
 
 ### Prettier and `markdownlint-cli2` in `make check`
 
@@ -226,7 +227,8 @@ evaluates only plugins.
 - **Evidence:** Maintainer's decision (#5), after the survey in
   `docs/research/evals.md`; tool chosen in #97
   (`docs/research/mutation-testing-tools.md`); scores in
-  `docs/mutation-testing.md`
+  `docs/mutation-testing.md`; `scripts/mutation-exec.sh` tested
+  (`internal/harness`)
 
 ### `golangci-lint` configuration
 
@@ -791,3 +793,10 @@ None yet.
   is removed. The bundled review's cap of three rounds is now vendor
   practice as well as the maintainer's decision, and the Claude review
   workflow records what #1 must settle before turning it on.
+- Every harness script a control relies on is now tested in
+  `internal/harness`, not only those that had failed before: the format
+  hook, against recorders in place of its formatters, and
+  `scripts/mutation-exec.sh`, on mutants of a scratch module that are
+  killed, live, do not compile, time out or find the database full. A
+  control's evidence then includes that its script does what the control
+  says.

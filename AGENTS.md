@@ -28,7 +28,7 @@ sandbox; if one is missing, say so rather than installing it.
 | `cmd/pulsar/`                                                     | `main` and `run`; wiring, signals, shutdown. Tests drive `run`.                                              |
 | `internal/`                                                       | Packages split by domain, never by layer, never `util`.                                                      |
 | `internal/cmd/`                                                   | Repository tools, e.g. `repocheck`.                                                                          |
-| `internal/harness/`                                               | Tests for the harness scripts that have failed before: the Stop hook, the commit check and the plugin setup. |
+| `internal/harness/`                                               | Tests for the harness scripts: the Claude Code hooks, the commit check, the plugin setup, the mutant runner. |
 | `plugins/`                                                        | Skills packaged as plugins, each with its eval cases and `results.md`.                                       |
 | `conformance/`                                                    | The conformance suite's stack, configuration and expected results; see its README.                           |
 | `tools/go.mod`, `package.json`                                    | Pinned Go and Node tools for the gates.                                                                      |
