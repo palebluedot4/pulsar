@@ -780,9 +780,9 @@ None yet.
   for doc comments that are full sentences; removed `intrange`, which
   `modernize` duplicates, and `paralleltest`, which none of the 30 runs
   and no authority asks for (the tests stay parallel; `tparallel` still
-  checks them); and excluded gosec's G103, G204 and G304 heuristics with the
-  `common-false-positives` preset, as 16 of the 30 do, which made eight
-  `//nolint:gosec` directives unused.
+  checks them); and excluded gosec's G103 and G304 heuristics, and G204's
+  message for a plain variable, with the `common-false-positives` preset,
+  as 16 of the 30 do, which made eight `//nolint:gosec` directives unused.
 - Controls are written as a section each, with Kind, Why and Evidence as
   a list, in place of one table: Prettier aligns a table's columns, so an
   edit that widened one cell re-padded all 30 rows, where a section's edit

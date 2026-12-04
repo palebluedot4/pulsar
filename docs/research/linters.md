@@ -492,8 +492,9 @@ directive; `sloglint`'s `no-global: all` and `context: scope` and
      - nolintlint
 
 +  exclusions:
-+    # gosec's G103, G204 and G304 heuristics; G702 and G703 still trace
-+    # tainted input to a command or a path. See docs/research/linters.md.
++    # gosec's G103 and G304 heuristics, and G204's message for a plain
++    # variable; G204's other messages, G702 and G703 still report. See
++    # docs/research/linters.md.
 +    presets:
 +      - common-false-positives
 +
