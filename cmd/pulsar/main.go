@@ -15,6 +15,7 @@
 //	pulsar
 //	pulsar keys rotate
 //	pulsar client-secret
+//	pulsar version
 //
 // `pulsar keys rotate` stores a new signing key and exits. Every replica
 // publishes the key in its JWK Set at its next reload, and signs with it
@@ -33,6 +34,9 @@
 // client_secret, for the Client to authenticate with, and
 // client_secret_hash, for the registry file. It reads no configuration,
 // and nothing but its output holds the secret.
+//
+// `pulsar version` prints the version pulsar was built as, and the server
+// logs it when it starts listening.
 //
 // Configuration is read from the environment:
 //
@@ -85,6 +89,13 @@ const (
 	idleTimeout       = 120 * time.Second
 )
 
+// version is what the build names this build: the Dockerfile sets it to
+// `git describe --tags --always --dirty` with -ldflags
+// "-X main.version=...". A build that
+// does not set it, such as go run, reports "(devel)", as Go's build
+// information does for a module built without a version.
+var version = "(devel)"
+
 // shutdownTimeout bounds how long in-flight requests may take to finish once
 // shutdown begins.
 const shutdownTimeout = 10 * time.Second
@@ -98,7 +109,7 @@ func main() {
 }
 
 // usage is the command line pulsar accepts.
-const usage = "usage: pulsar [keys rotate | client-secret]"
+const usage = "usage: pulsar [keys rotate | client-secret | version]"
 
 // run runs the command that args name: with none, it starts the server
 // and blocks until ctx is canceled or a signal arrives. Its parameters
@@ -110,6 +121,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, _ io.Re
 	case "client-secret":
 		// It needs no configuration, and does not wait on anything.
 		return printClientSecret(stdout)
+	case "version":
+		_, err := fmt.Fprintln(stdout, version)
+		return err
 	case "", "keys rotate":
 	default:
 		return fmt.Errorf("unknown command %q; %s", command, usage)
@@ -197,7 +211,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, _ io.Re
 		}
 		serveErr <- srv.Serve(ln)
 	}()
-	logger.InfoContext(ctx, "listening", "addr", ln.Addr().String(), "tls", tlsConfig != nil)
+	logger.InfoContext(ctx, "listening", "addr", ln.Addr().String(), "tls", tlsConfig != nil, "version", version)
 
 	// Migrate and load the signing keys, report the result on startErr,
 	// and then, if both succeeded, reload the keys and delete the records

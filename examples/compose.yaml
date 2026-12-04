@@ -33,6 +33,8 @@ services:
   pulsar:
     build:
       context: ..
+      args:
+        VERSION: ${PULSAR_VERSION:?run through make examples}
     environment:
       PULSAR_ADDR: ":8080"
       PULSAR_ISSUER: http://127.0.0.1:9080
