@@ -2,6 +2,7 @@ package harness
 
 import (
 	"bytes"
+	"cmp"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +28,9 @@ func TestMutationExec(t *testing.T) {
 		want   int
 		// out is what stdout must begin with; empty means nothing printed.
 		out string
+		// timeout bounds the mutant's test run; long unless the case
+		// times out on purpose, so that a loaded machine fails no other.
+		timeout string
 	}{
 		{
 			name:   "killed",
@@ -45,10 +49,11 @@ func TestMutationExec(t *testing.T) {
 			want:   2,
 		},
 		{
-			name:   "timed out",
-			mutant: "package p\n\nfunc F() string { for {} }\n",
-			want:   3,
-			out:    "TIMED OUT ",
+			name:    "timed out",
+			mutant:  "package p\n\nfunc F() string { for {} }\n",
+			want:    3,
+			out:     "TIMED OUT ",
+			timeout: "2s",
 		},
 		{
 			name:   "database out of connections",
@@ -82,7 +87,7 @@ func TestMutationExec(t *testing.T) {
 				"MUTATE_CHANGED="+mutant,
 				"MUTATE_ORIGINAL="+filepath.Join(dir, "p.go"),
 				"MUTATE_PACKAGE=./",
-				"MUTATION_TEST_TIMEOUT=2s",
+				"MUTATION_TEST_TIMEOUT="+cmp.Or(tt.timeout, "2m"),
 				"GOWORK=off",
 				"GOFLAGS=",
 			)
