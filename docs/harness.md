@@ -514,3 +514,13 @@ None yet.
   keeps; their commit names them. The re2js override is removed:
   markdownlint 0.42.2 depends on re2js 2.9.1, so its condition for removal
   holds.
+- From a survey of the golangci-lint configurations of 30 Go projects
+  (`docs/research/linters.md`), on 2026-12-03: pulsar already ran every
+  linter a majority of them runs, and none an authority rejects. Added
+  `godot`, since Go Code Review Comments and Google's style guide ask
+  for doc comments that are full sentences; removed `intrange`, which
+  `modernize` duplicates, and `paralleltest`, which none of the 30 runs
+  and no authority asks for (the tests stay parallel; `tparallel` still
+  checks them); and excluded gosec's G103, G204 and G304 heuristics with the
+  `common-false-positives` preset, as 16 of the 30 do, which made eight
+  `//nolint:gosec` directives unused.

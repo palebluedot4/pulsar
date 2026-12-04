@@ -17,7 +17,7 @@ import (
 // minimum of 19 MiB over two passes in one lane, with the next 16 bytes
 // as its salt and a 32-byte tag, in the PHC string format the registry
 // parses.
-func TestNewClientSecret(t *testing.T) { //nolint:paralleltest // cryptotest.SetGlobalRandom affects the whole process.
+func TestNewClientSecret(t *testing.T) {
 	cryptotest.SetGlobalRandom(t, 1)
 	random := make([]byte, 32+16)
 	_, _ = rand.Read(random) // crypto/rand.Read never returns an error.

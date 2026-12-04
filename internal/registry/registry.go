@@ -396,7 +396,7 @@ type endUserEntry struct {
 
 // Load reads and parses the registry file at path.
 func Load(path string) (*Registry, error) {
-	data, err := os.ReadFile(path) //nolint:gosec // G304: the operator names the file to read.
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
