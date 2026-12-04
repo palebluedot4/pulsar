@@ -23,7 +23,7 @@ jobs:
     # Bumped by hand, with a changelog entry in docs/harness.md.
     services:
       postgres:
-        image: postgres:17.11@sha256:653186fe15006c099d2fb3bc1d8461c1dee9d036c43f2e5fdaf4f22e5e601876
+        image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           # A throwaway server reachable only from this job, so trust
           # authentication, and no password in this file.

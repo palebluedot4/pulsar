@@ -509,3 +509,8 @@ None yet.
 - Maintainer's decision, on 2026-12-03: Dependabot proposes version
   updates monthly instead of weekly, with the same seven-day cooldown.
   Security updates are not scheduled, so their timing is unchanged.
+- Tools and images bumped by hand on 2026-12-03 and 2026-12-04, each to
+  its newest release at least seven days old, the cooldown Dependabot
+  keeps; their commit names them. The re2js override is removed:
+  markdownlint 0.42.2 depends on re2js 2.9.1, so its condition for removal
+  holds.
