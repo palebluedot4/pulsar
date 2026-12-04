@@ -10,7 +10,7 @@ implements is quoted under an ID, and a test cites the IDs it proves.
 
 > [!IMPORTANT]
 > pulsar is a reference implementation, not for production use. The scope
-> below is implemented, and development paused on 2026-11-11. Security
+> below is implemented, and no features are planned beyond it. Security
 > reports are welcome, as [SECURITY.md](SECURITY.md) describes.
 
 ## Evidence
@@ -148,8 +148,7 @@ Resource Servers verify access tokens themselves, against the JWK Set.
 [docs/harness.md](docs/harness.md) lists every control on them and the
 evidence for each, and [docs/research/](docs/research/) holds the dated
 surveys the decisions rest on. Since #66, each pull request's description
-but Dependabot's records what its three reviews found, fixed and left
-unchanged.
+but Dependabot's records what its reviews found, fixed and left unchanged.
 
 ## Verifying it
 

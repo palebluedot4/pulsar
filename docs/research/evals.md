@@ -94,8 +94,9 @@ Sources: <https://platform.claude.com/docs/en/agents-and-tools/agent-skills/over
 Anthropic's guidance for a skill or plugin someone else wrote is a trust
 decision and an audit of what it runs, not an eval. No source found tells a
 user to re-evaluate a third-party skill's effectiveness (UNVERIFIED
-absence). Whether the bundled `/security-review` uses the same prompt as the
-open-source action is **UNVERIFIED**.
+absence). The bundled `/security-review` is the open-source action's
+command with three changes, as [review-loop.md](review-loop.md) found on
+2026-12-03.
 
 ### The harness as a whole
 
@@ -408,8 +409,10 @@ sense, the layer the review vendors above report most of their figures
 from. Proposals:
 
 - `claude -p --output-format json` reports `total_cost_usd`, a client-side
-  estimate, and a session ID (headless documentation). Whether it reports
-  `num_turns` is still **UNVERIFIED**, as #4 says.
+  estimate, and a session ID (headless documentation). The Agent SDK's
+  result message, which `stream-json` output ends with, has `num_turns`;
+  that `json` output carries it is still **UNVERIFIED**
+  ([recheck](unverified-recheck.md)).
 - Beside cost and turns, record per run what the vendors record per review:
   findings per review control, how many were fixed and how many declined,
   and whether the maintainer asked for changes after the reviews, as

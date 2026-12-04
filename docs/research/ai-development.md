@@ -5,7 +5,8 @@ Google, then AWS, with IETF/OpenID specifications governing the product itself.
 Anything not confirmed against a primary source is marked **UNVERIFIED**.
 Five claims were corrected on 2026-11-09, after `docs/research/evals.md`
 rechecked them against their sources, and more on 2026-11-11, listed under
-"Corrected 2026-11-11" below.
+"Corrected 2026-11-11" below. Rechecked on 2026-12-03 for what changed
+since; see "Rechecked 2026-12-03".
 
 ## The one-line consensus
 
@@ -120,8 +121,8 @@ task), among "Common approaches that don't shine".
 
 ### How to grow a harness
 
-- "You don't need to configure everything up front." Start with CLAUDE.md and
-  add extensions as triggers appear.
+- "Start with CLAUDE.md for project conventions, then add other extensions
+  as specific triggers come up."
   <https://code.claude.com/docs/en/features-overview>
 
   | Trigger                                   | Add              |
@@ -136,7 +137,7 @@ task), among "Common approaches that don't shine".
   harness subtraction is part of the practice.
 - Steering blog (Michael Segner, 2026-06-18): "Keep CLAUDE.md under 200 lines,
   give it an owner, and review changes to it like code."
-  <https://claude.com/blog/steering-claude-code-skills-hooks-rules-subagents-and-more>
+  <https://claude.com/resources/articles/steering-claude-code-skills-hooks-rules-subagents-and-more>
 - When a repo already uses AGENTS.md, Claude Code reads it via a CLAUDE.md that
   imports it. AGENTS.md was donated to the Linux Foundation's Agentic AI
   Foundation on 2025-12-09 alongside MCP; AWS, Google, Microsoft, Anthropic and
@@ -310,17 +311,21 @@ returns 403). <https://openai.com/index/harness-engineering/>
 - When to add a rule, from the best-practices guide rather than the AGENTS.md
   page: "When Codex makes the same mistake twice, ask it for a retrospective
   and update `AGENTS.md`." <https://learn.chatgpt.com/guides/best-practices>
-- Code review flags only P0/P1 issues; review rules live in AGENTS.md.
-  <https://learn.chatgpt.com/docs/third-party/github.md>
+- Code review flags only P0/P1 issues; review rules live in "a
+  `## Code Review Rules` section" of the AGENTS.md "closest to the code the
+  rules govern". <https://learn.chatgpt.com/docs/third-party/github.md>
 - "A Practical Approach to Verifying Code at Scale" (2025-12-01): accepted
   "modestly reduced recall in exchange for high signal quality"; the reviewer
   is "a support tool, not a replacement for careful judgment".
   <https://alignment.openai.com/scaling-code-verification/>
 - ExecPlans: a `PLANS.md` format with living sections — Progress, Surprises &
   Discoveries, Decision Log, Outcomes & Retrospective — self-contained and
-  ending in demonstrably working behavior.
+  ending in demonstrably working behavior. The cookbook marks the recipe
+  "archived and may reference outdated models or APIs".
   <https://developers.openai.com/cookbook/articles/codex_exec_plans>
-- Best practices: "only schedule work that already runs reliably by hand".
+- Best practices: "Once a workflow is stable, you can schedule Codex to run
+  it in the background for you"; among common mistakes, "Scheduling a
+  recurring task before it's reliable manually".
   <https://learn.chatgpt.com/guides/best-practices>
 
 ## Google and AWS, briefly
@@ -339,8 +344,8 @@ returns 403). <https://openai.com/index/harness-engineering/>
   <https://kiro.dev/docs/specs/>
 - Being retired or superseded, so not to be featured: Amazon Q Developer
   (end of support 2027-04-30, succeeded by Kiro); Jules (read-only from
-  2026-11-11); Gemini CLI (folded into Antigravity CLI); the awslabs Terraform
-  MCP server (superseded by HashiCorp's).
+  2026-11-11, winding down on 2026-12-31); Gemini CLI (folded into Antigravity
+  CLI); the awslabs Terraform MCP server (removed in favor of HashiCorp's).
 - Real-need MCP servers for an AWS deployment: the AWS MCP Server (GA
   2026-05-06) and HashiCorp's terraform-mcp-server.
 
@@ -502,6 +507,126 @@ the same model; every source below was read again on 2026-11-11.
   #92 observed.
 - **PromptPwnd.** The condition under which Claude Code's action is
   exposed was missing.
+
+## Rechecked 2026-12-03
+
+Rechecked against the sources by a session that had not written them, in
+the same model; every source below was read on 2026-12-03. The bundled
+reviews, Claude Code's changelog from 2.1.319 to 2.1.335 and where a
+per-change procedure goes are in `docs/research/review-loop.md`, not
+repeated here.
+
+Corrected above:
+
+- **Features overview.** "You don't need to configure everything up front"
+  is no longer on the page; its current wording is quoted.
+- **OpenAI scheduling.** "only schedule work that already runs reliably by
+  hand" was a paraphrase in quotation marks, absent also from the page as
+  archived on 2026-11-04; the page's own words are quoted.
+- **Smaller fixes.** The Codex review rules' section name; the ExecPlans
+  recipe is marked archived (already so in a 2026-11-01 snapshot); Jules
+  winds down on 2026-12-31 (<https://jules.google/docs/changelog/>, entry
+  of 2026-10-29); awslabs removed its Terraform MCP server on 2026-04-17,
+  "terraform-mcp-server (-> HashiCorp official)" (awslabs/mcp `092e7ca`);
+  the steering post moved to `claude.com/resources/articles/`.
+
+New or changed since 2026-11-04:
+
+- **Claude Code best practices** now open with "tell Claude what it can't
+  see, give it a check to run, and enforce the rules that can't have
+  exceptions". "What you can stop doing" lists "Describe your architecture
+  and file layout in `CLAUDE.md`", because "Claude reads the repo itself.
+  Only write down what isn't in there", and "Use subagents to protect your
+  context window", though "Subagents are still great for parallel work, keeping
+  noisy output out of your way, and independent review". When these rows
+  were added is **UNVERIFIED**; the 2026-11-04 survey did not record them.
+  <https://code.claude.com/docs/en/best-practices>
+- **"How the Claude Code team thinks about verification"** (Addy Osmani,
+  2026-11-16): "If a check is still failing after three rounds, Claude
+  stops and brings in a human." "Adding a second, more expensive, reviewer
+  on top of the primary one is often a worse approach than tuning the
+  primary. Instead, we have a REVIEW.md". "If a change can modify the check
+  that judges it, the check is broken." Tests on finishing: "You can
+  enforce this with a hook that runs the tests when Claude finishes, or a
+  /goal". <https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/>
+- **"Solving code review at Anthropic"** (Osmani, Lunt, Wang, 2026-10-15,
+  missed by the 2026-11-04 survey): before a pull request "one hunts for
+  bugs, one simplifies the diff, and one checks the behavior end to end",
+  with security "A separate pass"; "A round cap. After three rounds, the
+  reviewer asks the author to step back and reconsider the approach";
+  "Every finding has to be answered. You either fix it or resolve the
+  thread with a reason"; "An agent's approval never counts as a person's".
+  <https://claude.dev/blog/solving-code-review-at-anthropic>
+- **"The enterprise guide to securing coding agents"** (Anthropic,
+  2026-11-23): "Pin dependencies to specific versions, with automated
+  upgrade pull requests"; "Handle MCP servers, plugins, and skills the same
+  way, and use marketplace allowlisting"; a repository's `CLAUDE.md` is a
+  dependency that deserves "the review you give a package".
+  <https://claude.com/resources/articles/enterprise-guide-to-securing-coding-agents>
+- **`sandbox.autoAllowBashIfSandboxed`**: "Default: `false`. Before
+  v2.1.324, the default was `true`". pulsar sets it to `true` explicitly,
+  so nothing here changes. <https://code.claude.com/docs/en/settings-reference>
+- **Subagents** nest: "By default, a subagent can spawn subagents of its
+  own, up to three layers below the main conversation"; "To keep one subagent from spawning
+  while nesting is on, such as a reviewer that should stay read-only, omit
+  `Agent` from its `tools` list". <https://code.claude.com/docs/en/sub-agents>
+- **`claude-code-action`'s `docs/security.md`** (commits of 2026-11-20 to
+  2026-11-24): files the workflow's inputs name now come from the base
+  branch, but "`Makefile` … stays at the PR head. If a hook … in your
+  base-branch `.claude/settings.json` runs … a `make` target … that
+  command resolves through files the pull request supplies"; it advises
+  self-contained hook commands. Pull requests from forks are skipped by
+  default (#2114, 2026-11-23).
+  <https://github.com/anthropics/claude-code-action/blob/main/docs/security.md>
+- **anthropic.com/engineering/** pages now redirect (308) to
+  `/research/`; the links above still resolve.
+- **Kiro reviewer (Preview)** (2026-12-01): "Ask Kiro to review your
+  changes before you open a pull request"; "Fix until clean: Kiro fixes the
+  findings and reviews again until nothing blocks, then opens the pull
+  request." <https://kiro.dev/changelog/>
+- **OpenAI**: no new guidance on harnesses or `AGENTS.md` found since
+  2026-11-04 (UNVERIFIED absence); the Codex changelog adds product
+  features, such as hooks that "can set `onFailure` to `block`" (CLI
+  0.173.0, 2026-12-02). <https://learn.chatgpt.com/docs/changelog>
+
+Confirmed as written: the 200-line target and native `AGENTS.md` from
+v2.1.277 (memory); the trigger rows (features overview); the Stop hook's
+cap of eight and `stop_hook_active` (hooks guide); `/goal`; auto mode's 3
+and 20 blocks; `--max-turns` and `--max-budget-usd` in print mode; the
+skill authoring limits and "Create evaluations BEFORE writing extensive
+documentation"; plugin declaration, auto-update and the refresh before an
+install; `allowUnsandboxedCommands` defaulting to `true` and
+`enableWeakerNetworkIsolation`'s warning; `claude plugin eval`; the GitHub
+Actions and telemetry pages; Code Review's find, verify, rank; the
+engineering posts cited above, none revised; the harness engineering post
+(Wayback snapshot of 2026-11-28); Codex's `AGENTS.md` page, 32 KiB cap and
+"same mistake twice"; Conductor; Amazon Q Developer's 2027-04-30 end of
+support; no DORA report since 2025. Böckeler's "Harness engineering for
+coding agent users" is unrevised: its "Significant Revisions" lists only
+2026-02-17 and 2026-04-02. Radar Vol. 35 is still the latest.
+
+What this means for `docs/harness.md`, for the maintainer to decide; this
+file changes nothing there:
+
+- **The bundled review's cap.** Two Anthropic posts now stop after three
+  rounds and hand off to a person, and Kiro's reviewer repeats until
+  "nothing blocks". The cap of three is vendor practice, not only the
+  maintainer's decision; the levels and their order still are.
+- **Three reviews.** "Solving code review" runs differently focused agents
+  before a pull request, which matches pulsar's three reviews with three
+  different jobs; the verification post argues against a second reviewer
+  on the same job, and for tuning the one reviewer with `REVIEW.md`, which
+  the bundled `/code-review` follows since 2.1.333. A recurring review miss
+  is the trigger for a `REVIEW.md`.
+- **`AGENTS.md`.** Its "Where things live" table is the kind of layout the
+  best practices now say to stop writing down, except where it says what
+  the repository cannot (for example, that `examples/` must not require
+  pulsar).
+- **The Claude review workflow**, off until #1: by the action's security
+  page, its job would run the base branch's hooks, and the Stop hook's
+  `make check` would then run the pull request's `Makefile`. #1 has to
+  settle that before turning it on.
+- No control is removed.
 
 ## Still unverified
 
