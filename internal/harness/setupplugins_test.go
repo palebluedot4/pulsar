@@ -91,9 +91,7 @@ func setupPlugins(t *testing.T, settings string, files map[string]string) (code 
 	if err := os.WriteFile(settingsPath, []byte(settings), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(fakeClaude), 0o755); err != nil { //nolint:gosec // The fake must be executable.
-		t.Fatal(err)
-	}
+	writeFake(t, filepath.Join(bin, "claude"), fakeClaude)
 	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
@@ -108,12 +106,7 @@ func setupPlugins(t *testing.T, settings string, files map[string]string) (code 
 	)
 	var errOut bytes.Buffer
 	cmd.Stderr = &errOut
-	err = cmd.Run()
-	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		code = exit.ExitCode()
-	} else if err != nil {
-		t.Fatal(err)
-	}
+	code = exitStatus(t, cmd.Run())
 
 	got, err := os.ReadFile(settingsPath)
 	if err != nil {

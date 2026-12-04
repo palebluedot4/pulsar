@@ -38,9 +38,7 @@ func newStopCheck(t *testing.T, withIndex bool) *stopCheck {
 	fake := "#!/bin/sh\n" +
 		`echo run >> "` + filepath.Join(s.bin, "runs") + "\"\n" +
 		`exit "$(cat "` + filepath.Join(s.bin, "status") + "\")\"\n"
-	if err := os.WriteFile(filepath.Join(s.bin, "make"), []byte(fake), 0o755); err != nil { //nolint:gosec // The fake must be executable.
-		t.Fatal(err)
-	}
+	writeFake(t, filepath.Join(s.bin, "make"), fake)
 	s.setGate(0)
 	return s
 }
@@ -94,14 +92,7 @@ func (s *stopCheck) stop(input string) (int, string) {
 	)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	err := cmd.Run()
-	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		return exit.ExitCode(), stderr.String()
-	}
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	return 0, stderr.String()
+	return exitStatus(s.t, cmd.Run()), stderr.String()
 }
 
 func TestStopCheckPassIsCached(t *testing.T) {
