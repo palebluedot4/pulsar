@@ -55,9 +55,12 @@ pulsar's login pages are served with
 serves as a fallback for the other fetch directives" (§6.1.3), and
 `form-action` is a navigation directive (§6.4.1), not a fetch directive. So
 that policy blocks an inline script, an `onload` handler among them, but not
-the form's submission. Whether HtmlUnit enforces CSP is **UNVERIFIED**; an
-auto-submitting page that works under pulsar's CSP needs a nonce or a hash
-for its script, or a visible submit button as a fallback.
+the form's submission. HtmlUnit 4.17.0, the version the suite's Spring Boot
+4.0.7 parent manages, reads CSP only for `frame-ancestors` when a page loads
+into a frame, so the suite runs a page's script whatever its `script-src`
+(corrected on 2026-12-03; [recheck](unverified-recheck.md)). A browser
+applies it, so an auto-submitting page that works under pulsar's CSP needs
+a nonce or a hash for its script, or a visible submit button as a fallback.
 
 ### The RP-Initiated Logout plan
 
@@ -451,7 +454,9 @@ audience; Keycloak accepts one; Hydra has no `resource`, and its `audience`
 allows several. MCP's authorization specification (revision 2026-07-28)
 requires clients to send `resource` in authorization and token requests
 ([OpenID Provider survey](oidc.md#mcp-authorization-spec-revision-2026-07-28));
-that MCP clients never send two is **UNVERIFIED**.
+the specification has a client send one, the canonical URI of the MCP
+server it will use the token with; whether every client implementation does
+is **UNVERIFIED**.
 
 Sources: <https://github.com/panva/node-oidc-provider/tree/3ed87bef95d0f02b72917b9eb7d17ef5c3b2313b>,
 <https://github.com/keycloak/keycloak/tree/e649c7732498971ddc8254e9a9f2b65428aa8b17>,
@@ -471,8 +476,8 @@ Decided on 2026-11-09.
 - The auto-submitting page works under the login package's CSP, by a nonce
   or a hash for its script, and a visible button submits it when scripts
   are off. `default-src 'none'` blocks an inline script but
-  not the submission, and whether the suite's HtmlUnit enforces CSP is
-  unknown.
+  not the submission, and the suite's HtmlUnit does not apply
+  `script-src`.
 
 ### RP-Initiated Logout
 
