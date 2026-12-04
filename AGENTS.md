@@ -94,14 +94,18 @@ it changes (sandbox settings, for example, in `docs/harness.md`).
 ## Before a pull request
 
 1. Review the diff against its spec with `/mattpocock-skills:code-review`.
-2. Run `/security-review`.
-3. After opening it, review the pull request with
-   `/code-review high --comment <number>`, the review bundled with Claude
-   Code, and resolve every thread it opens.
-4. Keep a "Reviews" section in the pull request's description: for each of
-   the three reviews, how many findings it reported, how many were fixed
-   and how many were not changed, and why. Update it after step 3. The
-   maintainer adds the time they spent reviewing before merging.
+2. Commit, then run `/security-review`; it reviews committed changes only.
+3. Open the pull request, then review it with the review bundled with
+   Claude Code: `/code-review high --comment <number>`. Fix each finding or
+   reply why not, push, and resolve its thread.
+4. If it reported an Important finding, do the same with
+   `/code-review medium`, then with `/code-review low` until a review
+   reports no Important finding, at most three times. If the third `low`
+   still reports one, stop and ask the maintainer.
+5. Keep a "Reviews" section in the pull request's description: for each
+   review run, how many findings it reported, how many were fixed and how
+   many were not changed, and why. Update it after each run. The maintainer
+   adds the time they spent reviewing before merging.
 
 ## Unattended runs
 
