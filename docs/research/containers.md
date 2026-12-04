@@ -313,8 +313,8 @@ and the version the build line also gained are
 [go-build.md](go-build.md)'s.
 
 `RUN --mount` is parsed by the frontend built into the builder, without a
-`# syntax` directive; that the Docker on CI's runner accepts it is
-**UNVERIFIED** until the conformance job builds it.
+`# syntax` directive. The Docker on CI's runner accepts it: the conformance
+and examples jobs built the image on 2026-12-04, in pull request #113.
 
 Stays, as the sources above recommend: the two stages; the Debian golang
 image, pinned to `go.mod`'s release; `go.mod` and `go.sum` copied and
@@ -364,9 +364,10 @@ loopback only and the conformance stack publishes none; the per-run
   the builds do not have: images for another platform, `--cache-from`,
   multi-line `RUN`s, and build files left in a final image (only the
   runner's `requirements.txt`).
-- **`-ldflags="-s -w"`, `-a`, `-installsuffix`.** From Docker's Hardened
-  Images example; the Go documentation read here recommends none of them,
-  and `-a` would defeat the build cache.
+- **`-a`, `-installsuffix`.** From Docker's Hardened Images example; the
+  Go documentation read here recommends neither, and `-a` would defeat the
+  build cache. The example's `-ldflags="-s -w"` was declined here too, and
+  later taken for the reasons in [go-build.md](go-build.md).
 - **SBOM and provenance attestations.** For images someone pulls and must
   trust; pulsar's are never pushed.
 - **A `HEALTHCHECK` or Compose `healthcheck` on pulsar.** The image has
