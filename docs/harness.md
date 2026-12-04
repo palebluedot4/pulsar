@@ -506,3 +506,6 @@ None yet.
   `scripts/mutation-exec.sh` tests each mutant, so that one that does not
   compile is skipped rather than killed. The survey is in
   `docs/research/mutation-testing-tools.md`.
+- Maintainer's decision, on 2026-12-03: Dependabot proposes version
+  updates monthly instead of weekly, with the same seven-day cooldown.
+  Security updates are not scheduled, so their timing is unchanged.
