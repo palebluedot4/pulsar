@@ -89,11 +89,12 @@ const (
 	idleTimeout       = 120 * time.Second
 )
 
-// version is what the build names this build: the Dockerfile sets it to
-// `git describe --tags --always --dirty` with -ldflags
-// "-X main.version=...". A build that
-// does not set it, such as go run, reports "(devel)", as Go's build
-// information does for a module built without a version.
+// version is what the build stamps with -ldflags "-X main.version=...":
+// the Dockerfile stamps its VERSION build argument, which make conformance
+// and make examples set to `git describe --tags --always --dirty`. A build
+// that stamps nothing, such as go run or a plain docker build, reports
+// "(devel)", as Go's build information does for a module built without a
+// version.
 var version = "(devel)"
 
 // shutdownTimeout bounds how long in-flight requests may take to finish once
