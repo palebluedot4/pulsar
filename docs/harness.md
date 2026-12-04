@@ -800,3 +800,8 @@ None yet.
   killed, live, do not compile, time out or find the database full. A
   control's evidence then includes that its script does what the control
   says.
+- Maintainer's decision, 2026-12-04: development pauses, and the
+  repository is archived once this change merges. An archived repository
+  is read-only, so it takes no push or pull request, and no gate, review
+  or Dependabot update below runs again until it is unarchived. The
+  controls describe the harness as it ran until then.
