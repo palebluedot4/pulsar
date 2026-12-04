@@ -21,7 +21,7 @@ Controls are classified after Böckeler's harness engineering model
 (<https://martinfowler.com/articles/harness-engineering.html>): **guides**
 steer the agent before it acts, **sensors** check its output after;
 each is **computational** (deterministic) or **inferential** (a model judges).
-One row is neither: the "Reviews" section of a pull request's description
+One control is neither: the "Reviews" section of a pull request's description
 is a **record**, which checks nothing itself and keeps what the reviews
 found.
 
@@ -37,51 +37,299 @@ Only when a trigger appears (Anthropic, `docs/research/ai-development.md`):
 | It must happen every time              | A hook or a gate                |
 | A second repository needs it           | A plugin                        |
 
-Every addition gets a row below and an entry in the changelog naming what
-justified it, as one of the kinds of evidence above. A custom skill,
-subagent or hook needs more: a recorded failure, and an eval that can
-measure a skill or subagent, or tests for a hook (`AGENTS.md`,
+Every addition gets a section under Controls and an entry in the changelog
+naming what justified it, as one of the kinds of evidence above. A custom
+skill, subagent or hook needs more: a recorded failure, and an eval that
+can measure a skill or subagent, or tests for a hook (`AGENTS.md`,
 "Deliberately not doing"). One departure: `right-sizing` became a plugin
 before a second repository needed it, because `claude plugin eval`
 evaluates only plugins.
 
 ## Controls
 
-| Control                                                        | Kind                  | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Evidence                                                                                                                                                                                                                                                                                   |
-| -------------------------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `AGENTS.md` (imported by `CLAUDE.md`)                          | Guide, inferential    | What an agent cannot discover from the code: authorities, conventions, what not to build                                                                                                                                                                                                                                                                                                                                                                  | Vendor practice: a short map, a line added when the same mistake recurs (`docs/research/ai-development.md`). A controlled study found context files as a whole did not generally improve task success, at over 20% more cost (`docs/research/evals.md`); this one is not measured          |
-| Sandbox (`.claude/settings.json`)                              | Guide, computational  | The primary local control: writes and network are confined at the OS level. Apart from the commands listed under Deliberate weakenings, Claude cannot leave it (`allowUnsandboxedCommands: false`)                                                                                                                                                                                                                                                        | Vendor practice: sandbox the agent and grant least privilege; "if credentials never enter the sandbox, they can't be exfiltrated" (Anthropic, `docs/research/ai-development.md`)                                                                                                           |
-| Permission rules                                               | Guide, computational  | Deny secrets; ask before `git push`; allow read-only `gh` commands, which run outside the sandbox and so are not auto-allowed as sandboxed commands are. Bash argument patterns are hints, not enforcement: `git push -f` evades the force-push deny but is still caught by the `git push` ask; `git commit -n` evades the `--no-verify` deny entirely, which is why CI rechecks commits                                                                  | Vendor practice: least privilege (`docs/research/ai-development.md`)                                                                                                                                                                                                                       |
-| PostToolUse `format.sh`                                        | Sensor, computational | Formatting never reaches a gate or a reviewer; Go via golangci-lint, Markdown, YAML and JSON via Prettier, Markdown also via markdownlint, shell via shfmt, one file at a time                                                                                                                                                                                                                                                                            | Vendor practice: what must happen every time is a hook (Anthropic, `docs/research/ai-development.md`); untested                                                                                                                                                                            |
-| Prettier and `markdownlint-cli2` in `make check`               | Sensor, computational | Documents are a primary output here; Prettier formats, markdownlint lints what formatting cannot decide                                                                                                                                                                                                                                                                                                                                                   | Incident: editor and gate disagreed                                                                                                                                                                                                                                                        |
-| `make setup` / `make tools`                                    | Guide, computational  | One definition of the toolchain for a fresh machine and for CI; every tool pinned. `make setup` also runs `scripts/setup-plugins.sh`, which adds the marketplaces `extraKnownMarketplaces` declares and installs the plugins `enabledPlugins` enables, at project scope, and fails if an install changes the copy of a marketplace with auto-update off                                                                                                   | Maintainer's decision (Changelog); incidents: plugins that did not load (#68), and installs that failed on a fresh machine (#92); the script is tested against a fake `claude` (`internal/harness`) and was run by hand against Claude Code 2.1.319 (`docs/research/code-review-tools.md`) |
-| `shellcheck` and `shfmt` in `make check`                       | Sensor, computational | The harness is itself code; its scripts get the same scrutiny as Go                                                                                                                                                                                                                                                                                                                                                                                       | Review finding: an audit of the harness (Changelog)                                                                                                                                                                                                                                        |
-| `zizmor` in `make check` (`make workflow-check`)               | Sensor, computational | Agent workflows are the first here to handle a secret and untrusted pull request text; zizmor finds template injection, over-broad permissions and unpinned or impostor actions before they merge. Offline in `make check`; CI also runs its online audits, with a read-only token                                                                                                                                                                        | Maintainer's decision (Changelog)                                                                                                                                                                                                                                                          |
-| OpenSSF Scorecard (`.github/workflows/scorecard.yml`)          | Sensor, computational | Scores the repository's supply-chain hygiene, pinned actions, workflow permissions, branch protection and the rest, weekly and on every push to `main`, and publishes the result                                                                                                                                                                                                                                                                          | Industry practice for an identity provider (`docs/research/go-and-terraform.md`, Repository supply-chain hygiene)                                                                                                                                                                          |
-| `misspell -locale US` in `make check` (`make spell`)           | Sensor, computational | American English in prose and config, which golangci-lint's misspell does not read. It catches common British spellings, not every one ("judgement" passes)                                                                                                                                                                                                                                                                                               | Incident: an audit found British spellings in two documents that no gate had checked                                                                                                                                                                                                       |
-| Stop `stop-check.sh` → `make check`                            | Sensor, computational | An agent may not finish on a red gate; reported once per tree so it cannot loop. Tested in `internal/harness`. Since #12 the gate's tests need a running PostgreSQL, named by `PULSAR_TEST_DATABASE_URL` in the environment Claude Code starts with; without either, they fail, and so does the hook                                                                                                                                                      | Tested (`internal/harness`); incident: silent fingerprint failure                                                                                                                                                                                                                          |
-| `make check` / `make verify`                                   | Sensor, computational | The objective definition of done                                                                                                                                                                                                                                                                                                                                                                                                                          | Maintainer's decision: the definition of done                                                                                                                                                                                                                                              |
-| `main` ruleset                                                 | Sensor, computational | Where enforcement actually lives: a pull request is required, `make verify`, `make conformance`, `make examples` and Conventional Commits must pass on an up-to-date branch, review threads must be resolved, history is linear (squash or rebase merges only), and force pushes and deletion are blocked, with no bypass                                                                                                                                 | Review finding: an audit found the gates were advisory without it (Changelog); maintainer's decisions for the required `make conformance` (#11) and `make examples` (#70)                                                                                                                  |
-| `repocheck`                                                    | Sensor, computational | Every requirement has a test, so removing a requirement's last test fails the gate; TODOs name issues. Active on requirements since #14 added the first ones                                                                                                                                                                                                                                                                                              | Tested (`internal/cmd/repocheck`)                                                                                                                                                                                                                                                          |
-| `sqlc diff` in `make check` (`make sqlc-check`)                | Sensor, computational | Query code is generated by sqlc and committed; the gate fails when it differs from what `sqlc.yaml`, the `queries.sql` files and the migrations generate                                                                                                                                                                                                                                                                                                  | Maintainer's decision (#13)                                                                                                                                                                                                                                                                |
-| `make dockerfile-check` in `make check`                        | Sensor, computational | The golang image pins `GOTOOLCHAIN=local`, so `Dockerfile` builds only with the Go release `go.mod` names, and `make verify` never builds it; the gate fails when the two differ, rather than the conformance job. It fails too when `tools/go.mod` or `examples/go.mod` names another release                                                                                                                                                            | Review findings (#15, #101)                                                                                                                                                                                                                                                                |
-| `make conformance` and its CI job                              | Sensor, computational | The external oracle of #11: the OpenID Foundation's conformance suite checks pulsar over the wire, outside `go test`: the Config OP, Basic OP, Form Post Basic and RP-Initiated Logout plans. A warning or a skipped module fails it as a failure does, unless an entry in `conformance/` accepts it with a reason                                                                                                                                        | Maintainer's decision (#11)                                                                                                                                                                                                                                                                |
-| `make examples` and its CI job                                 | Sensor, computational | The examples' Go tests, a module of their own, check over the wire that `golang.org/x/oauth2` and `go-oidc` work with pulsar, and that a Resource Server verifying pulsar's access tokens itself accepts and refuses them as RFC 9068 §4 says, outside `go test` of pulsar's module                                                                                                                                                                       | Maintainer's decision (#70)                                                                                                                                                                                                                                                                |
-| `make mutation` (go-mutesting)                                 | Sensor, computational | `repocheck` sees that a test cites a requirement, not that it fails when the requirement is broken; mutation testing measures that, on the security-critical packages. Run by hand, never in a gate: it takes almost six hours                                                                                                                                                                                                                            | Maintainer's decision (#5), after the survey in `docs/research/evals.md`; tool chosen in #97 (`docs/research/mutation-testing-tools.md`); scores in `docs/mutation-testing.md`                                                                                                             |
-| `golangci-lint` configuration                                  | Sensor, computational | Rules a tool can decide live in the tool, not in prose                                                                                                                                                                                                                                                                                                                                                                                                    | Vendor practice: deterministic checks over instructions (`docs/research/ai-development.md`)                                                                                                                                                                                                |
-| Conventional Commits hook and CI job                           | Sensor, computational | One commit format, checked locally and in CI from one script; Dependabot's pull requests get its case and lengths (Versions)                                                                                                                                                                                                                                                                                                                              | Maintainer's decision; tested (`internal/harness`)                                                                                                                                                                                                                                         |
-| `mattpocock-skills:code-review` (spec axis)                    | Sensor, inferential   | Fresh-context review of the diff against the spec; step 1 of "Before a pull request" in `AGENTS.md`                                                                                                                                                                                                                                                                                                                                                       | Vendor practice: independent review against the spec by an agent that did not write the code (`docs/research/ai-development.md`); a third-party skill from the frozen official marketplace, kept on trust in its source                                                                    |
-| `/security-review` before a PR                                 | Sensor, inferential   | Anthropic runs it on its own pull requests; step 2 in `AGENTS.md`                                                                                                                                                                                                                                                                                                                                                                                         | Vendor practice: Anthropic runs it on its own pull requests. The two catches it published were by the GitHub action, `claude-code-security-review`; whether the bundled command shares its prompt is unverified (`docs/research/evals.md`)                                                 |
-| `/code-review --comment` (bundled) on PRs                      | Sensor, inferential   | Correctness review of the pull request at a stated effort level, findings posted as inline comments; step 3 in `AGENTS.md`, run locally until CI runs it (#1)                                                                                                                                                                                                                                                                                             | Vendor practice: Anthropic documents it as the review on any plan; bundled with Claude Code, so its version is the Claude Code version (`docs/research/code-review-tools.md`)                                                                                                              |
-| Claude review workflow (`.github/workflows/claude-review.yml`) | Sensor, inferential   | Anthropic's code-review plugin on every ready pull request, in CI. Off: it runs only once #1 sets the repository variable `AGENT_CI_ENABLED`, and until then the bundled `/code-review` runs locally                                                                                                                                                                                                                                                      | Maintainer's decision, pending #1 (`docs/research/code-review-tools.md`)                                                                                                                                                                                                                   |
-| `right-sizing` skill (`plugins/right-sizing/`)                 | Guide, inferential    | Asked a decision plainly, models answered from training data without researching; the skill makes them fetch dated primary sources, size the decision and record the research. Enabled from `main` through this repository's own marketplace (`.claude-plugin/marketplace.json`), so sessions use the released version, not the working copy, and installed at project scope by `make setup`; before that install, it did not load at session start (#68) | Eval of 0.2.0: research graders 0/48 → 48/48 on Sonnet and Opus, fired on 18/18 decision questions and 0/9 non-decisions, no regression, about 4.5× estimated cost per decision (`plugins/right-sizing/evals/results.md`)                                                                  |
-| The maintainer merges every pull request                       | Sensor, inferential   | Auth is where unsupervised agents are least trusted                                                                                                                                                                                                                                                                                                                                                                                                       | Maintainer's decision                                                                                                                                                                                                                                                                      |
-| A "Reviews" section in each pull request's description         | Record                | What each of the three reviews found, fixed and left unchanged, and the maintainer's review time; step 4 of "Before a pull request" in `AGENTS.md` (#4)                                                                                                                                                                                                                                                                                                   | Vendor practice: review agents are judged by what their comments lead to, as Anthropic's Code Review counts comments resolved because a developer addressed the issue, and OpenAI reports 52.7% addressed with a code change (`docs/research/evals.md`)                                    |
+### `AGENTS.md` (imported by `CLAUDE.md`)
 
-Running three reviews, in this order, is the maintainer's decision. Review
-by an agent that did not write the code is vendor practice, and Anthropic
-runs several narrowly focused review agents on the grounds that reviewers
-whose blind spots differ catch each other's mistakes. No source found
+- **Kind:** Guide, inferential
+- **Why:** What an agent cannot discover from the code: authorities,
+  conventions, what not to build
+- **Evidence:** Vendor practice: a short map, a line added when the same
+  mistake recurs (`docs/research/ai-development.md`). A controlled study
+  found context files as a whole did not generally improve task success, at
+  over 20% more cost (`docs/research/evals.md`); this one is not measured
+
+### Sandbox (`.claude/settings.json`)
+
+- **Kind:** Guide, computational
+- **Why:** The primary local control: writes and network are confined at the
+  OS level. Apart from the commands listed under Deliberate weakenings,
+  Claude cannot leave it (`allowUnsandboxedCommands: false`)
+- **Evidence:** Vendor practice: sandbox the agent and grant least
+  privilege; "if credentials never enter the sandbox, they can't be
+  exfiltrated" (Anthropic, `docs/research/ai-development.md`)
+
+### Permission rules
+
+- **Kind:** Guide, computational
+- **Why:** Deny secrets; ask before `git push`; allow read-only `gh`
+  commands, which run outside the sandbox and so are not auto-allowed as
+  sandboxed commands are. Bash argument patterns are hints, not enforcement:
+  `git push -f` evades the force-push deny but is still caught by the
+  `git push` ask; `git commit -n` evades the `--no-verify` deny entirely,
+  which is why CI rechecks commits
+- **Evidence:** Vendor practice: least privilege
+  (`docs/research/ai-development.md`)
+
+### PostToolUse `format.sh`
+
+- **Kind:** Sensor, computational
+- **Why:** Formatting never reaches a gate or a reviewer; Go via
+  golangci-lint, Markdown, YAML and JSON via Prettier, Markdown also via
+  markdownlint, shell via shfmt, one file at a time
+- **Evidence:** Vendor practice: what must happen every time is a hook
+  (Anthropic, `docs/research/ai-development.md`); untested
+
+### Prettier and `markdownlint-cli2` in `make check`
+
+- **Kind:** Sensor, computational
+- **Why:** Documents are a primary output here; Prettier formats,
+  markdownlint lints what formatting cannot decide
+- **Evidence:** Incident: editor and gate disagreed
+
+### `make setup` / `make tools`
+
+- **Kind:** Guide, computational
+- **Why:** One definition of the toolchain for a fresh machine and for CI;
+  every tool pinned. `make setup` also runs `scripts/setup-plugins.sh`,
+  which adds the marketplaces `extraKnownMarketplaces` declares and installs
+  the plugins `enabledPlugins` enables, at project scope, and fails if an
+  install changes the copy of a marketplace with auto-update off
+- **Evidence:** Maintainer's decision (Changelog); incidents: plugins that
+  did not load (#68), and installs that failed on a fresh machine (#92); the
+  script is tested against a fake `claude` (`internal/harness`) and was run
+  by hand against Claude Code 2.1.319 (`docs/research/code-review-tools.md`)
+
+### `shellcheck` and `shfmt` in `make check`
+
+- **Kind:** Sensor, computational
+- **Why:** The harness is itself code; its scripts get the same scrutiny as
+  Go
+- **Evidence:** Review finding: an audit of the harness (Changelog)
+
+### `zizmor` in `make check` (`make workflow-check`)
+
+- **Kind:** Sensor, computational
+- **Why:** Agent workflows are the first here to handle a secret and
+  untrusted pull request text; zizmor finds template injection, over-broad
+  permissions and unpinned or impostor actions before they merge. Offline in
+  `make check`; CI also runs its online audits, with a read-only token
+- **Evidence:** Maintainer's decision (Changelog)
+
+### OpenSSF Scorecard (`.github/workflows/scorecard.yml`)
+
+- **Kind:** Sensor, computational
+- **Why:** Scores the repository's supply-chain hygiene, pinned actions,
+  workflow permissions, branch protection and the rest, weekly and on every
+  push to `main`, and publishes the result
+- **Evidence:** Industry practice for an identity provider
+  (`docs/research/go-and-terraform.md`, Repository supply-chain hygiene)
+
+### `misspell -locale US` in `make check` (`make spell`)
+
+- **Kind:** Sensor, computational
+- **Why:** American English in prose and config, which golangci-lint's
+  misspell does not read. It catches common British spellings, not every one
+  ("judgement" passes)
+- **Evidence:** Incident: an audit found British spellings in two documents
+  that no gate had checked
+
+### Stop `stop-check.sh` → `make check`
+
+- **Kind:** Sensor, computational
+- **Why:** An agent may not finish on a red gate; reported once per tree so
+  it cannot loop. Tested in `internal/harness`. Since #12 the gate's tests
+  need a running PostgreSQL, named by `PULSAR_TEST_DATABASE_URL` in the
+  environment Claude Code starts with; without either, they fail, and so
+  does the hook
+- **Evidence:** Tested (`internal/harness`); incident: silent fingerprint
+  failure
+
+### `make check` / `make verify`
+
+- **Kind:** Sensor, computational
+- **Why:** The objective definition of done
+- **Evidence:** Maintainer's decision: the definition of done
+
+### `main` ruleset
+
+- **Kind:** Sensor, computational
+- **Why:** Where enforcement actually lives: a pull request is required,
+  `make verify`, `make conformance`, `make examples` and Conventional
+  Commits must pass on an up-to-date branch, review threads must be
+  resolved, history is linear (squash or rebase merges only), and force
+  pushes and deletion are blocked, with no bypass
+- **Evidence:** Review finding: an audit found the gates were advisory
+  without it (Changelog); maintainer's decisions for the required
+  `make conformance` (#11) and `make examples` (#70)
+
+### `repocheck`
+
+- **Kind:** Sensor, computational
+- **Why:** Every requirement has a test, so removing a requirement's last
+  test fails the gate; TODOs name issues. Active on requirements since #14
+  added the first ones
+- **Evidence:** Tested (`internal/cmd/repocheck`)
+
+### `sqlc diff` in `make check` (`make sqlc-check`)
+
+- **Kind:** Sensor, computational
+- **Why:** Query code is generated by sqlc and committed; the gate fails
+  when it differs from what `sqlc.yaml`, the `queries.sql` files and the
+  migrations generate
+- **Evidence:** Maintainer's decision (#13)
+
+### `make dockerfile-check` in `make check`
+
+- **Kind:** Sensor, computational
+- **Why:** The golang image pins `GOTOOLCHAIN=local`, so `Dockerfile` builds
+  only with the Go release `go.mod` names, and `make verify` never builds
+  it; the gate fails when the two differ, rather than the conformance job.
+  It fails too when `tools/go.mod` or `examples/go.mod` names another
+  release
+- **Evidence:** Review findings (#15, #101)
+
+### `make conformance` and its CI job
+
+- **Kind:** Sensor, computational
+- **Why:** The external oracle of #11: the OpenID Foundation's conformance
+  suite checks pulsar over the wire, outside `go test`: the Config OP, Basic
+  OP, Form Post Basic and RP-Initiated Logout plans. A warning or a skipped
+  module fails it as a failure does, unless an entry in `conformance/`
+  accepts it with a reason
+- **Evidence:** Maintainer's decision (#11)
+
+### `make examples` and its CI job
+
+- **Kind:** Sensor, computational
+- **Why:** The examples' Go tests, a module of their own, check over the
+  wire that `golang.org/x/oauth2` and `go-oidc` work with pulsar, and that a
+  Resource Server verifying pulsar's access tokens itself accepts and
+  refuses them as RFC 9068 §4 says, outside `go test` of pulsar's module
+- **Evidence:** Maintainer's decision (#70)
+
+### `make mutation` (go-mutesting)
+
+- **Kind:** Sensor, computational
+- **Why:** `repocheck` sees that a test cites a requirement, not that it
+  fails when the requirement is broken; mutation testing measures that, on
+  the security-critical packages. Run by hand, never in a gate: it takes
+  almost six hours
+- **Evidence:** Maintainer's decision (#5), after the survey in
+  `docs/research/evals.md`; tool chosen in #97
+  (`docs/research/mutation-testing-tools.md`); scores in
+  `docs/mutation-testing.md`
+
+### `golangci-lint` configuration
+
+- **Kind:** Sensor, computational
+- **Why:** Rules a tool can decide live in the tool, not in prose
+- **Evidence:** Vendor practice: deterministic checks over instructions
+  (`docs/research/ai-development.md`)
+
+### Conventional Commits hook and CI job
+
+- **Kind:** Sensor, computational
+- **Why:** One commit format, checked locally and in CI from one script;
+  Dependabot's pull requests get its case and lengths (Versions)
+- **Evidence:** Maintainer's decision; tested (`internal/harness`)
+
+### `mattpocock-skills:code-review` (spec axis)
+
+- **Kind:** Sensor, inferential
+- **Why:** Fresh-context review of the diff against the spec; step 1 of
+  "Before a pull request" in `AGENTS.md`
+- **Evidence:** Vendor practice: independent review against the spec by an
+  agent that did not write the code (`docs/research/ai-development.md`); a
+  third-party skill from the frozen official marketplace, kept on trust in
+  its source
+
+### `/security-review` before a PR
+
+- **Kind:** Sensor, inferential
+- **Why:** Anthropic runs it on its own pull requests; step 2 in `AGENTS.md`
+- **Evidence:** Vendor practice: Anthropic runs it on its own pull requests.
+  The bundled command is `claude-code-security-review`'s own
+  `security-review.md` with three changes; the two catches Anthropic
+  published were by that repository's GitHub action, which runs a different
+  prompt with much of the same wording (`docs/research/review-loop.md`)
+
+### `/code-review --comment` (bundled) on PRs, repeated
+
+- **Kind:** Sensor, inferential
+- **Why:** Correctness review of the pull request, findings posted as inline
+  comments: at `high`, then while each run reports an Important finding at
+  `medium` and at `low` up to three times, the maintainer deciding after
+  that; steps 3 and 4 in `AGENTS.md`, run locally until CI runs it (#1)
+- **Evidence:** Vendor practice: Anthropic documents it as the review on any
+  plan; bundled with Claude Code, so its version is the Claude Code version
+  (`docs/research/code-review-tools.md`). Reviewing again after fixes, and
+  a cap of three rounds before a person decides, are vendor practice:
+  Anthropic's Code Review re-reviews after a push and skips when no
+  Important finding is open; the Claude Code team stops a check still
+  failing after three rounds and brings in a human, and Anthropic's own
+  review asks the author to reconsider after three; OpenAI's repair loops
+  stop at a maximum number of attempts or hand off to a human
+  (`docs/research/review-loop.md`, `docs/research/ai-development.md`).
+  Lowering the level on each pass is the maintainer's decision
+
+### Claude review workflow (`.github/workflows/claude-review.yml`)
+
+- **Kind:** Sensor, inferential
+- **Why:** Anthropic's code-review plugin on every ready pull request, in
+  CI. Off: it runs only once #1 sets the repository variable
+  `AGENT_CI_ENABLED`, and until then the bundled `/code-review` runs
+  locally. Before turning it on, #1 must settle that the job would run the
+  base branch's hooks, whose `make check` resolves through the pull
+  request's `Makefile` (`docs/research/ai-development.md`)
+- **Evidence:** Maintainer's decision, pending #1
+  (`docs/research/code-review-tools.md`)
+
+### `right-sizing` skill (`plugins/right-sizing/`)
+
+- **Kind:** Guide, inferential
+- **Why:** Asked a decision plainly, models answered from training data
+  without researching; the skill makes them fetch dated primary sources,
+  size the decision and record the research. Enabled from `main` through
+  this repository's own marketplace (`.claude-plugin/marketplace.json`), so
+  sessions use the released version, not the working copy, and installed at
+  project scope by `make setup`; before that install, it did not load at
+  session start (#68)
+- **Evidence:** Eval of 0.2.0: research graders 0/48 → 48/48 on Sonnet and
+  Opus, fired on 18/18 decision questions and 0/9 non-decisions, no
+  regression, about 4.5× estimated cost per decision
+  (`plugins/right-sizing/evals/results.md`)
+
+### The maintainer merges every pull request
+
+- **Kind:** Sensor, inferential
+- **Why:** Auth is where unsupervised agents are least trusted
+- **Evidence:** Maintainer's decision
+
+### A "Reviews" section in each pull request's description
+
+- **Kind:** Record
+- **Why:** What each review run found, fixed and left unchanged, and the
+  maintainer's review time; step 5 of "Before a pull request" in `AGENTS.md`
+  (#4)
+- **Evidence:** Vendor practice: review agents are judged by what their
+  comments lead to, as Anthropic's Code Review counts comments resolved
+  because a developer addressed the issue, and OpenAI reports 52.7%
+  addressed with a code change (`docs/research/evals.md`)
+
+Running these reviews, in this order and at these levels, is the
+maintainer's decision. Review by an agent that did not write the code is
+vendor practice, and Anthropic runs several narrowly focused review agents
+on the grounds that reviewers whose blind spots differ catch each other's
+mistakes. No source found
 measures what each added review contributes, and measuring it here, by
 replaying the three reviews on about 20 past pull requests, would cost more
 than a reference implementation warrants (`docs/research/evals.md`). Each
@@ -219,8 +467,8 @@ Dependabot's commits can land on `main` as `build: Bump <module> from
 when every recent human commit in the 100 it reads has a colon followed by
 a capital somewhere in its message, which the `Co-Authored-By: Claude`
 trailer gives every commit here, unless the most recent Dependabot commit
-among those 100 sets the case instead. While dozens of commits land a
-day, its own commits leave that window before its next weekly run. Module paths
+among those 100 sets the case instead, so which rule applies depends on how
+many commits landed since its previous run. Module paths
 with pseudo-versions exceed 72 characters in any case. Read from
 dependabot-core's
 [`PrNamePrefixer`](https://github.com/dependabot/dependabot-core/blob/0e024a6d20eaa5b8728f5cfe3b9c340a35145663/common/lib/dependabot/pull_request_creator/pr_name_prefixer.rb#L78-L85)
@@ -514,6 +762,15 @@ None yet.
   keeps; their commit names them. The re2js override is removed:
   markdownlint 0.42.2 depends on re2js 2.9.1, so its condition for removal
   holds.
+- Maintainer's decision, 2026-12-03: "Before a pull request" repeats the
+  bundled `/code-review` after fixes, at `high`, then `medium`, then `low`
+  up to three times, stopping at the first run that reports no Important
+  finding, the test Anthropic's managed Code Review uses, and asking the
+  maintainer if the third `low` run still reports one. `/security-review`
+  runs after committing, since it reviews committed changes only. The
+  survey is `docs/research/review-loop.md`, which also establishes that
+  the bundled `/security-review` is the `claude-code-security-review`
+  repository's command with three changes.
 - From a survey of the golangci-lint configurations of 30 Go projects
   (`docs/research/linters.md`), on 2026-12-03: pulsar already ran every
   linter a majority of them runs, and none an authority rejects. Added
@@ -524,3 +781,13 @@ None yet.
   checks them); and excluded gosec's G103, G204 and G304 heuristics with the
   `common-false-positives` preset, as 16 of the 30 do, which made eight
   `//nolint:gosec` directives unused.
+- Controls are written as a section each, with Kind, Why and Evidence as
+  a list, in place of one table: Prettier aligns a table's columns, so an
+  edit that widened one cell re-padded all 30 rows, where a section's edit
+  changes its own lines (`docs/research/doc-tables.md`, after Google's
+  Markdown style guide, "Use tables wisely").
+- From a recheck of the AI-practice research on 2026-12-03
+  (`docs/research/ai-development.md`, "Rechecked 2026-12-03"): no control
+  is removed. The bundled review's cap of three rounds is now vendor
+  practice as well as the maintainer's decision, and the Claude review
+  workflow records what #1 must settle before turning it on.
