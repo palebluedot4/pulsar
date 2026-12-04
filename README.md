@@ -10,8 +10,9 @@ implements is quoted under an ID, and a test cites the IDs it proves.
 
 > [!IMPORTANT]
 > pulsar is a reference implementation, not for production use. The scope
-> below is implemented, and no features are planned beyond it. Security
-> reports are welcome, as [SECURITY.md](SECURITY.md) describes.
+> below is implemented, and no features are planned beyond it. Development
+> paused on 2026-12-04, and the repository is archived until it resumes, so
+> it takes no issues, pull requests or security reports.
 
 ## Evidence
 
