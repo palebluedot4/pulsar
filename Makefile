@@ -36,7 +36,7 @@ TOOL = $(GO) tool -modfile=tools/go.mod
 EXAMPLES := examples
 
 # Node tools are pinned, with their whole dependency tree, by pnpm-lock.yaml;
-# package.json pins pnpm itself and pnpm-workspace.yaml holds its overrides.
+# package.json pins pnpm itself and pnpm-workspace.yaml any overrides.
 # They are reinstalled when the content of those three files changes, not
 # their timestamps: a git checkout rewrites timestamps, and inside the sandbox
 # pnpm cannot install.
