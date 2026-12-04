@@ -17,9 +17,10 @@ implements is quoted under an ID, and a test cites the IDs it proves.
 ## Evidence
 
 - **Conformance.** CI runs four plans of the OpenID conformance suite
-  (`release-v5.3.4`) on every pull request and push to `main`. On
-  2026-11-11, at commit `088d7d5` on `main`, all four finished with no
-  unexpected result:
+  (`release-v5.3.5`) on every pull request and push to `main`. On
+  2026-12-04, in
+  [the run for pull request #113](https://github.com/palebluedot4/pulsar/actions/runs/47243651166),
+  all four finished with no unexpected result:
   - Config OP: 1 module passed.
   - Basic OP: 29 of 35 modules passed. One warned, since pulsar never
     returns `acr`; one was skipped, since pulsar supports no request
