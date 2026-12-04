@@ -170,8 +170,9 @@ build: ## Build every package, the examples' too
 CONFORMANCE_COMPOSE := docker compose --file conformance/compose.yaml
 # The version the image is built as, which `pulsar version` prints: the
 # nearest tag, the commits since it and the abbreviated commit, or the
-# commit alone if no tag is reachable, as in CI's shallow checkout.
-DESCRIBE := git describe --tags --always --dirty
+# commit alone if no tag is reachable, as in CI's shallow checkout; outside
+# a Git checkout, such as a downloaded archive, "(devel)".
+DESCRIBE := git describe --tags --always --dirty 2>/dev/null || echo '(devel)'
 # Each expected-results file, with the one result its entries may accept,
 # and what jq requires of every entry: each field the suite's runner reads
 # (it fails with a KeyError, after running the whole plan, on one that is
