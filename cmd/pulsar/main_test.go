@@ -45,6 +45,16 @@ const testSecret = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=" //nolint:gosec
 // start supplies it when a test gives none.
 const testRegistry = "testdata/registry.json"
 
+// runWithoutConfig runs pulsar with args after the program name and an
+// empty environment, and returns what it printed and run's result.
+func runWithoutConfig(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	var out bytes.Buffer
+	noEnv := func(string) string { return "" }
+	err := run(t.Context(), append([]string{"pulsar"}, args...), noEnv, strings.NewReader(""), &out, io.Discard)
+	return out.String(), err
+}
+
 func TestRun(t *testing.T) {
 	t.Parallel()
 
@@ -52,7 +62,11 @@ func TestRun(t *testing.T) {
 		"PULSAR_ISSUER":       loopbackIssuer,
 		"PULSAR_DATABASE_URL": postgrestest.NewDatabase(t),
 	})
-	addr := p.waitListening()
+	listening := p.waitFor("listening")
+	if listening.Version != version {
+		t.Errorf("run() logged listening with version %q, want %q", listening.Version, version)
+	}
+	addr := listening.Addr
 	p.waitMigrated()
 	p.waitKeysLoaded()
 
@@ -789,6 +803,7 @@ type logLine struct {
 	Addr    string `json:"addr"`
 	Applied int    `json:"applied"`
 	KID     string `json:"kid"`
+	Version string `json:"version"`
 }
 
 // logWait bounds how long a test waits for a log line, so that a pulsar

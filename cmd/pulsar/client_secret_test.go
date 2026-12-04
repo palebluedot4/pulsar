@@ -1,24 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json/v2"
-	"io"
 	"strings"
 	"testing"
 
 	"github.com/palebluedot4/pulsar/internal/registry"
 )
-
-// runClientSecret runs pulsar with args after the program name and an
-// empty environment, and returns what it printed and run's result.
-func runClientSecret(t *testing.T, args ...string) (string, error) {
-	t.Helper()
-	var out bytes.Buffer
-	noEnv := func(string) string { return "" }
-	err := run(t.Context(), append([]string{"pulsar"}, args...), noEnv, strings.NewReader(""), &out, io.Discard)
-	return out.String(), err
-}
 
 // REQ-OAUTH-44: `pulsar client-secret`, with no configuration at all,
 // prints one line, a JSON object of exactly a Client secret and its
@@ -28,7 +16,7 @@ func runClientSecret(t *testing.T, args ...string) (string, error) {
 func TestRunClientSecret(t *testing.T) {
 	t.Parallel()
 
-	out, err := runClientSecret(t, "client-secret")
+	out, err := runWithoutConfig(t, "client-secret")
 	if err != nil {
 		t.Fatalf("run(client-secret) = %v, want nil", err)
 	}
@@ -60,7 +48,7 @@ func TestRunClientSecret(t *testing.T) {
 func TestRunClientSecretRefusesArgument(t *testing.T) {
 	t.Parallel()
 
-	out, err := runClientSecret(t, "client-secret", "rp")
+	out, err := runWithoutConfig(t, "client-secret", "rp")
 	const want = `unknown command "client-secret rp"`
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("run(client-secret rp) = %v, want an error containing %q", err, want)
