@@ -64,7 +64,7 @@ func run(cfg worker.Config, keyFile, apiURL string) error {
 	if cfg.Issuer == "" || cfg.Resource == "" {
 		return errors.New("-issuer and -resource are required")
 	}
-	data, err := os.ReadFile(keyFile) //nolint:gosec // G304: the operator's own flag.
+	data, err := os.ReadFile(keyFile)
 	if err != nil {
 		return err
 	}

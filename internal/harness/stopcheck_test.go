@@ -47,7 +47,7 @@ func newStopCheck(t *testing.T, withIndex bool) *stopCheck {
 
 func (s *stopCheck) git(args ...string) {
 	s.t.Helper()
-	cmd := exec.CommandContext(s.t.Context(), "git", args...) //nolint:gosec // G204: the arguments are the test's own.
+	cmd := exec.CommandContext(s.t.Context(), "git", args...)
 	cmd.Dir = s.repo
 	if out, err := cmd.CombinedOutput(); err != nil {
 		s.t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)

@@ -100,7 +100,7 @@ func setupPlugins(t *testing.T, settings string, files map[string]string) (code 
 		}
 	}
 
-	cmd := exec.CommandContext(t.Context(), "bash", script) //nolint:gosec // G204: the script is the repository's own.
+	cmd := exec.CommandContext(t.Context(), "bash", script)
 	cmd.Dir = repo
 	cmd.Env = append(os.Environ(),
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=",
@@ -115,7 +115,7 @@ func setupPlugins(t *testing.T, settings string, files map[string]string) (code 
 		t.Fatal(err)
 	}
 
-	got, err := os.ReadFile(settingsPath) //nolint:gosec // G304: a path in the test's own temporary directory.
+	got, err := os.ReadFile(settingsPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func setupPlugins(t *testing.T, settings string, files map[string]string) (code 
 		t.Errorf("settings after setup-plugins.sh differ (-before +after):\n%s", diff)
 	}
 
-	log, err := os.ReadFile(filepath.Join(bin, "calls")) //nolint:gosec // G304: a path in the test's own temporary directory.
+	log, err := os.ReadFile(filepath.Join(bin, "calls"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}

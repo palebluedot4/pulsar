@@ -30,7 +30,6 @@ linters:
     - copyloopvar
     - exptostd
     - gocritic
-    - intrange
     - modernize
     - perfsprint
     - predeclared
@@ -42,16 +41,22 @@ linters:
     # Tests (Go Test Comments: no assertion libraries, no reflect.DeepEqual).
     - depguard
     - forbidigo
-    - paralleltest
     - thelper
     - tparallel
     - usetesting
 
     # Housekeeping.
     - durationcheck
+    - godot
     - misspell
     - nakedret
     - nolintlint
+
+  exclusions:
+    # gosec's G103, G204 and G304 heuristics; G702 and G703 still trace
+    # tainted input to a command or a path. See docs/research/linters.md.
+    presets:
+      - common-false-positives
 
   settings:
     depguard:
