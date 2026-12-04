@@ -805,3 +805,9 @@ None yet.
   is read-only, so it takes no push or pull request, and no gate, review
   or Dependabot update below runs again until it is unarchived. The
   controls describe the harness as it ran until then.
+- Tools' dependencies bumped by hand on 2026-12-04, each to its newest
+  release at least seven days old under its module path: cel-go 0.31.0
+  and xz 0.5.17 in `tools/go.mod`, for GO-2026-6094 and GO-2025-3922.
+  katex stays at 0.16.47: its fix is outside the range
+  micromark-extension-math requires, so its alert stays dismissed, as the
+  rule above for overrides has it.
