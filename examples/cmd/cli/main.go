@@ -100,7 +100,7 @@ func openBrowser(ctx context.Context, url string) error {
 	case "windows":
 		name, args = "rundll32", []string{"url.dll,FileProtocolHandler", url}
 	}
-	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: a fixed opener, given the URL the CLI built as one argument, never through a shell.
+	cmd := exec.CommandContext(ctx, name, args...)
 	if err := cmd.Start(); err != nil {
 		fmt.Fprintf(os.Stderr, "Could not open a browser (%v); open the URL above yourself.\n", err)
 		return nil

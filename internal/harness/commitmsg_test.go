@@ -65,7 +65,7 @@ func TestCheckCommitMsg(t *testing.T) {
 				args = append(args, "--dependabot")
 			}
 			args = append(args, msg)
-			err := exec.CommandContext(t.Context(), "bash", args...).Run() //nolint:gosec // G204: the script is the repository's own.
+			err := exec.CommandContext(t.Context(), "bash", args...).Run()
 			got := err == nil
 			if exit, ok := errors.AsType[*exec.ExitError](err); err != nil && !ok {
 				t.Fatalf("running the script: %v", err)
