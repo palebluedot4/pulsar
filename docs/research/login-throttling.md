@@ -163,6 +163,6 @@ Source:
   client assertions. A count per Client would let anyone who knows a
   client_id, which is public, hold up that Client; high entropy does not.
   §5.1.4.2.2 has the authorization server generate the secret, as Keycloak
-  and Auth0 do (UNVERIFIED in this survey). pulsar's registry holds only
+  and Auth0 do ([recheck](unverified-recheck.md)). pulsar's registry holds only
   hashes that an operator writes, so pulsar requires the entropy of the
   operator and cannot check it.
