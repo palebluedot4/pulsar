@@ -168,6 +168,10 @@ build: ## Build every package, the examples' too
 # Needs Docker with Compose v2, openssl and jq; inside the sandbox it cannot
 # reach Docker (docs/harness.md).
 CONFORMANCE_COMPOSE := docker compose --file conformance/compose.yaml
+# The version the image is built as, which `pulsar version` prints: the
+# nearest tag, the commits since it and the abbreviated commit, or the
+# commit alone if no tag is reachable, as in CI's shallow checkout.
+DESCRIBE := git describe --tags --always --dirty
 # Each expected-results file, with the one result its entries may accept,
 # and what jq requires of every entry: each field the suite's runner reads
 # (it fails with a KeyError, after running the whole plan, on one that is
@@ -195,7 +199,7 @@ conformance: ## Run the OpenID conformance suite's Config OP, Basic OP, Form Pos
 		-keyout conformance/tls/key.pem -out conformance/tls/cert.pem 2>/dev/null
 	@set -e; \
 	CONFORMANCE_USER="$$(id -u):$$(id -g)"; PULSAR_SECRET="$$(openssl rand -base64 32)"; \
-	export CONFORMANCE_USER PULSAR_SECRET; \
+	PULSAR_VERSION="$$($(DESCRIBE))"; export CONFORMANCE_USER PULSAR_SECRET PULSAR_VERSION; \
 	$(CONFORMANCE_COMPOSE) down --volumes --remove-orphans --timeout 0; \
 	trap 'set +e; trap "" INT TERM; \
 		for s in $$($(CONFORMANCE_COMPOSE) config --services | grep -vx runner); do \
@@ -221,7 +225,8 @@ EXAMPLES_ISSUER := http://127.0.0.1:9080
 
 examples: ## Run the examples' tests against pulsar in Docker Compose; needs Docker
 	@set -e; \
-	PULSAR_SECRET="$$(openssl rand -base64 32)"; export PULSAR_SECRET; \
+	PULSAR_SECRET="$$(openssl rand -base64 32)"; PULSAR_VERSION="$$($(DESCRIBE))"; \
+	export PULSAR_SECRET PULSAR_VERSION; \
 	$(EXAMPLES_COMPOSE) down --volumes --remove-orphans --timeout 0; \
 	trap 'status=$$?; set +e; trap "" INT TERM; \
 		[ "$$status" -eq 0 ] || $(EXAMPLES_COMPOSE) logs --no-color; \

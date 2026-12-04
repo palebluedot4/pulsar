@@ -37,6 +37,8 @@ services:
   pulsar:
     build:
       context: ..
+      args:
+        VERSION: ${PULSAR_VERSION:?run through make conformance}
     # The invoking user, so that pulsar can read the key make conformance
     # wrote, which only that user may read.
     user: ${CONFORMANCE_USER:?run through make conformance}

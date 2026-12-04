@@ -17,6 +17,10 @@ keys, generating the first one if the database holds none.
   process serves.
 - The Login Session cookie is `Secure`, which browsers keep over plain
   http only on `localhost`.
+- It logs its version when it starts listening, and `pulsar version`
+  prints it. The image that `make conformance` and `make examples` build
+  is stamped with `git describe --tags --always --dirty`; a build that is
+  not stamped, such as `go run`, reports `(devel)`.
 
 The README's [Quickstart](../README.md#quickstart) starts it on a local
 database.
