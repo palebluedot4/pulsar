@@ -41,7 +41,7 @@ func (q *Queries) AddToConsent(ctx context.Context, arg AddToConsentParams) erro
 const changeLoginSession = `-- name: ChangeLoginSession :execrows
 UPDATE login_sessions
 SET data = $1, expiry = $2, version = version + 1
-WHERE token = $3 AND version = $4
+WHERE token = $3 AND version = $4 AND expiry > $5
 `
 
 type ChangeLoginSessionParams struct {
@@ -49,10 +49,11 @@ type ChangeLoginSessionParams struct {
 	Expiry  time.Time
 	Token   string
 	Version int64
+	Now     time.Time
 }
 
-// Replaces the Login Session's data, and affects no row if the session has
-// been deleted, or its data changed, since the version given was read.
+// Replaces the Login Session's data, and affects no row if the Login
+// Session has ended, or its data changed, since the version given was read.
 // Under read committed, of two transactions changing one version at once,
 // the second waits for the first and then affects no row.
 func (q *Queries) ChangeLoginSession(ctx context.Context, arg ChangeLoginSessionParams) (int64, error) {
@@ -61,6 +62,7 @@ func (q *Queries) ChangeLoginSession(ctx context.Context, arg ChangeLoginSession
 		arg.Expiry,
 		arg.Token,
 		arg.Version,
+		arg.Now,
 	)
 	if err != nil {
 		return 0, err
@@ -101,19 +103,20 @@ func (q *Queries) DeleteLoginSession(ctx context.Context, token string) error {
 const extendLoginSession = `-- name: ExtendLoginSession :execrows
 UPDATE login_sessions
 SET expiry = $1
-WHERE token = $2
+WHERE token = $2 AND expiry > $3
 `
 
 type ExtendLoginSessionParams struct {
 	Expiry time.Time
 	Token  string
+	Now    time.Time
 }
 
 // Moves the Login Session's expiry alone, so that it writes back no data
-// another request has changed, and affects no row if the session has been
-// deleted.
+// another request has changed, and affects no row if the Login Session has
+// ended.
 func (q *Queries) ExtendLoginSession(ctx context.Context, arg ExtendLoginSessionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, extendLoginSession, arg.Expiry, arg.Token)
+	result, err := q.db.Exec(ctx, extendLoginSession, arg.Expiry, arg.Token, arg.Now)
 	if err != nil {
 		return 0, err
 	}

@@ -155,21 +155,21 @@ func (p *Provider) HandleLogoutConfirmation() http.Handler {
 			p.askToLogout(w, r, req, session, true)
 			return
 		}
-		signedOut := form.Confirmed || subject == ""
-		if !signedOut {
-			live, err := session.Save()
-			if err != nil {
-				p.logoutFailed(w, r, err)
-				return
-			}
+		signedOut := true
+		if form.Confirmed {
+			// With no Login Session, this clears a cookie for one that ended.
+			err = session.End(w) //nolint:contextcheck // End uses the context of r, which LogoutSession keeps.
+		} else if subject != "" {
+			// If the Login Session has ended since it was loaded, the
+			// End-User is signed out, but the cookie is left alone: it may by
+			// now be that of a new login.
+			var live bool
+			live, err = session.Save()
 			signedOut = !live
 		}
-		if signedOut {
-			// With no Login Session, this clears a cookie for one that ended.
-			if err := session.End(w); err != nil { //nolint:contextcheck // End uses the context of r, which LogoutSession keeps.
-				p.logoutFailed(w, r, err)
-				return
-			}
+		if err != nil {
+			p.logoutFailed(w, r, err)
+			return
 		}
 		if req.redirectURI != "" {
 			// 303, so that the browser retrieves it by GET, as RFC 9700 §4.12
