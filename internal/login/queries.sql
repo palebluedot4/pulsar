@@ -11,21 +11,21 @@ INSERT INTO login_sessions (token, data, expiry)
 VALUES (@token, @data, @expiry);
 
 -- name: ChangeLoginSession :execrows
--- Replaces the Login Session's data, and affects no row if the session has
--- been deleted, or its data changed, since the version given was read.
+-- Replaces the Login Session's data, and affects no row if the Login
+-- Session has ended, or its data changed, since the version given was read.
 -- Under read committed, of two transactions changing one version at once,
 -- the second waits for the first and then affects no row.
 UPDATE login_sessions
 SET data = @data, expiry = @expiry, version = version + 1
-WHERE token = @token AND version = @version;
+WHERE token = @token AND version = @version AND expiry > @now;
 
 -- name: ExtendLoginSession :execrows
 -- Moves the Login Session's expiry alone, so that it writes back no data
--- another request has changed, and affects no row if the session has been
--- deleted.
+-- another request has changed, and affects no row if the Login Session has
+-- ended.
 UPDATE login_sessions
 SET expiry = @expiry
-WHERE token = @token;
+WHERE token = @token AND expiry > @now;
 
 -- name: DeleteLoginSession :exec
 DELETE FROM login_sessions

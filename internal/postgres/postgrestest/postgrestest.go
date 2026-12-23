@@ -26,10 +26,15 @@
 //   - [Hold] holds a lock, taken by a LOCK TABLE, SELECT ... FOR UPDATE or
 //     pg_advisory_xact_lock statement, on a connection of its own; a pool
 //     opened on the URL that [WithLockTimeout] returns gives up waiting for
-//     it ([LockNotAvailable]). It is for reads, which no trigger fires on.
+//     it ([LockNotAvailable]). It makes reads fail, which no trigger fires
+//     on, and shows whether a statement waits for a lock at all.
 //     Which statements wait is PostgreSQL's table of conflicting lock
 //     modes: ACCESS EXCLUSIVE stops a plain SELECT, and a row lock FOR
 //     UPDATE stops a SELECT ... FOR UPDATE or FOR NO KEY UPDATE of that row.
+//
+// A test of statements that run at once holds a lock they need, in a
+// transaction of its own, and lets them go on once [WaitBlocked] says that
+// each waits for it.
 //
 // PostgreSQL aborts a transaction at its first error: every later
 // statement fails, and COMMIT rolls back. So code that ignores the error

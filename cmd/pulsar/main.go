@@ -333,9 +333,9 @@ const deletionInterval = 15 * time.Minute
 // is done: internal/oidc's codes, tokens and client assertions,
 // internal/login's Login Sessions, and internal/guessing's forgotten
 // counts of login attempts. Every replica runs it, with no lock
-// between them, since each deletion is idempotent: one that fails because
-// another replica's conflicts with it, or for any other reason, is logged
-// and left for the next run.
+// between them, since each deletion is idempotent and skips the rows
+// another transaction, such as another replica's deletion, has locked. One
+// that fails is logged and left for the next run.
 func runDeletion(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) {
 	ticker := time.NewTicker(deletionInterval)
 	defer ticker.Stop()

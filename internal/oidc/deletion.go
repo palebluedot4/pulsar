@@ -29,7 +29,8 @@ const assertionMargin = time.Minute
 // whose clock is behind.
 //
 // Every endpoint checks a record's expiry itself, so a record kept past
-// it is never accepted; deleting it only bounds how long it stays. Each
+// the time it is due is never accepted; deleting it then only bounds how
+// long it stays. Each
 // deletion is attempted even if another fails, and their errors are
 // returned joined.
 func DeleteDue(ctx context.Context, db *pgxpool.Pool, now time.Time) error {

@@ -228,9 +228,9 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request, paths pageP
 		return
 	}
 	// respond saves the Login Session, and then answers with answer. If the
-	// Login Session has ended since it was loaded, or what it records for the
-	// request has been used by another, the request is not answered from it
-	// but starts again, and finds the Login Session as it is now.
+	// Login Session is no longer as it was loaded (see Interaction.Save), the
+	// request is not answered from it but starts again, and finds the Login
+	// Session as it is now.
 	respond := func(answer func()) { //nolint:contextcheck // Save uses the context of r, which Interaction keeps.
 		ok, err := inter.Save()
 		switch {
@@ -318,7 +318,9 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request, paths pageP
 		if !req.prompts("consent") && !req.client.Public() {
 			covered, err = p.consents.Covers(ctx, subject, req.client.ID, consentScopes, req.resourceIdentifier())
 			if err != nil {
-				finish(func() { fail(err) })
+				// Logged whether or not the Login Session can be saved.
+				p.logger.ErrorContext(ctx, "authorization endpoint", "error", err)
+				finish(func() { resp.sendError(w, r, errServerError, "") })
 				return
 			}
 		}

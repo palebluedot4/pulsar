@@ -58,9 +58,9 @@ func storedIn(ctx context.Context) *stored {
 }
 
 // idleExpiry returns when a session whose absolute limit is deadline ends
-// if this request, made now, is its last.
-func idleExpiry(deadline time.Time) time.Time {
-	idle := time.Now().Add(idleTimeout)
+// if no request uses it after now.
+func idleExpiry(now, deadline time.Time) time.Time {
+	idle := now.Add(idleTimeout)
 	if idle.Before(deadline) {
 		return idle
 	}
@@ -87,15 +87,16 @@ func (s *store) FindCtx(ctx context.Context, token string) ([]byte, bool, error)
 // one found is changed, or, if it is no longer as it was found, left as it
 // is, and the error is errStale.
 func (s *store) CommitCtx(ctx context.Context, token string, data []byte, deadline time.Time) error {
-	found := storedIn(ctx)
+	found, now := storedIn(ctx), time.Now()
 	if token != found.token {
-		return s.queries.InsertLoginSession(ctx, queries.InsertLoginSessionParams{Token: token, Data: data, Expiry: idleExpiry(deadline)})
+		return s.queries.InsertLoginSession(ctx, queries.InsertLoginSessionParams{Token: token, Data: data, Expiry: idleExpiry(now, deadline)})
 	}
 	n, err := s.queries.ChangeLoginSession(ctx, queries.ChangeLoginSessionParams{
 		Token:   token,
 		Version: found.version,
 		Data:    data,
-		Expiry:  idleExpiry(deadline),
+		Expiry:  idleExpiry(now, deadline),
+		Now:     now,
 	})
 	return staleIfNone(n, err)
 }
@@ -104,9 +105,11 @@ func (s *store) CommitCtx(ctx context.Context, token string, data []byte, deadli
 // absolute limit is deadline, and changes nothing else. If the session has
 // ended, the error is errStale.
 func (s *store) extend(ctx context.Context, deadline time.Time) error {
+	now := time.Now()
 	n, err := s.queries.ExtendLoginSession(ctx, queries.ExtendLoginSessionParams{
 		Token:  storedIn(ctx).token,
-		Expiry: idleExpiry(deadline),
+		Expiry: idleExpiry(now, deadline),
+		Now:    now,
 	})
 	return staleIfNone(n, err)
 }
