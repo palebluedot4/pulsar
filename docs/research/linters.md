@@ -1,15 +1,19 @@
 # Go linters in golangci-lint configurations
 
-Surveyed 2026-12-03. Context: pulsar's `.golangci.yml` runs golangci-lint
-v2.15.0 with `default: standard` and an allowlist of 34 more linters, chosen
-from Go's style documents but never compared with what other Go projects
-enable. The question is whether it enables what is widely endorsed and leaves
-off what is widely not. The authority order is AGENTS.md's: the Go spec,
-`gofmt`, `go vet` and `go fix`; Effective Go; Go Code Review Comments; Go Test
-Comments; then the Google Go Style Guide. "Majority" means more than half of
-the 30 projects surveyed. Findings counts are for pulsar's working tree at
-`9fe0e98` on `chore/maintenance-pass`, with that branch's uncommitted
-changes, the root module and `examples/` together.
+Surveyed 2026-12-03; rechecked 2026-12-23. Context: pulsar's `.golangci.yml`
+ran golangci-lint v2.15.0 with `default: standard` and an allowlist of 34
+more linters, chosen from Go's style documents but never compared with what
+other Go projects enable. The changes proposed at the end were made the same
+day; what this document says of pulsar's configuration is of the one before
+them, unless it says otherwise. The question is whether it enables what is
+widely endorsed and leaves off what is widely not. The authority order is
+AGENTS.md's: the Go spec, `gofmt`, `go vet` and `go fix`; Effective Go; Go
+Code Review Comments; Go Test Comments; then the Google Go Style Guide.
+"Majority" means more than half of the 30 projects surveyed. Findings counts
+are for pulsar's working tree at `9fe0e98` on `chore/maintenance-pass`, with
+that branch's uncommitted changes, the root module and `examples/` together.
+The current release is v2.16.0, which pulsar runs since #121; it ships the
+same linters (see "Rechecked 2026-12-23").
 
 ## Method
 
@@ -96,7 +100,7 @@ counted.
 | containerd/containerd                  | [`.golangci.yml` @ `10d53ade9c5e`](https://github.com/containerd/containerd/blob/10d53ade9c5ed0c5dc9d424cdcb5a29477d23dc7/.golangci.yml) (2026-12-03)                   | `standard` |         15 |
 | moby/moby                              | [`.golangci.yml` @ `da8c0e4b5d83`](https://github.com/moby/moby/blob/da8c0e4b5d83ea1c801b9aa8dfcd419cb0142fbe/.golangci.yml) (2026-12-02)                               | `standard` |         36 |
 | cilium/cilium                          | [`.golangci.yaml` @ `28a6f5a5f41a`](https://github.com/cilium/cilium/blob/28a6f5a5f41ac404e2cc08f7e2e1048a338bd863/.golangci.yaml) (2026-12-03)                         | `none`     |         16 |
-| argoproj/argo-cd                       | [`.golangci.yaml` @ `c555d2058fbb`](https://github.com/argoproj/argo-cd/blob/c555d2058fbb49ee87650345c991394df1af3bd9/.golangci.yaml) (2026-12-03)                      | `standard` |         24 |
+| argoproj/argo-cd                       | [`.golangci.yaml` @ `1c8139f9d8ed`](https://github.com/argoproj/argo-cd/blob/1c8139f9d8edf5294a8fa88a7ce31ff4c215494a/.golangci.yaml) (read 2026-12-23)                 | `standard` |         25 |
 | open-telemetry/opentelemetry-collector | [`.golangci.yml` @ `cc6f47267f0a`](https://github.com/open-telemetry/opentelemetry-collector/blob/cc6f47267f0a5bfbcab3bfdb4274f834a3af8575/.golangci.yml) (2026-12-02)  | `standard` |         26 |
 | istio/istio                            | [`common/config/.golangci.yml` @ `8cfc7da66ef5`](https://github.com/istio/istio/blob/8cfc7da66ef5c2f40158def83ea352d1c31e1e33/common/config/.golangci.yml) (2026-12-03) | `none`     |         14 |
 | helm/helm                              | [`.golangci.yml` @ `54a8b35ba993`](https://github.com/helm/helm/blob/54a8b35ba993f39871e3b4fc22de73e10a34e457/.golangci.yml) (2026-11-30)                               | `none`     |         26 |
@@ -151,7 +155,7 @@ that need configuration first or check a library pulsar does not use.
 | `gosec`                            |              11 | 2 (1 without Zitadel) | enabled                   |
 | `perfsprint`                       |              11 |                     0 | enabled                   |
 | `usestdlibvars`                    |              10 | 1 (0 without Zitadel) | enabled                   |
-| `forbidigo`                        |               9 | 1 (0 without Zitadel) | enabled                   |
+| `forbidigo`                        |              10 | 1 (0 without Zitadel) | enabled                   |
 | `asciicheck`                       |               8 |                     0 | 0                         |
 | `bidichk`                          |               8 | 1 (0 without Zitadel) | 0                         |
 | `dogsled`                          |               8 | 1 (0 without Zitadel) | 0                         |
@@ -290,7 +294,8 @@ that need configuration first or check a library pulsar does not use.
   Collector) disable those first four themselves.
 - revive: of the 19 that run it, none enables a rule outside the 23 defaults
   in a majority; the most common are if-return (7), early-return (5) and
-  use-any (5). Jaeger enables all rules less 12.
+  use-any (5). Jaeger enables all rules less a few, one fewer since it
+  turned on `unchecked-type-assertion` on 2026-12-12.
 - nolintlint: `require-specific` in 5 of the 14 that run it,
   `require-explanation` in 2 (Gitea, golangci-lint). pulsar sets both.
 
@@ -450,7 +455,7 @@ support of a majority or an authority.
 | `modernize`, `copyloopvar`                                                                                                                                                                |          14, 15 | `go fix`; `copyloopvar` overlaps `forvar`, and 8 of 14 `modernize` users keep both                                                                                      |
 | `perfsprint`                                                                                                                                                                              |              11 | Google Best Practices, String concatenation                                                                                                                             |
 | `errorlint`                                                                                                                                                                               |              15 | Google Best Practices, Error structure, compares with `errors.Is`                                                                                                       |
-| `depguard` (testify), `forbidigo` (`reflect.DeepEqual`)                                                                                                                                   |           19, 9 | Go Test Comments, Assert Libraries; Equality Comparison and Diffs                                                                                                       |
+| `depguard` (testify), `forbidigo` (`reflect.DeepEqual`)                                                                                                                                   |          19, 10 | Go Test Comments, Assert Libraries; Equality Comparison and Diffs                                                                                                       |
 | `thelper`                                                                                                                                                                                 |               6 | Go Test Comments, Mark Test Helpers; Google Decisions, Test helpers                                                                                                     |
 | `predeclared`                                                                                                                                                                             |               4 | Reports parameters revive's `redefines-builtin-id` does not                                                                                                             |
 | `gosec`                                                                                                                                                                                   |              11 | The security baseline's static check; 43 directives, each with a reason (35 after the change below)                                                                     |
@@ -506,3 +511,50 @@ directive; `sloglint`'s `no-global: all` and `context: scope` and
 With this configuration, `golangci-lint run` reports exactly the 8
 directives listed under Change and nothing else (root and `examples/`, run
 2026-12-03); `godot` reports nothing.
+
+## Rechecked 2026-12-23
+
+golangci-lint v2.15.0 -> [v2.16.0](https://golangci-lint.run/docs/product/changelog/#v2160),
+released 2026-12-09:
+
+- No linter was added, removed, renamed or newly deprecated: both releases
+  list 115, with the same three deprecated, and `builder_linter.go`, the
+  exclusion presets, and `govet`'s and `staticcheck`'s defaults are identical
+  at the two tags. revive is still v1.17.1.
+- Linters pulsar runs that changed version: `depguard` v2.3.0, `errchkjson`
+  v0.5.0, `exhaustive` v0.18.0, `gosec` v2.30.0, `modernize` (`x/tools`
+  v0.53.0), `predeclared` v0.4.0, and fixes to `bodyclose`, `errorlint` and
+  `usetesting`.
+- Run on pulsar at v0.1.0 with its own configuration, v2.15.0 reports nothing
+  and v2.16.0 one issue, in the root module: gosec G706, "Log injection via
+  taint analysis", at `internal/oidc/token.go:295`, where `serverError` logs
+  an error under an endpoint name taken from the request's context. The name
+  is one of two constants pulsar's own handlers put there (`withEndpoint`),
+  and the error is an attribute, which `slog`'s handlers escape, so this
+  reads as a false positive; an upgrade has to answer it, by a directive with
+  its reason or by other code. #121 upgraded, and answered it with a
+  directive. `examples/` reports nothing.
+
+The 30 projects: the commits to every surveyed configuration file since
+2026-12-03 were listed, and the files that changed were compared with the
+surveyed versions. Eight changed. Only Argo CD's changes which linters run:
+it enabled `forbidigo` on 2026-12-18, so Argo CD 24 -> 25 linters and
+`forbidigo` 9 -> 10 of 30. The others changed settings: Kubernetes, Grafana,
+Moby and the OpenTelemetry Collector `depguard`, `forbidigo` or custom-linter
+rules, Prometheus and Jaeger revive rules, Gitea parallel runs. The median
+stays 21 and no linter gains or loses a majority. The other 22 files have no
+commit since the survey. Their links stay at the commits first read.
+
+The authorities: every quotation above was found again in the current text of
+Go Code Review Comments, Effective Go, go.dev/doc/comment, Google's Guide,
+Decisions and Best Practices, and the linters' READMEs. Google's Decisions
+changed its Subtests section on 2026-12-06
+([`a5b696a`](https://github.com/google/styleguide/commit/a5b696a)); it still
+mentions "controlling parallelism" only as something subtests allow, so the
+reason for removing `paralleltest` stands. No linter pulsar runs checks its
+new rule, that dependent steps belong in one test body without `t.Run`.
+
+Not rechecked: the settings counts (presets, gosec, staticcheck, gocritic,
+revive, nolintlint) in the 22 unchanged files, since the files are the same,
+and the "Findings here" column, which is of 2026-12-03 with v2.15.0; whether
+more projects have since adopted golangci-lint was not looked at.
