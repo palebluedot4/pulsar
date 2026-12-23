@@ -2,9 +2,8 @@
 # binary on a distroless base, with no shell and no package manager.
 #
 # Base images are pinned by tag and digest: the tag says which release, the
-# digest is what is pulled. They are bumped by hand, with a changelog entry in
-# docs/harness.md. The Go release must be the one go.mod names, which
-# make dockerfile-check enforces.
+# digest is what is pulled (docs/harness.md, Versions). The Go release must be
+# the one go.mod names, which make dockerfile-check enforces.
 
 FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS build
 WORKDIR /src

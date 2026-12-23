@@ -20,8 +20,9 @@ jobs:
 
     # The real PostgreSQL the tests need, of the one major version pulsar
     # supports (docs/operations.md), and the same image as both Compose
-    # stacks; the tag says which release, the digest is what is pulled.
-    # Bumped by hand, with a changelog entry in docs/harness.md.
+    # stacks, which make repocheck enforces; the tag says which release, the
+    # digest is what is pulled. Dependabot cannot see it, so it is bumped by
+    # hand (docs/harness.md, Versions).
     services:
       postgres:
         image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
