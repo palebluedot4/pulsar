@@ -6,24 +6,49 @@ start if either is invalid.
 
 ## Environment
 
-| Variable              | Required      | Meaning                                                                                                                                                                                            |
-| --------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PULSAR_ISSUER`       | Yes           | The Issuer Identifier: an `https` URL, or `http` on a loopback host, with no query, fragment or trailing slash, in canonical form (OpenID Connect Discovery 1.0 §3)                                |
-| `PULSAR_DATABASE_URL` | Yes           | A PostgreSQL connection string, as a URL or in keyword/value form, for a database that already exists                                                                                              |
-| `PULSAR_SECRET`       | Yes           | 32 random bytes in standard, padded base64, as `openssl rand -base64 32` prints, from which the key that encrypts the signing keys is derived. Every start against a database needs the same value |
-| `PULSAR_REGISTRY`     | Yes           | The path of the registry file                                                                                                                                                                      |
-| `PULSAR_ADDR`         | No; `:8080`   | The TCP address to listen on                                                                                                                                                                       |
-| `PULSAR_TLS_CERT`     | With the key  | A PEM certificate chain, to serve TLS without a proxy. `PULSAR_ISSUER` must then be `https`                                                                                                        |
-| `PULSAR_TLS_KEY`      | With the cert | The certificate's PEM private key                                                                                                                                                                  |
+| Variable              | Required      | Meaning                                                                                                                                                                                      |
+| --------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PULSAR_ISSUER`       | Yes           | The Issuer Identifier: an `https` URL, or `http` on a loopback host, with no query, fragment or trailing slash, in canonical form (OpenID Connect Discovery 1.0 §3)                          |
+| `PULSAR_DATABASE_URL` | Yes           | A PostgreSQL connection string, as a URL or in keyword/value form, for a database that already exists                                                                                        |
+| `PULSAR_SECRET`       | Yes           | 32 random bytes in standard, padded base64, as `openssl rand -base64 32` prints, from which two keys are derived ([below](#the-secret)). Every start against a database needs the same value |
+| `PULSAR_REGISTRY`     | Yes           | The path of the registry file                                                                                                                                                                |
+| `PULSAR_ADDR`         | No; `:8080`   | The TCP address to listen on                                                                                                                                                                 |
+| `PULSAR_TLS_CERT`     | With the key  | A PEM certificate chain, to serve TLS without a proxy. `PULSAR_ISSUER` must then be `https`                                                                                                  |
+| `PULSAR_TLS_KEY`      | With the cert | The certificate's PEM private key                                                                                                                                                            |
 
 What `PULSAR_DATABASE_URL` leaves out, pgx takes, as libpq does, from the
 `PG*` environment variables it supports (`PGHOST`, `PGUSER`, `PGPASSWORD`,
 `PGSSLMODE` and others), from the service file `PGSERVICE` names, and a
 password from the password file.
 
-With another `PULSAR_SECRET`, pulsar cannot decrypt its keys, so it never
-becomes ready: it answers `/livez` until it has tried, and then exits with
-an error ([ADR 0003](adr/0003-signing-keys-generated-and-stored-encrypted.md)).
+### The connection pool
+
+`PULSAR_DATABASE_URL` also takes the `pool_*` parameters of
+[pgxpool](https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#ParseConfig), such
+as `?pool_max_conns=20` at the end of a URL. pulsar sets one default of its
+own: each replica opens at most 10 connections, where pgxpool would follow the
+host's CPU count. The rest are pgxpool's.
+
+Choose `pool_max_conns` so that the replicas' pools together stay below
+PostgreSQL's `max_connections`, 100 by default, less the connections it
+reserves, 3 by default. Leave room for the extra replicas of a rolling update
+and for other clients, `pulsar keys rotate` among them. A replica whose
+connections all stay busy for two seconds answers 503 at `/readyz`.
+
+### The secret
+
+pulsar derives two keys from `PULSAR_SECRET`, and uses it for nothing else:
+
+- the key that encrypts the private signing keys in the database
+  ([ADR 0003](adr/0003-signing-keys-generated-and-stored-encrypted.md));
+- the key of the HMAC that stands, in the counts of failed logins, for the
+  End-User or username they are counted against
+  ([ADR 0005](adr/0005-logins-throttled-per-end-user-by-delay.md)).
+
+With another `PULSAR_SECRET`, pulsar cannot decrypt its signing keys, so it
+never becomes ready: it answers `/livez` until it has tried, and then exits
+with an error. [operations.md](operations.md#replacing-pulsar_secret) says how
+to replace the secret.
 
 ## The registry
 

@@ -5,7 +5,8 @@ code, document the `pool_*` connection string parameters, or change nothing;
 and, if code sets a default, how an operator's parameter still wins. pulsar
 opens its pool with `pgxpool.New(ctx, cfg.DatabaseURL)` and so takes every
 default. How the pool is closed is in
-[server-lifecycle.md](server-lifecycle.md). #126 decides both.
+[server-lifecycle.md](server-lifecycle.md). #126 decided both, as recommended
+below; the text describes pulsar before it.
 
 Read from source: pgx v5.13.0, both the version pulsar pins and the latest
 release; Go 1.27.5 (pulsar pinned 1.27.4 until #121); Keycloak 26.8.4, Ory Hydra

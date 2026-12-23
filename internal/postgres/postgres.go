@@ -1,5 +1,5 @@
-// Package postgres holds pulsar's PostgreSQL infrastructure: the schema and
-// its migrations. Queries belong to the domain packages that run them.
+// Package postgres holds pulsar's PostgreSQL infrastructure: the connection
+// pool, the schema and its migrations. Queries belong to the domain packages that run them.
 //
 // Every time one of pulsar's own queries compares or stores is computed in
 // Go and passed as a parameter; none calls now() or another clock function
@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -32,6 +33,37 @@ const LockRetryInterval = time.Second
 // lockTimeout is how long a replica waits for the migration lock before it
 // gives up: five minutes, goose's default.
 const lockTimeout = 5 * time.Minute
+
+// defaultMaxConns is the most connections a pool opens unless the
+// connection string sets pool_max_conns. pgxpool's own default is the
+// host's CPU count, which in a container is the node's, whatever the
+// container's CPU limit, although what bounds the number is the database
+// server's max_connections. Ten is Zitadel's and Coder's default, a
+// convention and not a measurement (docs/research/connection-pool.md).
+const defaultMaxConns = 10
+
+// Open returns a pool of connections to the database that databaseURL, a
+// PostgreSQL connection string, names. The string may hold any of
+// [pgxpool.ParseConfig]'s pool_* parameters. The pool holds at most ten
+// connections unless pool_max_conns says otherwise, and connects only when
+// first used. An error may quote databaseURL.
+func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		return nil, err
+	}
+	// pgxpool.ParseConfig does not say whether the string set
+	// pool_max_conns or it filled in its default; pgx.ParseConfig, which
+	// knows nothing of pools, leaves the parameter among the run-time ones.
+	conn, err := pgx.ParseConfig(databaseURL)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := conn.RuntimeParams["pool_max_conns"]; !ok {
+		cfg.MaxConns = defaultMaxConns
+	}
+	return pgxpool.NewWithConfig(ctx, cfg)
+}
 
 // Migrations returns the embedded migration files.
 func Migrations() fs.FS {

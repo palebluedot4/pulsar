@@ -10,6 +10,15 @@ files, as Authelia does, was rejected because pulsar would then need a way to
 distribute and rotate those files across replicas. The evidence is in
 [docs/research/signing-keys.md](../research/signing-keys.md).
 
+The key has 2048 bits, the least RFC 7518 §3.3 allows for RS256 and 112 bits
+of strength. OWASP ASVS 5.0 11.2.3 (level 2) asks for 128, which takes 3072.
+ASVS is not among pulsar's authorities, and the longer key would lengthen every
+token by 170 characters and roughly double the time to sign one, to protect
+signatures that matter only while a token lives, ten minutes, or an
+`id_token_hint` is accepted, ten hours. NIST IR 8547 deprecates RSA signatures
+of either size after 2030. A deployment held to ASVS level 2 would change this
+([docs/research/signing-algorithms.md](../research/signing-algorithms.md)).
+
 ## Consequences
 
 - Concurrent first starts of several replicas produce one key, not one each.
@@ -31,4 +40,7 @@ distribute and rotate those files across replicas. The evidence is in
 - Signing goes through `crypto.Signer`, so an AWS KMS key can replace the
   stored key without changing callers.
 - Losing `PULSAR_SECRET` makes the stored keys unreadable. Recovery means new
-  keys, and every token already issued stops validating.
+  keys, and every ID token and access token already issued, a JWT signed with
+  an old key, stops validating. Refresh tokens, Login Sessions and Consents do
+  not depend on the keys and are kept.
+  [docs/operations.md](../operations.md#replacing-pulsar_secret) has the steps.

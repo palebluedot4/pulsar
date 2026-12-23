@@ -2,7 +2,8 @@
 
 Surveyed 2026-12-23. It asks what happens when `PULSAR_SECRET` must be
 replaced, because it leaked or because a policy says so, and what pulsar
-should offer for it. #126 decides.
+should offer for it. #126 decided, as recommended below; the text describes
+pulsar before it.
 [ADR 0003](../adr/0003-signing-keys-generated-and-stored-encrypted.md) says
 what losing the secret costs, and nothing says how to replace it.
 

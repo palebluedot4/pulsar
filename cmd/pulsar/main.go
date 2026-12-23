@@ -7,8 +7,9 @@
 // keys, generating the first if there is none. /readyz and the JWK Set
 // answer 503 until both are done, and pulsar exits if either fails. It
 // then reloads the signing keys once a minute, deletes the records due
-// every 15 minutes, and serves until it receives an interrupt or SIGTERM,
-// when it shuts down gracefully.
+// every 15 minutes, and serves until it receives an interrupt or SIGTERM.
+// It then stops accepting connections and gives the requests in flight up
+// to ten seconds to finish; a second signal ends it at once.
 //
 // Usage:
 //
@@ -42,10 +43,12 @@
 //
 //	PULSAR_ADDR		address to listen on (default ":8080")
 //	PULSAR_ISSUER		the Issuer Identifier, an https URL; http only on a loopback host (required)
-//	PULSAR_DATABASE_URL	PostgreSQL connection string (required)
+//	PULSAR_DATABASE_URL	PostgreSQL connection string; pulsar opens at most 10 connections unless its
+//				pool_max_conns says otherwise (required)
 //	PULSAR_SECRET		32 random bytes in standard, padded base64, e.g. from `openssl rand -base64 32`,
-//				from which the key encrypting the stored signing keys is derived; every
-//				start against a database needs the same value (required)
+//				from which are derived the key encrypting the stored signing keys and the
+//				key naming what failed logins are counted against; every start against a
+//				database needs the same value (required)
 //	PULSAR_REGISTRY		path of the registry file listing the Clients and End-Users (required)
 //	PULSAR_TLS_CERT		PEM certificate chain to serve TLS with (with PULSAR_TLS_KEY)
 //	PULSAR_TLS_KEY		PEM private key for PULSAR_TLS_CERT
@@ -64,11 +67,11 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/palebluedot4/pulsar/internal/config"
 	"github.com/palebluedot4/pulsar/internal/guessing"
@@ -133,6 +136,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, _ io.Re
 
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// The first signal cancels ctx. Restoring the signals' default behavior
+	// then lets a second one end the process at once, rather than be ignored
+	// until run returns.
+	context.AfterFunc(ctx, stop)
 
 	cfg, err := config.Load(getenv)
 	if err != nil {
@@ -173,28 +180,40 @@ func run(ctx context.Context, args []string, getenv func(string) string, _ io.Re
 
 	// Errors name the setting, so an operator knows where to look. pgx's
 	// connection errors give the user, database and host, never the
-	// password; config.Load has already parsed the string, so pgxpool.New
+	// password; config.Load has already parsed the string, so postgres.Open
 	// cannot fail with a parse error that would quote it. The pool
 	// connects only when first used.
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	pool, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return fmt.Errorf("open the database at PULSAR_DATABASE_URL: %w", err)
 	}
+	// Close waits for every connection to be given back: by the goroutines
+	// below, which have returned by then, and by the requests still running
+	// if the shutdown timed out, whose contexts are canceled first.
+	defer pool.Close()
 
 	keys := signing.New(pool, cfg.Secret)
 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", cfg.Addr)
 	if err != nil {
-		pool.Close()
 		return fmt.Errorf("listen: %w", err)
 	}
+	// Requests' contexts derive from requestCtx, which a signal does not
+	// cancel, so that the requests in flight then can finish. It is canceled
+	// when run returns, before the pool closes, since a deferred call runs
+	// before those deferred earlier: a request that outlasts the shutdown
+	// stops waiting for the database and gives its connection back.
+	requestCtx, cancelRequests := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelRequests()
+
 	// pulsar serves before it migrates, which may wait minutes for another
 	// replica's lock: /livez answers meanwhile, and /readyz answers 503
 	// until ready is closed, once the signing keys are loaded too.
 	ready := make(chan struct{})
 	srv := &http.Server{
 		Handler:           server.New(logger, cfg.Issuer, pool, keys, reg, guessing.New(pool, cfg.Secret[:]), ready),
+		BaseContext:       func(net.Listener) context.Context { return requestCtx },
 		TLSConfig:         tlsConfig,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
@@ -202,97 +221,63 @@ func run(ctx context.Context, args []string, getenv func(string) string, _ io.Re
 		IdleTimeout:       idleTimeout,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
-
-	serveErr := make(chan error, 1)
-	go func() {
-		if tlsConfig != nil {
-			// The certificate is already in srv.TLSConfig.
-			serveErr <- srv.ServeTLS(ln, "", "")
-			return
-		}
-		serveErr <- srv.Serve(ln)
-	}()
 	logger.InfoContext(ctx, "listening", "addr", ln.Addr().String(), "tls", tlsConfig != nil, "version", version)
 
-	// Migrate and load the signing keys, report the result on startErr,
-	// and then, if both succeeded, reload the keys and delete the records
-	// due until the run ends. The keys are logged as loaded only once the
-	// replica is ready, so that whoever reads the log line, a test
-	// included, finds /readyz past its start-up 503, answering as a ping
-	// of the database does.
-	backgroundCtx, stopBackground := context.WithCancel(ctx)
-	defer stopBackground()
-	startErr := make(chan error, 1)
-	var background sync.WaitGroup
-	background.Go(func() {
-		err := prepare(backgroundCtx, pool, keys, logger)
-		startErr <- err
-		if err == nil {
-			close(ready)
-			background.Go(func() { runDeletion(backgroundCtx, pool, logger) })
-			active, _ := keys.Active() // prepare has loaded the keys, so Active cannot fail.
-			logger.InfoContext(backgroundCtx, "signing keys loaded", "kid", active.KID)
-			keys.Run(backgroundCtx, logger)
+	// The run ends when a signal cancels ctx, or when the server or the
+	// start fails: either cancels runCtx, which stops the goroutines below.
+	// Wait returns once all have, with the first failure.
+	g, runCtx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		serve := func() error { return srv.Serve(ln) }
+		if tlsConfig != nil {
+			// The certificate is already in srv.TLSConfig.
+			serve = func() error { return srv.ServeTLS(ln, "", "") }
 		}
+		if err := serve(); !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("serve: %w", err)
+		}
+		return nil
 	})
-
-	// Serve until a signal, a failed start or a failed server. A start
-	// that fails because a signal canceled it is a graceful exit, as a
-	// signal while serving is.
-	var runErr error
-	serving := true
-wait:
-	for {
-		select {
-		case err := <-serveErr:
-			serving = false
-			runErr = fmt.Errorf("serve: %w", err)
-			break wait
-		case err := <-startErr:
-			startErr = nil // Received; a nil channel is never ready again.
-			if err != nil && ctx.Err() == nil {
-				runErr = err
-				break wait
-			}
-		case <-ctx.Done():
-			break wait
-		}
-	}
-	stopBackground()
-	if startErr != nil {
-		// The run is already ending for another reason; only a failure
-		// that is not the cancellation itself is worth reporting with it.
-		if err := <-startErr; err != nil && ctx.Err() == nil && !errors.Is(err, context.Canceled) {
-			runErr = errors.Join(runErr, err)
-		}
-	}
-	// Wait until migrating, loading, reloading and deleting have stopped
-	// and released their connections.
-	background.Wait()
-
-	if serving {
-		logger.InfoContext(ctx, "shutting down")
-		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	g.Go(func() error {
+		<-runCtx.Done()
+		logger.InfoContext(runCtx, "shutting down")
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(runCtx), shutdownTimeout)
 		defer cancel()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
-			// Handlers still running may hold pooled connections, and
-			// pool.Close would wait for them; the process's exit closes
-			// them instead.
-			return errors.Join(runErr, fmt.Errorf("shutdown: %w", err))
+			return fmt.Errorf("shutdown: %w", err)
 		}
-		if err := <-serveErr; !errors.Is(err, http.ErrServerClosed) {
-			runErr = errors.Join(runErr, fmt.Errorf("serve: %w", err))
+		return nil
+	})
+	// Migrate and load the signing keys, and then reload the keys and delete
+	// the records due until the run ends.
+	g.Go(func() error {
+		if err := prepare(runCtx, pool, keys, logger); err != nil {
+			if ctx.Err() != nil {
+				return nil //nolint:nilerr // A start that a signal cancels is a graceful exit, as a signal while serving is.
+			}
+			return err
 		}
-	}
-	pool.Close()
-	return runErr
+		close(ready)
+		g.Go(func() error {
+			runDeletion(runCtx, pool, logger)
+			return nil
+		})
+		// Logged only once the replica is ready, so that whoever reads the
+		// log line, a test included, finds /readyz past its start-up 503,
+		// answering as a ping of the database does.
+		active, _ := keys.Active() // prepare has loaded the keys, so Active cannot fail.
+		logger.InfoContext(runCtx, "signing keys loaded", "kid", active.KID)
+		keys.Run(runCtx, logger)
+		return nil
+	})
+	return g.Wait()
 }
 
 // rotateKeys stores a new signing key, which serving replicas publish at
 // their next reload and sign with once signing.ActivationDelay has passed,
 // and reports its kid and when it starts signing.
 func rotateKeys(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	pool, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return fmt.Errorf("open the database at PULSAR_DATABASE_URL: %w", err)
 	}

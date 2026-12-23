@@ -6,7 +6,7 @@ Session follow current guidance, and what, if anything, should change. The
 code decided these things in `internal/login/`, `internal/oidc/formpost.go`,
 `internal/oidc/logout.go` and `internal/server/`, and no survey supported them
 until now. #122 decided how a Login Session is stored, #123 decided the
-headers, and #126 decides what the documentation says of the lifetimes.
+headers, and #126 what the documentation says of the lifetimes and of HSTS.
 
 The code was read at commit `452d652`; what #122 and #123 changed since is
 noted where it applies. The guidance is RFC 9700, OWASP ASVS 5.0.0 (tag
@@ -232,7 +232,7 @@ redirects are both met.
 3. **Write down what is already decided** (7.1.1, 7.1.2, L2; 3.4.1, L1): in
    `docs/behavior.md`, why 30 minutes and 10 hours, and that concurrent Login
    Sessions are not limited; in `docs/operations.md`, that whoever terminates
-   TLS should send HSTS, and that pulsar does not.
+   TLS should send HSTS, and that pulsar does not. Done in #126.
 
 **Optional hardening:**
 

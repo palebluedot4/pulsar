@@ -448,6 +448,36 @@ func TestRunStoresPrivateKeyEncrypted(t *testing.T) {
 	}
 }
 
+// PULSAR_SECRET is replaced as docs/operations.md says: with pulsar stopped,
+// the stored signing keys are deleted, and pulsar, started with another
+// secret, publishes a new key in place of the old one.
+func TestRunReplacesSecret(t *testing.T) {
+	t.Parallel()
+
+	databaseURL := postgrestest.NewDatabase(t)
+	env := map[string]string{
+		"PULSAR_ISSUER":       loopbackIssuer,
+		"PULSAR_DATABASE_URL": databaseURL,
+	}
+	var published [][]string
+	for _, secret := range []string{testSecret, base64.StdEncoding.EncodeToString([]byte("another secret, of 32 bytes ...."))} {
+		env["PULSAR_SECRET"] = secret
+		p := start(t, env)
+		addr := p.waitListening()
+		p.waitKeysLoaded()
+		published = append(published, kids(fetchJWKS(t, "http://"+addr+"/jwks")))
+		if err := p.stop(); err != nil {
+			t.Fatalf("run() = %v, want nil", err)
+		}
+		if _, err := connect(t, databaseURL).Exec(t.Context(), "DELETE FROM signing_keys"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(published[0]) != 1 || len(published[1]) != 1 || published[0][0] == published[1][0] {
+		t.Errorf("GET /jwks before and after PULSAR_SECRET was replaced has the keys %q and %q, want one each, and not the same", published[0], published[1])
+	}
+}
+
 // holdsFactor reports whether some size consecutive octets of b, read as a
 // big-endian integer above 1, divide n.
 func holdsFactor(n *big.Int, b []byte, size int) bool {
@@ -771,21 +801,32 @@ func start(t *testing.T, env map[string]string) *pulsar {
 		p.done <- run(ctx, nil, getenv, strings.NewReader(""), stdout, io.Discard)
 		_ = stdout.Close() // An io.PipeWriter's Close always returns nil.
 	}()
-	go func() {
-		defer close(p.lines)
-		sc := bufio.NewScanner(logs)
-		for sc.Scan() {
-			p.lines <- bytes.Clone(sc.Bytes())
-		}
-	}()
+	go p.readLines(logs)
 	t.Cleanup(cancel)
 	return p
 }
 
-// environment returns a getenv for env, and nothing else, with
-// PULSAR_ADDR a free loopback port, and PULSAR_SECRET testSecret and
-// PULSAR_REGISTRY testRegistry unless env sets them.
+// readLines sends each line of logs to p.lines, and closes it when logs
+// end.
+func (p *pulsar) readLines(logs io.Reader) {
+	defer close(p.lines)
+	sc := bufio.NewScanner(logs)
+	for sc.Scan() {
+		p.lines <- bytes.Clone(sc.Bytes())
+	}
+}
+
+// environment returns a getenv for env, completed by [complete], and
+// nothing else.
 func environment(env map[string]string) func(string) string {
+	env = complete(env)
+	return func(key string) string { return env[key] }
+}
+
+// complete returns a copy of env with PULSAR_ADDR a free loopback port, and
+// PULSAR_SECRET testSecret and PULSAR_REGISTRY testRegistry unless env sets
+// them.
+func complete(env map[string]string) map[string]string {
 	env = maps.Clone(env)
 	env["PULSAR_ADDR"] = "127.0.0.1:0"
 	if _, ok := env["PULSAR_SECRET"]; !ok {
@@ -794,7 +835,7 @@ func environment(env map[string]string) func(string) string {
 	if _, ok := env["PULSAR_REGISTRY"]; !ok {
 		env["PULSAR_REGISTRY"] = testRegistry
 	}
-	return func(key string) string { return env[key] }
+	return env
 }
 
 // logLine is a JSON log line, with the attributes the tests read.
