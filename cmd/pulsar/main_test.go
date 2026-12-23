@@ -793,40 +793,44 @@ type pulsar struct {
 func start(t *testing.T, env map[string]string) *pulsar {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
 	getenv := environment(env)
+	return observe(t, cancel, func(stdout io.Writer) error {
+		return run(ctx, nil, getenv, strings.NewReader(""), stdout, io.Discard)
+	})
+}
+
+// observe calls runPulsar, which runs an instance, logging to stdout, until
+// it ends or cancel is called, and returns the instance.
+func observe(t *testing.T, cancel context.CancelFunc, runPulsar func(stdout io.Writer) error) *pulsar {
+	t.Helper()
 	logs, stdout := io.Pipe()
 	p := &pulsar{t: t, cancel: cancel, done: make(chan error, 1), lines: make(chan []byte, 64)}
-
 	go func() {
-		p.done <- run(ctx, nil, getenv, strings.NewReader(""), stdout, io.Discard)
+		p.done <- runPulsar(stdout)
 		_ = stdout.Close() // An io.PipeWriter's Close always returns nil.
 	}()
-	go p.readLines(logs)
-	t.Cleanup(cancel)
+	go func() {
+		defer close(p.lines)
+		sc := bufio.NewScanner(logs)
+		for sc.Scan() {
+			p.lines <- bytes.Clone(sc.Bytes())
+		}
+	}()
 	return p
 }
 
-// readLines sends each line of logs to p.lines, and closes it when logs
-// end.
-func (p *pulsar) readLines(logs io.Reader) {
-	defer close(p.lines)
-	sc := bufio.NewScanner(logs)
-	for sc.Scan() {
-		p.lines <- bytes.Clone(sc.Bytes())
-	}
-}
-
-// environment returns a getenv for env, completed by [complete], and
+// environment returns a getenv for env, completed by [withDefaults], and
 // nothing else.
 func environment(env map[string]string) func(string) string {
-	env = complete(env)
+	env = withDefaults(env)
 	return func(key string) string { return env[key] }
 }
 
-// complete returns a copy of env with PULSAR_ADDR a free loopback port, and
+// withDefaults returns a copy of env with PULSAR_ADDR a free loopback port, and
 // PULSAR_SECRET testSecret and PULSAR_REGISTRY testRegistry unless env sets
 // them.
-func complete(env map[string]string) map[string]string {
+func withDefaults(env map[string]string) map[string]string {
 	env = maps.Clone(env)
 	env["PULSAR_ADDR"] = "127.0.0.1:0"
 	if _, ok := env["PULSAR_SECRET"]; !ok {

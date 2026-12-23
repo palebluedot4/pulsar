@@ -7,8 +7,8 @@ signal does, how the connection pool is closed when shutdown times out,
 whether `errgroup` would make `run` clearer, and whether the HTTP timeouts
 are sound. The answers interact, so they are treated as one design and
 checked against Kubernetes's default 30-second grace period. The pool's
-settings are in [connection-pool.md](connection-pool.md). #126 decided both, as recommended
-below; the text describes pulsar before it.
+settings are in [connection-pool.md](connection-pool.md). #126 decided both, as
+recommended below; the text describes pulsar before it.
 
 Read from source: Go 1.27.5 (pulsar pinned 1.27.4 until #121), pgx v5.13.0,
 goose v3.30.2, Keycloak 26.8.4, Ory Hydra v26.2.0 and its Helm chart (ory/k8s
