@@ -1,38 +1,35 @@
 # README conventions
 
-Surveyed 2026-11-04 and extended 2026-11-11 by reading the READMEs and docs
-of widely adopted open-source projects (fetched with
-`gh api repos/<owner>/<repo>/readme`). Anything not confirmed is marked
+Surveyed 2026-11-04, extended 2026-11-11 and rechecked 2026-12-23, by
+reading the READMEs and docs of widely adopted open-source projects (fetched
+with `gh api repos/<owner>/<repo>/readme`). Anything not confirmed is marked
 **UNVERIFIED**.
 
-The extension asks what the maintainer needs to restructure `README.md`,
-whose opening is one paragraph of about 100 lines listing behaviors, error
-codes and lifetimes, with the run instructions after operational detail. It
-covers: the structure and length of twelve READMEs; how OpenID and OAuth
-projects present the specifications they support; how projects state that
-development is paused, finished or in maintenance; where configuration
-reference goes; what documentation style guides say that bears on a README;
-and anything new on reporting conformance. READMEs were read on 2026-11-11
-at these default-branch commits:
+The extension asked what the maintainer needed to restructure `README.md`,
+whose opening was then one paragraph of about 100 lines listing behaviors,
+error codes and lifetimes. It covers: the structure and length of twelve
+READMEs; how OpenID and OAuth projects present the specifications they
+support; how projects state that development is paused, finished or in
+maintenance; where configuration reference goes; what documentation style
+guides say that bears on a README; and reporting conformance. The recheck
+added what belongs in a README and what in `AGENTS.md`. READMEs were read on
+2026-12-23 at these default-branch commits:
 
-- `kubernetes/kubernetes` `7898e97f1724f72869caa6b354eda92845a6b7f8`
-- `etcd-io/etcd` `6974f522338b7dc67575080f07285e5b4348d47d`
-- `prometheus/prometheus` `49c815a0ea46c7a6a6b723e4b634c4bf36f7022c`
-- `caddyserver/caddy` `f458aa0081f55445b09fae9799d40ed98ed4b3b7`
-- `golang/go` `26a3c1f26e117eba697ef4ad87dd487aea46e58d`
-- `hashicorp/terraform` `79f788eaaf74d9fb8239d27992f59eef844bf787`
-- `dexidp/dex` `4a01df59c0d63bad0e904939db51e467f82638b4`
+- `kubernetes/kubernetes` `8bee682f9af5b0dfe47a353d6256d6b6231cf65d`
+- `etcd-io/etcd` `f85a0b355cd1fc7a80dd6bc58e0ecde7e41262c1`
+- `prometheus/prometheus` `21d90f7532e3c6e6ad77ef7d89a5fc78af362a83`
+- `caddyserver/caddy` `5e8b49ad6fd12e6509f48b92b66b8c1416917f09`
+- `golang/go` `064367fc155b98a87caf3d7b2c421e8caf0519c2`
+- `hashicorp/terraform` `ff79b3b490ca06ec4acc0003212f46a0e89c9008`
+- `dexidp/dex` `33928e585a4ca49d9a2e32b6dcee7ba6f591489e`
 - `ory/hydra` `4174065ffb052799890f7480f5360a877a67ffc1`
-- `zitadel/oidc` `93942e17c6dd6e715232e5f7ffae8467c256b53d`
-- `panva/node-oidc-provider` `3ed87bef95d0f02b72917b9eb7d17ef5c3b2313b`
-- `luikyv/go-oidc` `6aeac93f370044ca9a59a556b9230cd10bd96868`
-- `keycloak/keycloak` `d052236442de082d459a404ce453713b36549594`
+- `zitadel/oidc` `a6b6c11668cdb9cf5da787236dc8a9dbe8135dcf`
+- `panva/node-oidc-provider` `059f23ee429aacd7d8968462a5ae168410de9d77`
+- `luikyv/go-oidc` `0499ba715d4164b37f27d4c96f090789be7ab583`
+- `keycloak/keycloak` `8198a5f295deec23393c861e96e77229e8573c3d`
 
-Style guides were read from their sources where those are public: GitHub's
-docs from `github/docs`, Google's docguide from `google/styleguide`
-(`gh-pages`), the Kubernetes style guide from `kubernetes/website`, and
-Diátaxis from `evildmp/diataxis-documentation-framework`. The Google
-developer documentation style guide was read at developers.google.com.
+Style guides were read from GitHub's, Google's, Kubernetes's and Diátaxis's
+published pages.
 
 ## Structure
 
@@ -77,10 +74,10 @@ running, and the line of its heading.
 | Caddy              | 225   | A tagline and one sentence, then a menu (table of contents) and a bulleted feature list linking to docs | "Install", line 98; "Quick start", line 164, links out           | caddyserver.com/docs; the name's story in `## About` at the end                  |
 | Go                 | 42    | One sentence                                                                                            | None; links to go.dev/dl and the install guide                   | go.dev                                                                           |
 | Terraform          | 48    | Five links, two sentences, four bulleted features                                                       | None; links to tutorials                                         | developer.hashicorp.com                                                          |
-| Dex                | 124   | Two sentences                                                                                           | None; "Documentation" links to dexidp.io                         | dexidp.io; the README keeps an ID token example and a connector table            |
+| Dex                | 127   | Two sentences                                                                                           | None; "Documentation" links to dexidp.io                         | dexidp.io; the README keeps an ID token example and a connector table            |
 | Ory Hydra          | 707   | Two sentences, then a generated table of contents                                                       | "Quickstart", line 199, after certification and deployment       | ory.com/docs/hydra; `DEVELOP.md`                                                 |
-| zitadel/oidc       | 224   | Three sentences and a `> [!NOTE]` alert                                                                 | "How To Use It", line 49: run the example OP and RP              | The README, `example/` and Go package docs                                       |
-| node-oidc-provider | 177   | One sentence, then a table of contents                                                                  | A code sample under "Documentation & Configuration", line 92     | `docs/README.md` (5,246 lines) in the repository                                 |
+| zitadel/oidc       | 226   | Three sentences and a `> [!NOTE]` alert                                                                 | "How To Use It", line 49: run the example OP and RP              | The README, `example/` and Go package docs                                       |
+| node-oidc-provider | 177   | One sentence, then a table of contents                                                                  | A code sample under "Documentation & Configuration", line 92     | `docs/README.md` (5,389 lines) in the repository                                 |
 | go-oidc            | 1,203 | One sentence: "A configurable OpenID Connect Provider for Go."                                          | "Get Started", line 57, after specifications and certification   | The README itself: a table of contents and 31 sections, one per grant or feature |
 | Keycloak           | 87    | Two sentences under the heading "Open Source Identity and Access Management"                            | "Getting started", line 37: two commands                         | keycloak.org; `docs/building.md` and `docs/tests.md` for contributors            |
 
@@ -123,7 +120,7 @@ running, and the line of its heading.
 - So: a list when the only fact is "implemented"; a table when each row
   carries more than one fact (role, status, section). Only zitadel/oidc and
   Dex state in the README what is not supported, each with a reason or a
-  link to one. Google's guide agrees: when "each item is three or more
+  link to one. Google's guide agrees: when "Each item is three or more
   pieces of related data", "Use a table."
   <https://developers.google.com/style/tables>
 
@@ -191,9 +188,9 @@ running, and the line of its heading.
   <https://www.keycloak.org/server/all-config>; Dex,
   <https://dexidp.io/docs/configuration/>; Hydra, linked from the README's
   "Documentation" as "Configuration reference",
-  <https://www.ory.com/docs/hydra/reference/configuration>.
+  <https://www.ory.com/docs/self-hosted/oel/oauth2/configuration>.
 - **In a file in the repository:** node-oidc-provider's `docs/README.md`,
-  whose "Configuration options" section runs from line 585 to 5,102.
+  whose "Configuration options" section runs from line 616 to 5,244.
   <https://github.com/panva/node-oidc-provider/blob/main/docs/README.md>
 - **In the README:** zitadel/oidc, a three-row table (Name, Format,
   Description) of its example server's variables; go-oidc, per feature in
@@ -243,8 +240,8 @@ running, and the line of its heading.
   one _consults_ it", "structured according to the structure of the
   machinery itself". <https://diataxis.fr/reference/>
 - So: a README is the entry point (what, status, how to start, where the
-  rest is), and pulsar's current opening is reference, an inventory of
-  behavior consulted by endpoint, mixed into it. Paragraphs of six sentences
+  rest is), and an inventory of behavior consulted by endpoint, as pulsar's
+  opening was in November, is reference. Paragraphs of six sentences
   or more, and sentences of 26 words or more, are what the guides above
   would break into lists, tables or separate pages.
 
@@ -263,16 +260,29 @@ running, and the line of its heading.
   spec table marked yes / no / not yet with links to spec sections. Its
   README calls the RP "certified for the basic and config profile", with the
   plan results as the links.
-- The mark is granted only after passing, paying and publication by the
-  OpenID Foundation, and covers one identified deployment. Before that, the
-  accurate claim is "passes the OpenID conformance suite for profiles X",
-  linked to public results with dates and commit SHAs. The Foundation's page
-  confirms that "The free suite of conformance tests are available to
-  anyone" and that "Certified implementations can use the 'OpenID Certified'
-  certification mark." <https://openid.net/certification/>
-- Checked again on 2026-11-11: nothing in the twelve READMEs contradicts
-  this section. Each certification section is 5–25 lines; the detail of
-  plans and modules lives on the Foundation's site.
+- The Foundation's page says that "The free suite of conformance tests are
+  available to anyone" and that "Certified implementations can use the
+  “OpenID Certified” certification mark."
+  <https://openid.net/certification/>. The mark "and associated language can
+  be used in ways described in Section 3(d) of the OpenID Certification Terms
+  and Conditions by organizations that have achieved OpenID Certification."
+  <https://openid.net/certification/mark/>
+- What is certified is a deployment, by whoever is responsible for it: "Any
+  online deployment of a product or service that implements a conformance
+  profile" is eligible, "A different protocol endpoint is a different
+  deployment and requires a separate certification", and certifications "do
+  not expire", but carry their date.
+  <https://openid.net/certification/what-is-self-certification-faq/>
+- Certifying to the OpenID Connect profiles costs a member $700 and a
+  non-member $3,500 per new deployment, within a calendar year.
+  <https://openid.net/certification/fees/>. An open source project can ask
+  for one fee waiver a year; the requester "must be an OpenID Foundation
+  member in good standing", and no primary maintainer may be paid for the
+  work. The policy was last updated on 2026-10-29.
+  <https://openid.net/certification/open-source-project-certification-policy/>
+- So the accurate claim without a certification names the suite's release,
+  the plans, the results and their date, and links to the run, as pulsar's
+  README does. pulsar is not deployed online, so it has nothing to certify.
 
 ## Badges
 
@@ -281,9 +291,45 @@ running, and the line of its heading.
   shown by etcd, Prometheus, Envoy, Jaeger, Vitess); conformance results
   produced by CI; Go Reference only if the module exports packages worth
   importing; coverage only if wired to CI.
-- **Noise:** Go Report Card (duplicated by golangci-lint; current status
-  UNVERIFIED); license (GitHub's sidebar shows it); release, stars, "PRs
-  welcome"; any hand-written static "passing" badge.
+- **Noise:** Go Report Card, whose authors have retired it: its repository is
+  archived, with a notice that the site would stay up until 2026-07-01, "after
+  which the servers will be shut down"
+  (<https://github.com/gojp/goreportcard>; its badges still answered on
+  2026-12-23, and etcd, Dex, zitadel/oidc and go-oidc still show one);
+  license (GitHub's sidebar shows it); release, stars, "PRs welcome"; any
+  hand-written static "passing" badge.
+
+## README, `AGENTS.md` and `llms.txt`
+
+- **The split.** The format's own site: "README.md files are for humans:
+  quick starts, project descriptions, and contribution guidelines."
+  `AGENTS.md` holds "the extra, sometimes detailed context coding agents
+  need: build steps, tests, and conventions that might clutter a README or
+  aren’t relevant to human contributors." <https://agents.md/>
+- **What earns a place in the agent's file.** Anthropic: it "works best when
+  it only holds what Claude couldn't work out from the code itself", since
+  every line takes attention in every session.
+  <https://code.claude.com/docs/en/best-practices>. OpenAI describes "A
+  short AGENTS.md (roughly 100 lines)" that "serves primarily as a map, with
+  pointers to deeper sources of truth elsewhere".
+  <https://openai.com/index/harness-engineering/>
+- **In the twelve repositories,** six have a root `AGENTS.md`: Kubernetes
+  (39 lines), etcd (37), Prometheus (176), Caddy (241), go-oidc (16) and
+  Keycloak (52). They hold commands, constraints, style and contribution
+  rules. No README of the twelve mentions its `AGENTS.md`, and none changed
+  for agents' sake: eight did not change between 2026-11-11 and 2026-12-23,
+  and the other four's edits are listed at the end of this document.
+- **`llms.txt`** is a proposed standard file, `/llms.txt`, "to provide
+  information to help agents use a website". It is served at a path of a
+  website. <https://llmstxt.org/>. None of the twelve
+  repositories has one at its root. pulsar has no website, and an agent in
+  the repository gets the same curated list of links from `AGENTS.md`, so it
+  needs none.
+- So: pulsar's README stays written for people. It links to `AGENTS.md` as
+  part of how the project was built, which is its subject, and leaves
+  commands for agents, conventions and constraints there. The README's
+  "Verifying it" repeats four `make` targets, for a person who has just
+  cloned it.
 
 ## Being open about AI-assisted development
 
@@ -296,14 +342,15 @@ running, and the line of its heading.
 - **mitsuhiko/sloppy-xml-py** carries a disclaimer that the library is 100% AI
   generated and its quality cannot be vouched for — a framing to avoid when
   the point is that the method produces verifiable quality.
-- OpenAI's harness-engineering post describes the repository as the system of
-  record; the repository itself is not public (UNVERIFIED).
+- OpenAI's harness-engineering post says its repository's knowledge base
+  "lives in a structured docs/ directory treated as the system of record".
+  <https://openai.com/index/harness-engineering/>
 
 ## Outline derived from the above
 
-A README of 100–200 lines, in the range of the comparable projects, with no
-paragraph of six sentences or more (Kubernetes) and sentences under 26 words
-(Google):
+Written 2026-11-11, and what `README.md` follows since. A README of 100–200
+lines, in the range of the comparable projects, with no paragraph of six
+sentences or more (Kubernetes) and sentences under 26 words (Google):
 
 1. Title, a few meaningful badges, and an opening of two or three literal
    sentences: an OpenID Provider in Go, built by AI agents under a harness
@@ -341,44 +388,51 @@ paragraph of six sentences or more (Kubernetes) and sentences under 26 words
 10. About the name: 80–150 words at the end (Caddy's `## About`).
 11. License.
 
-Set the repository's description, empty on 2026-11-11, to the opening's
-first sentence, and add topics (for example `openid-connect`, `oauth2`,
-`go`); GitHub's advice before archiving is to update both the README and
-the description, so the two should agree on the status. Archiving is more
-than a status statement: it makes issues and pull requests read-only to
-everyone, so it fits only if the maintainer means to stop answering them.
+The repository's description is the opening's first sentence, and its topics
+are set. GitHub's advice before archiving is to update both the README and
+the description, so the two should agree on the status; the same goes for
+unarchiving. On 2026-12-23 the repository is no longer archived, and the
+README's status alert still says that it is.
 
-## Where the README's long detail should go
+## Where the README's long detail went
 
 Diátaxis's reference, "structured according to the structure of the
-machinery itself", suggests one document per area under `docs/`, austere,
-each fact with its clause and requirement IDs. The names are suggestions:
+machinery itself", suggests austere documents under `docs/`, each fact with
+its clause and requirement IDs. The restructuring kept them to three:
 
-- **The opening's behavior,** by endpoint: `docs/authorization.md`
-  (redirect URI matching and the loopback port, PKCE, `prompt`, `max_age`,
-  `form_post`, login and consent), `docs/token.md` (client authentication,
-  the `private_key_jwt` audience, the code, refresh and client credentials
-  grants, rotation and reuse detection, `resource`), `docs/userinfo.md`
-  (scopes, claims, the `claims` parameter), `docs/revocation.md`,
-  `docs/logout.md` (confirmation, `id_token_hint`, the hint's key window),
-  and the CORS rules where each endpoint is described. Kubernetes: content
-  needing deep headings "may need to be broken into separate articles".
-- **Lifetimes and intervals** (access token, refresh token, Login Session,
-  key publication and retirement, cleanup) in one table with the reason for
-  each: three or more related facts per item is Google's case for a table.
-- **Configuration:** `docs/configuration.md`, a table of every `PULSAR_*`
-  variable (required, default, meaning) and the `PG*` fallback; the registry
-  format beside it or in `docs/registry.md`. The README's quickstart shows
-  only the variables it needs (etcd, Prometheus, Keycloak, Hydra and
-  node-oidc-provider keep the full reference out of the README).
-- **Operations,** the how-to guides: running it and readiness, TLS,
-  `pulsar keys rotate` and its preconditions, `pulsar client-secret`, hashing
-  a password. In `docs/operations.md`, one heading per task, conditions
+- `docs/behavior.md`: what each endpoint does, and the lifetimes, in a table
+  (three or more related facts per item is Google's case for one).
+- `docs/configuration.md`: every environment variable, and the registry
+  format. The README's quickstart shows only the variables it needs, as
+  etcd, Prometheus, Keycloak, Hydra and node-oidc-provider do.
+- `docs/operations.md`: the how-to guides, one heading per task, conditions
   before instructions (Google).
-- **Conformance and examples:** their detail is already in
-  `conformance/README.md` and `examples/README.md`; the README keeps one
-  dated sentence for each and the command (certification sections of 5–25
-  lines in node-oidc-provider, go-oidc and Hydra).
-- **Reasons:** why a rule is as it is (no grace period, unthrottled Client
-  secrets) stays in the ADRs, linked; explanation is a kind of its own in
-  Diátaxis.
+
+Conformance and examples keep their detail in `conformance/README.md` and
+`examples/README.md`, and reasons stay in the ADRs: explanation is a kind of
+its own in Diátaxis.
+
+## Rechecked 2026-12-23
+
+Changed:
+
+- The twelve READMEs, read at 2026-11-11's commits -> at today's. The changes
+  are small: Dex's logo; zitadel/oidc's example addresses and a row for RFC
+  9207, `yes` for the provider; node-oidc-provider's draft of Client ID
+  Metadata Documents, 02 -> 03; go-oidc's ML-DSA algorithms. Line counts,
+  node-oidc-provider's documentation and Hydra's configuration link are
+  updated.
+- Go Report Card, UNVERIFIED -> retired by its authors.
+- OpenAI's harness post, UNVERIFIED -> quoted from the post; the claim that
+  its repository is not public is dropped, as the post does not settle it.
+- Certification: added the fees, the fee waiver's conditions and that a
+  certification covers a deployment, from the Foundation's pages; dropped
+  "granted only after passing, paying and publication", which the pages read
+  do not say in one place and the waiver qualifies.
+- New section: README, `AGENTS.md` and `llms.txt`.
+- The advice on restructuring the README, now followed, is stated as done.
+
+Confirmed unchanged: the quotations from GitHub's, Google's, Kubernetes's,
+Diátaxis's and repostatus.org's pages, and the status notices of the
+well-known repositories. Not read: the Certification Terms and Conditions
+that govern the mark.
