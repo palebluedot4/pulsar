@@ -9,8 +9,14 @@ import (
 	"unicode"
 )
 
+// These read the part of Markdown that this repository's documents use, line
+// by line, and not all of CommonMark: a code block made by indentation, for
+// one, is read as text. If they miss something again, a Markdown parser should
+// take their place.
 var (
-	fence    = regexp.MustCompile("^ {0,3}(?:> ?)*\\s*(```+|~~~+)(.*)")
+	// A code fence, after the markers of the quotations and list items that
+	// start on its line.
+	fence    = regexp.MustCompile("^[ \\t]*((?:>[ \\t]*|(?:[-*+]|[0-9]+[.)])[ \\t]+)*)(```+|~~~+)(.*)")
 	backtick = regexp.MustCompile("`+")
 	heading  = regexp.MustCompile(`^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$`)
 	// Where a paragraph ends, and with it any code span: a blank line, or one
@@ -145,12 +151,14 @@ func withoutFences(src string) string {
 		m := fence.FindStringSubmatch(line)
 		switch {
 		// A line such as "```x``` is code" starts with a code span.
-		case open == "" && (m == nil || m[1][0] == '`' && strings.Contains(m[2], "`")):
+		case open == "" && (m == nil || m[2][0] == '`' && strings.Contains(m[3], "`")):
 			b.WriteString(line)
 			continue
 		case open == "":
-			open = m[1]
-		case m != nil && strings.HasPrefix(m[1], open) && strings.TrimSpace(m[2]) == "":
+			open = m[2]
+		// A list item's marker does not come before a closing fence.
+		case m != nil && strings.Trim(m[1], "> \t") == "" &&
+			strings.HasPrefix(m[2], open) && strings.TrimSpace(m[3]) == "":
 			open = ""
 		}
 		b.WriteString(blank(line))
