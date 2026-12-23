@@ -45,7 +45,8 @@ release notes, vendor pricing pages.
 ## 4. Record
 
 Save the research to `docs/research/<topic>.md`, or wherever the repository
-already keeps research:
+already keeps research. Give every finding its own date, also when all sources
+were read on the same day, so that each can be rechecked alone:
 
 ```markdown
 # <Topic>
