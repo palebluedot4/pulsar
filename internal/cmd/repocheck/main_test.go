@@ -146,6 +146,23 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
+			name: "backticks around links",
+			files: fstest.MapFS{
+				"a.md": file("A stray ` here.\n\n[1](gone1.md)\n\n`code` and `` a ` [no](gone.md) ``\n" +
+					"- a stray `\n- [2](gone2.md) `code`\n\n" +
+					"\\`[3](gone3.md)\\`, `wrapped\n[no](gone.md)`\n\n" +
+					"```[no](gone.md)``` starts a line\n\n[4](gone4.md)\n\n" +
+					"```md\n```go\n[no](gone.md)\n```\n\n[5](gone5.md)\n"),
+			},
+			want: []string{
+				"a.md:14: link to gone4.md: gone4.md does not exist",
+				"a.md:21: link to gone5.md: gone5.md does not exist",
+				"a.md:3: link to gone1.md: gone1.md does not exist",
+				"a.md:7: link to gone2.md: gone2.md does not exist",
+				"a.md:9: link to gone3.md: gone3.md does not exist",
+			},
+		},
+		{
 			name: "links to headings",
 			files: fstest.MapFS{
 				"a.md": file("[1](b.md#one), [2](b.md#one-1), [3](b.md#use-gofmt--fast), [4](b.md#a_b-é), [5](b.md#a-link),\n" +
@@ -239,6 +256,27 @@ func TestCheckNestedRepository(t *testing.T) {
 	want := []string{"README.md:1: link to nested/: nested does not exist"}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("check() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// Git goes on listing a file whose directory was replaced by a file, or that
+// was replaced by a directory, until the change is staged.
+func TestCheckReplacedFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "b.md"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := check(os.DirFS(dir), []string{"a", "a/main.go", "b.md"})
+	if err != nil {
+		t.Fatalf("check() error = %v", err)
+	}
+	if len(got) > 0 {
+		t.Errorf("check() = %q, want no problems", got)
 	}
 }
 
