@@ -174,25 +174,20 @@ func TestSecondSignalEndsProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), exe)
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, exe)
 	cmd.Env = append(os.Environ(), runMainEnv+"=1")
-	for key, value := range complete(map[string]string{
+	for key, value := range withDefaults(map[string]string{
 		"PULSAR_ISSUER":       loopbackIssuer,
 		"PULSAR_DATABASE_URL": databaseURL,
 	}) {
 		cmd.Env = append(cmd.Env, key+"="+value)
 	}
-	logs, stdout := io.Pipe()
-	cmd.Stdout, cmd.Stderr = stdout, t.Output()
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	p := &pulsar{t: t, done: make(chan error, 1), lines: make(chan []byte, 64)}
-	go p.readLines(logs)
-	go func() {
-		p.done <- cmd.Wait()
-		_ = stdout.Close() // An io.PipeWriter's Close always returns nil.
-	}()
+	p := observe(t, cancel, func(stdout io.Writer) error {
+		cmd.Stdout, cmd.Stderr = stdout, t.Output()
+		return cmd.Run()
+	})
 
 	addr := p.waitListening()
 	p.waitKeysLoaded()
@@ -214,7 +209,7 @@ func TestSecondSignalEndsProcess(t *testing.T) {
 			if !errors.As(err, &exit) {
 				t.Fatalf("pulsar ended with %v after a second SIGTERM, want it ended by the signal", err)
 			}
-			if status, ok := exit.Sys().(syscall.WaitStatus); !ok || !status.Signaled() || status.Signal() != syscall.SIGTERM {
+			if ws, ok := exit.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGTERM {
 				t.Errorf("pulsar ended with %v after a second SIGTERM, want it ended by the signal", err)
 			}
 			return

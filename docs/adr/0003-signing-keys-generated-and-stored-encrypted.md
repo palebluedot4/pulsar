@@ -13,11 +13,11 @@ distribute and rotate those files across replicas. The evidence is in
 The key has 2048 bits, the least RFC 7518 §3.3 allows for RS256 and 112 bits
 of strength. OWASP ASVS 5.0 11.2.3 (level 2) asks for 128, which takes 3072.
 ASVS is not among pulsar's authorities, and the longer key would lengthen every
-token by 170 characters and roughly double the time to sign one, to protect
-signatures that matter only while a token lives, ten minutes, or an
-`id_token_hint` is accepted, ten hours. NIST IR 8547 deprecates RSA signatures
-of either size after 2030. A deployment held to ASVS level 2 would change this
-([docs/research/signing-algorithms.md](../research/signing-algorithms.md)).
+token by 170 characters and take nearly three times as long to sign one. What
+it buys is margin while a key is in use, since one broken after it has left
+the JWK Set forges no token a Client accepts, and NIST IR 8547 deprecates RSA
+signatures of either size after 2030. A deployment held to ASVS level 2 would
+change this ([docs/research/signing-algorithms.md](../research/signing-algorithms.md)).
 
 ## Consequences
 

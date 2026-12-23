@@ -181,8 +181,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, _ io.Re
 	// Errors name the setting, so an operator knows where to look. pgx's
 	// connection errors give the user, database and host, never the
 	// password; config.Load has already parsed the string, so postgres.Open
-	// cannot fail with a parse error that would quote it. The pool
-	// connects only when first used.
+	// cannot fail with a parse error that would quote it. Open does not
+	// wait for a connection.
 	pool, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return fmt.Errorf("open the database at PULSAR_DATABASE_URL: %w", err)
