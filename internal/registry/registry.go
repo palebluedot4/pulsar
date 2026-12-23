@@ -38,6 +38,12 @@
 // http://127.0.0.1/callback, which a native app may name with any port
 // (see [Client.AllowsRedirectURI]).
 //
+// A redirect URI is https, but for two kinds: http, on a loopback host
+// alone (localhost, an address in 127.0.0.0/8, or [::1]), for any Client
+// (docs/requirements/rfc9700.md, REQ-BCP-18), and a private-use scheme, as
+// a native app claims, whose name must hold a period, as one made from a
+// domain name does, such as com.example.app (RFC 8252 §8.4).
+//
 // A Client may list post_logout_redirect_uris, to which pulsar returns
 // the End-User after logout (OpenID Connect RP-Initiated Logout 1.0 §3.1).
 // Each is checked as a redirect URI is, and, as each redirect URI is,
@@ -754,12 +760,12 @@ func (r *Registry) checkResourceServers(identifiers []string) error {
 }
 
 // checkRedirectURIs checks each of list, the registry member name, as
-// checkAbsoluteURI does, and that none is listed twice, and returns them
+// checkRedirectURI does, and that none is listed twice, and returns them
 // parsed.
 func checkRedirectURIs(name string, list []string) ([]*url.URL, error) {
 	uris := make([]*url.URL, len(list))
 	for i, raw := range list {
-		u, err := checkAbsoluteURI(raw)
+		u, err := checkRedirectURI(raw)
 		if err != nil {
 			return nil, fmt.Errorf("%s[%d]: %w", name, i, err)
 		}
@@ -771,11 +777,50 @@ func checkRedirectURIs(name string, list []string) ([]*url.URL, error) {
 	return uris, nil
 }
 
+// checkRedirectURI checks raw, a redirect URI or a post-logout redirect
+// URI, as checkAbsoluteURI does, and that its scheme is one an
+// authorization response may be sent to: https; http on a loopback host,
+// which keeps the response on the End-User's device (RFC 9700 §2.6); or a
+// private-use scheme with a period in its name (RFC 8252 §8.4), which rules
+// out javascript and data too. It returns raw parsed.
+func checkRedirectURI(raw string) (*url.URL, error) {
+	u, err := checkAbsoluteURI(raw)
+	if err != nil {
+		return nil, err
+	}
+	switch u.Scheme { // url.Parse lowercases the scheme
+	case "https":
+	case "http":
+		if !isLoopbackHost(u.Hostname()) {
+			return nil, fmt.Errorf("%q must use https, or http on a loopback host: localhost, 127.0.0.0/8 or [::1]", raw)
+		}
+	default:
+		if !strings.Contains(u.Scheme, ".") {
+			return nil, fmt.Errorf("%q must use https, or a private-use scheme with a period in its name, such as com.example.app", raw)
+		}
+	}
+	return u, nil
+}
+
+// isLoopbackHost reports whether host, without a port or brackets, is
+// localhost, in any case, or an address of the loopback interface: one in
+// 127.0.0.0/8, or ::1 without a zone.
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	return (addr.Is4() && addr.IsLoopback()) || addr == netip.IPv6Loopback()
+}
+
 // defaultPort is the port each scheme a browser-based Client is served
 // over implies.
 var defaultPort = map[string]string{"https": "443", "http": "80"}
 
-// webOrigin returns the origin of u, a redirect URI that checkAbsoluteURI
+// webOrigin returns the origin of u, a redirect URI that checkRedirectURI
 // accepted, as a browser serializes it in an Origin header (RFC 6454
 // §6.1): the scheme and host in lowercase, an IP address in its shortest
 // form, and the port, as a number, only if it is not the scheme's

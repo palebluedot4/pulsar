@@ -5,8 +5,8 @@
 
 An OpenID Provider in Go, built by AI agents under a harness in
 which every control names the evidence behind it. The provider is the
-artifact; the method is the subject. Each normative statement it
-implements is quoted under an ID, and a test cites the IDs it proves.
+artifact; the method is the subject. What the specifications require of it
+is quoted under IDs, and a test cites the IDs it proves.
 
 > [!IMPORTANT]
 > pulsar is a reference implementation, not for production use. The scope
@@ -36,9 +36,11 @@ implements is quoted under an ID, and a test cites the IDs it proves.
   in [conformance/](conformance/README.md). That is a result of the suite's
   checks, not an OpenID certification.
 
-- **Requirements.** 265 normative statements of 21 specifications have IDs
-  in [docs/requirements/](docs/requirements/), each quoting its clause. The
-  gate fails on an ID no test cites.
+- **Requirements.** 315 requirements from 22 specifications have IDs in
+  [docs/requirements/](docs/requirements/README.md), each quoting its clause;
+  those pulsar departs from say so, with the reason. The gate fails on an ID
+  no test cites. Seven of the specifications were read statement by statement
+  for the list; the others were not, so theirs may miss some.
 - **Mutation testing** of the security-critical packages, with every mutant
   that lived classed by reading the code:
   [docs/mutation-testing.md](docs/mutation-testing.md).
@@ -94,7 +96,7 @@ by endpoint.
 | [RFC 7521](https://www.rfc-editor.org/rfc/rfc7521), [RFC 7523](https://www.rfc-editor.org/rfc/rfc7523)         | `private_key_jwt` client authentication; no assertion grants                                   | [rfc7521](docs/requirements/rfc7521.md), [rfc7523](docs/requirements/rfc7523.md) |
 | [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591) Client Metadata                                             | The registry's Client metadata; no dynamic registration                                        | [rfc7591](docs/requirements/rfc7591.md)                                          |
 | [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636) PKCE                                                        | `S256`, required of public Clients                                                             | [rfc7636](docs/requirements/rfc7636.md)                                          |
-| [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) Native Apps                                                 | Any port on a loopback IP redirect URI                                                         | [rfc8252](docs/requirements/rfc8252.md)                                          |
+| [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) Native Apps                                                 | Any port on a loopback IP redirect URI; no private-use scheme without a period                 | [rfc8252](docs/requirements/rfc8252.md)                                          |
 | [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707) Resource Indicators                                         | One `resource` per request, for registered Resource Servers                                    | [rfc8707](docs/requirements/rfc8707.md)                                          |
 | [RFC 8725](https://www.rfc-editor.org/rfc/rfc8725) JWT Best Current Practices                                  | Verifying client assertions                                                                    | [rfc8725](docs/requirements/rfc8725.md)                                          |
 | [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068) JWT Access Tokens                                           | Access tokens as `at+jwt` JWTs                                                                 | [rfc9068](docs/requirements/rfc9068.md)                                          |

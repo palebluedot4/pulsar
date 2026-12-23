@@ -41,6 +41,13 @@ at startup. The comment of
   with a description. None of its scopes may be one of OpenID Connect's or
   another Resource Server's.
 - Each Client lists the Resource Servers it may request.
+- A redirect URI or post-logout redirect URI is an absolute URI without a
+  fragment, of one of three kinds: `https`; `http` on a loopback host, which
+  is `localhost`, an address in 127.0.0.0/8 or `[::1]`; or a private-use
+  scheme with a period in its name, such as `com.example.app:/callback`.
+  pulsar refuses to start on any other. Allowing a loopback host to every
+  Client is a departure from RFC 9700 §2.6, which excepts native apps only
+  ([rfc9700.md](requirements/rfc9700.md)).
 - A Client acts for End-Users, through the authorization code flow, unless
   its `grant_types` lists `client_credentials` alone. It is then a machine
   Client, which acts for itself.

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -24,6 +25,9 @@ func offlineAccessParams() url.Values {
 // offline access on the consent page, with what it allows; allowing it
 // yields a token response with a refresh token and with offline_access in
 // its scope.
+//
+// REQ-CORE-69, REQ-OAUTH-67, REQ-BCP-27: the page says how long offline
+// access lasts.
 func TestOfflineAccess(t *testing.T) {
 	t.Parallel()
 
@@ -54,8 +58,10 @@ func TestOfflineAccess(t *testing.T) {
 			for _, m := range consentScopeDescription.FindAllStringSubmatch(resp.body, -1) {
 				described[m[1]] = m[2]
 			}
-			if described["offline_access"] == "" {
-				t.Errorf("consent page describes offline_access as %q, want a description", described["offline_access"])
+			// The lifetime of a Refresh Token Family, which
+			// TestRefreshTokenFamilyExpiry proves.
+			if want := "for up to 30 days"; !strings.Contains(described["offline_access"], want) {
+				t.Errorf("consent page describes offline_access as %q, want it to contain %q", described["offline_access"], want)
 			}
 
 			callback := location(t, b.decide(resp, "allow"))
@@ -76,6 +82,10 @@ func TestOfflineAccess(t *testing.T) {
 // least 160 bits, and are stored only as their hashes. That the access
 // tokens issued from the code and from a refresh are the family's,
 // TestRefreshTokenReuseRevokesFamily shows by revoking it.
+//
+// REQ-OAUTH-59, REQ-OAUTH-62: a refresh token has the size
+// docs/behavior.md gives, and the access tokens issued are recorded
+// without being stored.
 func TestRefreshTokenStorage(t *testing.T) {
 	t.Parallel()
 
@@ -86,6 +96,9 @@ func TestRefreshTokenStorage(t *testing.T) {
 
 	for _, issued := range []tokenResponse{first, refreshed} {
 		wantAtLeast160Bits(t, "refresh_token", issued.RefreshToken)
+		if len(issued.RefreshToken) != documentedSize {
+			t.Errorf("refresh_token = %q, of %d characters, want %d", issued.RefreshToken, len(issued.RefreshToken), documentedSize)
+		}
 		var holding int
 		err := pool.QueryRow(t.Context(), `
 			SELECT (SELECT count(*) FROM refresh_tokens r WHERE strpos(r::text, $1) > 0)
@@ -100,6 +113,20 @@ func TestRefreshTokenStorage(t *testing.T) {
 		err = pool.QueryRow(t.Context(), "SELECT EXISTS (SELECT FROM refresh_tokens WHERE token_hash = $1)", tokenHash[:]).Scan(&recorded)
 		if err != nil || !recorded {
 			t.Errorf("refresh token recorded by its hash = %t, error %v; want true", recorded, err)
+		}
+
+		// Neither the access token nor its signature, without which it is
+		// worthless.
+		jti, _ := verify(t, handler, issued.AccessToken).claims["jti"].(string)
+		signature := issued.AccessToken[strings.LastIndex(issued.AccessToken, ".")+1:]
+		var rows, holdingToken int
+		err = pool.QueryRow(t.Context(), `
+			SELECT count(*) FILTER (WHERE jti = $1), count(*) FILTER (WHERE strpos(a::text, $2) > 0)
+			FROM access_tokens a`,
+			jti, signature,
+		).Scan(&rows, &holdingToken)
+		if err != nil || rows != 1 || holdingToken != 0 {
+			t.Errorf("access token rows by jti, holding its signature = %d, %d, error %v; want 1, 0", rows, holdingToken, err)
 		}
 	}
 }
@@ -154,6 +181,9 @@ func TestOfflineAccessNotRemembered(t *testing.T) {
 // offline_access in its scope; so does the next request, which the Consent
 // answers without the page, and one with prompt=none, which cannot be
 // combined with prompt=consent and so never grants offline access.
+//
+// REQ-BCP-27: a Client gets a refresh token only when the End-User has
+// just allowed it offline access.
 func TestOfflineAccessWithoutPromptConsent(t *testing.T) {
 	t.Parallel()
 

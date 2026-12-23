@@ -68,7 +68,8 @@ func parseFormPost(t *testing.T, resp response) formPost {
 		"Content-Type":            "text/html; charset=utf-8",
 		"Cache-Control":           "no-store",
 		"X-Frame-Options":         "DENY",
-		"Content-Security-Policy": "default-src 'none'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'; frame-ancestors 'none'",
+		"Content-Security-Policy": "default-src 'none'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'; base-uri 'none'; frame-ancestors 'none'",
+		"Referrer-Policy":         "strict-origin-when-cross-origin",
 		"Location":                "",
 	}
 	if diff := cmp.Diff(wantHeader, headers(resp.header, wantHeader)); diff != "" {
@@ -210,6 +211,8 @@ func TestFormPostErrors(t *testing.T) {
 // REQ-FORMPOST-1: a state that holds markup is posted back unchanged, as
 // the value of its hidden input, and adds nothing to the page: no element,
 // no attribute, no script.
+//
+// REQ-OAUTH-65: so a state can put nothing of its own on the page.
 func TestFormPostEscapesState(t *testing.T) {
 	t.Parallel()
 
