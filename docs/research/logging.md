@@ -5,7 +5,8 @@ security events an OpenID Provider should record, and whether metrics or
 tracing belong in a reference implementation that is not deployed. No survey
 had asked: the log calls were written as the code needed them. #127 decides.
 
-The code was read at commit `452d652`, every `log/slog` call outside tests.
+The code was read at commit `452d652`, every `log/slog` call outside tests;
+#122 has since moved some of them, and logs no security event.
 The guidance is RFC 6749, RFC 9700 and RFC 6819, OWASP ASVS 5.0.0 (tag
 `v5.0.0_release`), OWASP's Logging and Logging Vocabulary cheat sheets at
 commit `43afc3e6`, NIST SP 800-63B-4 and SP 800-92, and Go's `log/slog`. Five
@@ -34,8 +35,9 @@ What is logged is safe, as far as reading each call can show. No call passes a
 code, token, password, secret, cookie or URL query. `config.Secret` redacts
 itself however it is formatted. A PostgreSQL error prints its severity,
 message and SQLSTATE, not the detail that holds a row's values
-([pgx](https://github.com/jackc/pgx/blob/v5.13.0/pgconn/errors.go)). No test
-checks any of this.
+([pgx](https://github.com/jackc/pgx/blob/v5.13.0/pgconn/errors.go)).
+`TestSecretDoesNotFormat` in `internal/config/` checks `config.Secret`; no
+test checks what the calls themselves log.
 
 ## Findings
 
@@ -62,7 +64,7 @@ All of these are L2; the chapter has no L1 requirement.
 | 16.1.1 an inventory of what is logged                                | Not met: nothing in `docs/` lists it                      |
 | 16.2.1 when, where, who and what in each entry                       | Partly: no Client or End-User on an error                 |
 | 16.2.2 UTC or an explicit offset; 16.2.4 a common format             | Met: RFC 3339 times, JSON                                 |
-| 16.2.5 no credentials; session tokens only hashed or masked          | Met, untested                                             |
+| 16.2.5 no credentials; session tokens only hashed or masked          | Met; tested only for `PULSAR_SECRET`                      |
 | 16.3.1 "all authentication operations are logged", successful or not | **Not met**, for End-Users and Clients                    |
 | 16.3.2 failed authorization attempts                                 | **Not met**                                               |
 | 16.3.3 attempts to bypass controls                                   | **Not met**: replay, throttling and cross-origin refusals |
@@ -178,6 +180,10 @@ to 16.3.3, all L2.
 | Consent allowed or denied             | Info  | Client, Subject, scopes                                  |
 | Tokens issued, token revoked          | Info  | Grant, Client, Subject, scopes; the access token's `jti` |
 | Signing key changed at a reload       | Info  | `kid`                                                    |
+
+Since #122 a denial is answered without looking up who is signed in
+(`HandleDenial` in `internal/oidc/authorize.go`), so its Subject has to be read
+for the log, or left out.
 
 The first two matter most: they are the only evidence that a credential was
 stolen, and today the revocation leaves no trace. A legitimate Client that

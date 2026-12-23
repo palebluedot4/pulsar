@@ -21,7 +21,7 @@ tokens ([refresh tokens](refresh-tokens.md)) and who rotates keys how
 ([signing keys](signing-keys.md)).
 
 `docs/behavior.md` lists pulsar's values, and they match the code. It leaves
-out three: a login or consent decision counts for 10 minutes, for the
+out three: a login or an answer of allow counts for 10 minutes, for the
 request it was made for (`internal/login/interaction.go`); a Consent never
 ends (`internal/login/consent.go`); and a new signing key signs 2 minutes
 after it is stored, which it only links to.
@@ -123,7 +123,7 @@ and 24 hours at AAL2 with at most an hour idle. pulsar is inside both, and
 equal to Keycloak. ASVS 7.1.1 (L2) wants the two limits documented and any
 deviation from NIST justified; there is none to justify.
 
-### A login or decision made for a request: 10 minutes
+### A login or answer made for a request: 10 minutes
 
 No specification sets this. It bounds how long a submitted login or consent page
 counts for the request it was shown for. Since #122 only an answer of allow is
@@ -221,18 +221,18 @@ minute early, and once.
 
 **Write the reasons down**, in `docs/behavior.md`, one line each:
 
-| Lifetime                | Reason to record                                                                                                                                             |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Code, 60 s              | Below RFC 6749's 10 minutes; ASVS 10.4.3's limit for L3                                                                                                      |
-| Access token, 10 min    | A Resource Server cannot learn of a revocation, so this is how long one takes to act (Core §16.18)                                                           |
-| ID token, 10 min        | Checked once on receipt; the same value keeps one figure for retiring keys                                                                                   |
-| Refresh family, 30 days | An absolute end, so offline access never outlasts one decision by more; also the usual idle limit                                                            |
-| Login Session           | Within NIST's limits for AAL2, with no deviation to justify (ASVS 7.1.1); Keycloak's defaults                                                                |
-| Login or decision       | Time to read the consent page, short enough that an old login cannot pass for a new one                                                                      |
-| Consent, no end         | It only spares a signed-in End-User a page; offline access is always asked again                                                                             |
-| Signing key schedule    | Derived from the reload interval, the JWK Set's cache lifetime and the token and session lifetimes                                                           |
-| Client assertion, 1 h   | Bounds how long a `jti` is kept; each assertion is accepted once                                                                                             |
-| Clock skew              | `exp` gets none, so a `jti` is needed only until its assertion expires, plus a margin for replicas whose clocks differ; `nbf` gets a minute for a fast clock |
+| Lifetime                 | Reason to record                                                                                                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Code, 60 s               | Below RFC 6749's 10 minutes; ASVS 10.4.3's limit for L3                                                                                                      |
+| Access token, 10 min     | A Resource Server cannot learn of a revocation, so this is how long one takes to act (Core §16.18)                                                           |
+| ID token, 10 min         | Checked once on receipt; the same value keeps one figure for retiring keys                                                                                   |
+| Refresh family, 30 days  | An absolute end, so offline access never outlasts one decision by more; also the usual idle limit                                                            |
+| Login Session            | Within NIST's limits for AAL2, with no deviation to justify (ASVS 7.1.1); Keycloak's defaults                                                                |
+| Login or answer of allow | Time to read the consent page, short enough that an old login cannot pass for a new one                                                                      |
+| Consent, no end          | It only spares a signed-in End-User a page; offline access is always asked again                                                                             |
+| Signing key schedule     | Derived from the reload interval, the JWK Set's cache lifetime and the token and session lifetimes                                                           |
+| Client assertion, 1 h    | Bounds how long a `jti` is kept; each assertion is accepted once                                                                                             |
+| Clock skew               | `exp` gets none, so a `jti` is needed only until its assertion expires, plus a margin for replicas whose clocks differ; `nbf` gets a minute for a fast clock |
 
 Add the three missing rows to its table at the same time.
 
