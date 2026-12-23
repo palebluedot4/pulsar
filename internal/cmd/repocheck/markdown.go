@@ -16,9 +16,10 @@ var (
 	linkText = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
 
 	// The target of an inline link or image, and of a reference
-	// definition. A target may be on the line after its link's text.
+	// definition, which a footnote's, "[^1]: …", is not. A target may be on
+	// the line after its link's text.
 	inlineLink    = regexp.MustCompile(`\]\(\s*<?([^)\s>]+)`)
-	referenceLink = regexp.MustCompile(`(?m)^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)`)
+	referenceLink = regexp.MustCompile(`(?m)^ {0,3}\[[^\]^][^\]]*\]:\s*<?([^\s>]+)`)
 
 	// What may be a path in a code span: words and dots between slashes.
 	pathLike = regexp.MustCompile("`([\\w.-]+(?:/[\\w.-]+)*/?)`")
