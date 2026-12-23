@@ -28,6 +28,7 @@ var (
 	consentScope            = regexp.MustCompile(`<li><code>([^<]*)</code>`)
 	consentAction           = regexp.MustCompile(`<form method="post" action="([^"]*)">`)
 	consentScopeDescription = regexp.MustCompile(`<li><code>([^<]*)</code>: ([^<]*)</li>`)
+	consentRemembered       = regexp.MustCompile(`<p id="remembered">[^<]*</p>`)
 	consentHidden           = regexp.MustCompile(`<input type="hidden" name="([^"]*)" value="([^"]*)">`)
 )
 
@@ -90,6 +91,9 @@ func (b *browser) decide(resp response, decision string) response {
 // from a Client asks the End-User, on a page that names the Client and
 // the scopes it asks for and that may not be framed, before a code is
 // issued.
+//
+// REQ-OAUTH-67, REQ-BCP-28, REQ-BCP-29: the page may be framed by no
+// origin, which nothing configures, and says so by two headers.
 func TestConsentPage(t *testing.T) {
 	t.Parallel()
 
@@ -113,10 +117,50 @@ func TestConsentPage(t *testing.T) {
 		"Content-Type":            "text/html; charset=utf-8",
 		"Cache-Control":           "no-store",
 		"X-Frame-Options":         "DENY",
-		"Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+		"Content-Security-Policy": "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+		"Referrer-Policy":         "strict-origin-when-cross-origin",
 	}
 	if diff := cmp.Diff(wantHeader, headers(resp.header, wantHeader)); diff != "" {
 		t.Errorf("consent page headers mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// The consent page says that an answer of allow is remembered when it will
+// be: for a confidential Client, whose next request it answers, and not for
+// a public one, which is asked every time (TestPublicClientConsentNotRemembered). It
+// says too that offline access, when asked for, is not remembered.
+func TestConsentPageRemembered(t *testing.T) {
+	t.Parallel()
+
+	const (
+		remembered   = `<p id="remembered">If you allow this, it is remembered, and you may not be asked again when this client asks for the same access.`
+		alwaysAsked  = " You are always asked about access while you are away."
+		endParagraph = "</p>"
+	)
+	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
+	public := authorizationParams()
+	public.Set("client_id", publicPKCE.clientID)
+	public.Set("redirect_uri", publicPKCE.redirectURI)
+	withChallenge(public, publicPKCE.challenge)
+	tests := []struct {
+		name   string
+		params url.Values
+		want   string // the paragraph, or "" if there is none
+	}{
+		{name: "confidential Client", params: authorizationParams(), want: remembered + endParagraph},
+		{name: "confidential Client, offline access", params: offlineAccessParams(), want: remembered + alwaysAsked + endParagraph},
+		{name: "public Client", params: public},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			b := &browser{t: t, handler: handler}
+			resp := b.signIn(b.authorize(http.MethodGet, tt.params))
+			parseConsentPage(t, resp)
+			if got := consentRemembered.FindString(resp.body); got != tt.want {
+				t.Errorf("consent page says %q about remembering, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

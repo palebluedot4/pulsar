@@ -117,6 +117,9 @@ func TestResourceServerScopesExcludeOpenIDConnect(t *testing.T) {
 // requests in it. Each refresh, with the same resource or without one,
 // and for the scope granted or a narrower one, issues an access token for
 // the same Resource Server.
+//
+// REQ-AT-19, REQ-AT-22, REQ-BCP-22: the access token is for one resource,
+// by an aud that no other has, and for the actions its scope names.
 func TestResourceServerFlow(t *testing.T) {
 	t.Parallel()
 
@@ -202,6 +205,8 @@ func TestResourceServerFlow(t *testing.T) {
 // resource, another Resource Server's scope is ignored, and so are the
 // claims the claims parameter requests from UserInfo, which refuses that
 // access token: the End-User is not asked for scopes nothing can release.
+//
+// REQ-AT-19: a scope with no meaning at the aud is left out.
 func TestResourceScopes(t *testing.T) {
 	t.Parallel()
 

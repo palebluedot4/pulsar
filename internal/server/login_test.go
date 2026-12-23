@@ -164,14 +164,20 @@ func TestLoginPage(t *testing.T) {
 		"Content-Type":            "text/html; charset=utf-8",
 		"Cache-Control":           "no-store",
 		"X-Frame-Options":         "DENY",
-		"Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+		"Content-Security-Policy": "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+		"Referrer-Policy":         "strict-origin-when-cross-origin",
 		"Vary":                    "Cookie",
 	}
 	gotHeader := headers(resp.header, wantHeader)
 	if diff := cmp.Diff(wantHeader, gotHeader); diff != "" {
 		t.Errorf("GET %s headers mismatch (-want +got):\n%s", loginPath, diff)
 	}
-	for _, want := range []string{`<form method="post">`, `name="username"`, `name="password" type="password"`} {
+	for _, want := range []string{
+		"<title>Sign in</title>",
+		`<form method="post">`,
+		`name="username" autocomplete="username" autocapitalize="none" spellcheck="false"`,
+		`name="password" type="password" autocomplete="current-password" required>`,
+	} {
 		if !strings.Contains(resp.body, want) {
 			t.Errorf("GET %s body = %q, want it to contain %q", loginPath, resp.body, want)
 		}
@@ -179,6 +185,25 @@ func TestLoginPage(t *testing.T) {
 	// Visiting the page starts no Login Session.
 	if b.session != nil {
 		t.Errorf("GET %s set cookie %q, want none", loginPath, b.session.Name)
+	}
+}
+
+// A screen reader announces a failed login: the title, which it reads
+// first, says that there is an error, and the password field, which has the
+// focus, is described by the message.
+func TestLoginFailureAnnounced(t *testing.T) {
+	t.Parallel()
+
+	b := &browser{t: t, handler: newLoginHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))}
+	resp := b.login("alice", "wrong", nil)
+	for _, want := range []string{
+		"<title>Error: Sign in</title>",
+		`<p id="error">` + failedLogin + `</p>`,
+		`name="password" type="password" autocomplete="current-password" required aria-describedby="error" autofocus>`,
+	} {
+		if !strings.Contains(resp.body, want) {
+			t.Errorf("POST %s with a wrong password body = %q, want it to contain %q", loginPath, resp.body, want)
+		}
 	}
 }
 

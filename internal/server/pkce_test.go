@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"net/http"
@@ -109,6 +110,9 @@ func (c pkceClient) redeem(t *testing.T, handler http.Handler, form url.Values) 
 // Client redeems its code with its client_id and the code_verifier of the
 // code_challenge it sent, by S256, with a verifier of 43 to 128
 // characters; a confidential Client does so with or without PKCE.
+//
+// REQ-PKCE-9, REQ-PKCE-11, REQ-PKCE-12: the code holds neither the
+// challenge nor its bytes.
 func TestPKCE(t *testing.T) {
 	t.Parallel()
 
@@ -127,7 +131,19 @@ func TestPKCE(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			form := tt.client.form(tt.client.code(t, handler), tt.verifier)
+			issued := tt.client.code(t, handler)
+			challenge, err := base64.RawURLEncoding.DecodeString(tt.client.challenge)
+			if err != nil {
+				t.Fatal(err)
+			}
+			random, err := base64.RawURLEncoding.DecodeString(issued)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.client.challenge != "" && (strings.Contains(issued, tt.client.challenge) || bytes.Contains(random, challenge)) {
+				t.Errorf("code = %q, want one without the code_challenge %q", issued, tt.client.challenge)
+			}
+			form := tt.client.form(issued, tt.verifier)
 			if got := idTokenAudience(t, handler, tt.client.redeem(t, handler, form)); got != tt.client.clientID {
 				t.Errorf("POST %s ID token aud = %v, want %q", tokenPath, got, tt.client.clientID)
 			}
@@ -149,6 +165,9 @@ func TestPKCE(t *testing.T) {
 // With invalid_client: a Client that identifies itself by client_id alone
 // and is not public; a public Client that sends credentials; or a request
 // that identifies no Client.
+//
+// REQ-PKCE-11: a code_verifier equal to the challenge, which the method
+// plain would accept, does not match.
 func TestPKCETokenErrors(t *testing.T) {
 	t.Parallel()
 
@@ -173,6 +192,7 @@ func TestPKCETokenErrors(t *testing.T) {
 		wantError  string
 	}{
 		{name: "public Client, wrong verifier", client: publicPKCE, verifier: wrongVerifier, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
+		{name: "public Client, the challenge as verifier", client: publicPKCE, verifier: pkceChallenge, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
 		{name: "public Client, no verifier", client: publicPKCE, wantStatus: http.StatusBadRequest, wantError: "invalid_request"},
 		{
 			name: "verifier of 42 characters, matching its challenge", client: publicFor(short), verifier: short,

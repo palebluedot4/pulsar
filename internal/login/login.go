@@ -91,10 +91,12 @@ var errTooSoon = errors.New("login: too soon after the last")
 
 // The directives every page's Content-Security-Policy starts and ends
 // with. default-src 'none' lets the page load nothing and run no script
-// unless another directive allows it; frame-ancestors 'none' lets no page
-// frame it.
+// unless another directive allows it; base-uri 'none', which default-src
+// does not stand in for, lets no base element change where the page's
+// relative URLs lead; frame-ancestors 'none' lets no page frame it.
 const (
 	loadNothing = "default-src 'none'"
+	noBase      = "base-uri 'none'"
 	noFraming   = "frame-ancestors 'none'"
 )
 
@@ -103,11 +105,20 @@ const (
 // frame it, which is how RFC 9700 §4.16 has an authorization server
 // prevent clickjacking; X-Frame-Options does the same for browsers without
 // CSP frame-ancestors.
+//
+// Its referrer policy keeps the page's URL, which holds the authorization
+// request, from other origins (RFC 9700 §4.2.4), which learn only pulsar's
+// own. A stricter policy would have browsers send "Origin: null" with a
+// form: no-referrer with every form, and [http.CrossOriginProtection] would
+// then refuse pulsar's own from a browser that sends no Sec-Fetch-Site;
+// same-origin with the form-post page's, whose Client could then not check
+// that it comes from pulsar.
 var pageHeaders = map[string]string{
 	"Content-Type":            "text/html; charset=utf-8",
 	"Cache-Control":           "no-store",
-	"Content-Security-Policy": loadNothing + "; " + noFraming,
+	"Content-Security-Policy": loadNothing + "; " + noBase + "; " + noFraming,
 	"X-Frame-Options":         "DENY",
+	"Referrer-Policy":         "strict-origin-when-cross-origin",
 }
 
 // SetPageHeaders sets on h the headers of every page pulsar serves: the
@@ -132,7 +143,7 @@ type ScriptPage struct {
 func NewScriptPage(script string) ScriptPage {
 	sum := sha256.Sum256([]byte(script))
 	allowScript := "script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
-	return ScriptPage{policy: loadNothing + "; " + allowScript + "; " + noFraming}
+	return ScriptPage{policy: loadNothing + "; " + allowScript + "; " + noBase + "; " + noFraming}
 }
 
 // SetHeaders sets the page's headers on h.
@@ -161,12 +172,20 @@ type page struct {
 	Error      string
 }
 
+// pageTemplate is the login page. A failed login is announced without
+// script, which role="alert" would need, since a screen reader does not
+// announce an alert already on the page when it loads: the title, which it
+// reads first, starts with "Error: ", and the password field, which has the
+// focus, is described by the message.
+//
+// The username is compared exactly, so the browser is asked not to
+// capitalize it or mark its spelling.
 var pageTemplate = template.Must(template.New("login").Parse(`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{if .SignedInAs}}Signed in{{else}}Sign in{{end}}</title>
+<title>{{if .SignedInAs}}Signed in{{else}}{{if .Error}}Error: {{end}}Sign in{{end}}</title>
 </head>
 <body>
 <main>
@@ -175,11 +194,11 @@ var pageTemplate = template.Must(template.New("login").Parse(`<!doctype html>
 {{- else}}
 <h1>Sign in</h1>
 {{- with .Error}}
-<p role="alert">{{.}}</p>
+<p id="error">{{.}}</p>
 {{- end}}
 <form method="post">
-<p><label>Username <input name="username" autocomplete="username" required value="{{.Username}}"></label></p>
-<p><label>Password <input name="password" type="password" autocomplete="current-password" required></label></p>
+<p><label>Username <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required value="{{.Username}}"></label></p>
+<p><label>Password <input name="password" type="password" autocomplete="current-password" required{{if .Error}} aria-describedby="error" autofocus{{end}}></label></p>
 <p><button type="submit">Sign in</button></p>
 </form>
 {{- end}}

@@ -503,3 +503,29 @@ are those of `private_key_jwt`.
   Section 5.2 of OAuth 2.0 [RFC6749]."
 
   In the JSON form of RFC 6749 §5.2 (REQ-OAUTH-15).
+
+## Lifetimes of access tokens and refresh tokens (§16.18)
+
+- REQ-CORE-68 (§16.18): "Access Token lifetimes SHOULD therefore be kept to
+  single use or very short lifetimes."
+
+  An access token lives ten minutes.
+
+- REQ-CORE-69 (§16.18): "The Authorization Server SHOULD clearly identify
+  long-term grants to the User during Authorization."
+
+  The consent page describes offline access as access while the End-User is
+  away, for up to 30 days. For a confidential Client it also says that the answer is
+  remembered.
+
+- REQ-CORE-70 (§16.18): "The Authorization Server SHOULD provide a mechanism
+  for the End-User to revoke Access Tokens and Refresh Tokens granted to a
+  Client."
+
+  Departure: pulsar has no page where an End-User sees or withdraws what they
+  allowed. It would be an account page, for which no specification in scope
+  says what done is, and no consumer in `examples/` needs one. What bounds a
+  grant instead is that an access token ends after ten minutes and offline
+  access 30 days after it was allowed, however often it is refreshed. Until
+  then the Client can revoke it (REQ-REVOKE-1), and the operator can end it
+  by removing the End-User from the registry (REQ-OAUTH-35).

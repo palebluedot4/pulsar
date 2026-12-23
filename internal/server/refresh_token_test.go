@@ -107,6 +107,10 @@ func wantAtLeast160Bits(t *testing.T, name, token string) {
 	}
 }
 
+// documentedSize is the number of characters of an authorization code and
+// of a refresh token that docs/behavior.md gives.
+const documentedSize = 43
+
 // atHash returns the at_hash of accessToken (OpenID Connect Core 1.0
 // §3.1.3.6).
 func atHash(accessToken string) string {
@@ -126,6 +130,9 @@ func atHash(accessToken string) string {
 // azp as the original has none, no nonce, a new iat, and the claims
 // requested for the ID token. Each refresh token is new, and the one it
 // replaces is refused.
+//
+// REQ-BCP-21, REQ-BROWSER-3: a public Client's refresh tokens are
+// rotated.
 func TestRefreshToken(t *testing.T) {
 	t.Parallel()
 
@@ -419,6 +426,10 @@ func TestRefreshTokenErrors(t *testing.T) {
 // days after its code is redeemed, with no limit for inactivity: a refresh
 // token is redeemed until then, however long since the last refresh, and
 // after that fails with invalid_grant, however recent the last refresh.
+//
+// REQ-BROWSER-3, REQ-CORE-70: each refresh token issued on the way ends
+// with its family. REQ-CORE-70's departure rests on this: no End-User can
+// revoke offline access at pulsar, and it ends by itself.
 func TestRefreshTokenFamilyExpiry(t *testing.T) {
 	t.Parallel()
 

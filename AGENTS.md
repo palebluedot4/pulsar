@@ -45,8 +45,8 @@ sandbox; if one is missing, say so rather than installing it.
 
 ## Requirements and tests
 
-Each normative statement in scope gets an ID in `docs/requirements/`, quoting
-its source clause:
+A requirement in scope gets an ID in `docs/requirements/`, quoting its source
+clause. `docs/requirements/README.md` says which clauses get one:
 
 ```markdown
 - REQ-PKCE-4 (RFC 7636 §4.6): If the values are not equal, an error response
@@ -122,6 +122,7 @@ result and human review time.
 | Using this provider in production                                                          | Never; it is a reference implementation.                                                                                                                                                                                                                                  |
 | Sign-up, password reset, MFA, social login, SAML, admin UI                                 | Never; no authoritative spec, so no objective done.                                                                                                                                                                                                                       |
 | Implicit and hybrid flows, front-channel logout, session management                        | Never; discouraged by RFC 9700 or fragile in current browsers.                                                                                                                                                                                                            |
+| A page where an End-User reviews and withdraws what they allowed                           | A consumer needs one; it departs, deliberately, from OpenID Connect Core §16.18's SHOULD, see `docs/requirements/openid-connect-core-1.0.md`.                                                                                                                             |
 | Dynamic Client Registration                                                                | MCP deprecated it for Client ID Metadata Documents.                                                                                                                                                                                                                       |
 | FAPI 2.0: PAR, DPoP, mTLS                                                                  | Never; it needs PAR and sender-constrained tokens, a large addition beyond the Basic OP profile. Not sender-constraining access tokens departs, deliberately, from RFC 9700 §2.2.1's SHOULD: a leaked access token is usable until it expires, at most ten minutes later. |
 | Introspection (RFC 7662)                                                                   | A consumer in `examples/` needs one; access tokens are JWTs that Resource Servers verify themselves, including those issued to the worker.                                                                                                                                |
