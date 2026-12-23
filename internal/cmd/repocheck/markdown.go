@@ -10,9 +10,12 @@ import (
 )
 
 var (
-	fence    = regexp.MustCompile("^ {0,3}(?:> ?)*\\s*(```+|~~~+)")
-	codeSpan = regexp.MustCompile("`+[^`]+`+")
+	fence    = regexp.MustCompile("^ {0,3}(?:> ?)*\\s*(```+|~~~+)(.*)")
+	backtick = regexp.MustCompile("`+")
 	heading  = regexp.MustCompile(`^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$`)
+	// Where a paragraph ends, and with it any code span: a blank line, or one
+	// that starts a list item, a heading, a quotation or a table's row.
+	blockEnd = regexp.MustCompile(`\n[ \t]*(?:\n|[-*+][ \t]|[0-9]+[.)][ \t]|#{1,6}[ \t]|>|\|)`)
 	linkText = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
 
 	// The target of an inline link or image, and of a reference
@@ -63,7 +66,7 @@ func (r *repository) checkLinks() {
 		if path.Ext(name) != ".md" {
 			continue
 		}
-		prose := codeSpan.ReplaceAllStringFunc(withoutFences(src), blank)
+		prose := withoutCodeSpans(withoutFences(src))
 		for _, re := range []*regexp.Regexp{inlineLink, referenceLink} {
 			for _, m := range re.FindAllStringSubmatchIndex(prose, -1) {
 				if problem := r.checkLink(name, prose[m[2]:m[3]], anchors); problem != "" {
@@ -141,17 +144,52 @@ func withoutFences(src string) string {
 	for line := range strings.Lines(src) {
 		m := fence.FindStringSubmatch(line)
 		switch {
-		case open == "" && m == nil:
+		// A line such as "```x``` is code" starts with a code span.
+		case open == "" && (m == nil || m[1][0] == '`' && strings.Contains(m[2], "`")):
 			b.WriteString(line)
 			continue
 		case open == "":
 			open = m[1]
-		case m != nil && strings.HasPrefix(m[1], open):
+		case m != nil && strings.HasPrefix(m[1], open) && strings.TrimSpace(m[2]) == "":
 			open = ""
 		}
 		b.WriteString(blank(line))
 	}
 	return b.String()
+}
+
+// withoutCodeSpans returns src with its code spans blanked. A span ends at a
+// run of as many backticks as opened it, in the same paragraph; without one,
+// the backticks are text, and so is one after a backslash.
+func withoutCodeSpans(src string) string {
+	var b strings.Builder
+	for {
+		open := backtick.FindStringIndex(src)
+		if open == nil {
+			b.WriteString(src)
+			return b.String()
+		}
+		start, end := open[0], open[1]
+		if start > 0 && src[start-1] == '\\' {
+			b.WriteString(src[:start+1])
+			src = src[start+1:]
+			continue
+		}
+		paragraph := src[end:]
+		if m := blockEnd.FindStringIndex(paragraph); m != nil {
+			paragraph = paragraph[:m[0]]
+		}
+		b.WriteString(src[:start])
+		length := end - start
+		for _, m := range backtick.FindAllStringIndex(paragraph, -1) {
+			if m[1]-m[0] == length {
+				end += m[1]
+				break
+			}
+		}
+		b.WriteString(blank(src[start:end]))
+		src = src[end:]
+	}
 }
 
 // blank returns s with every byte but a newline replaced by a space, so that
