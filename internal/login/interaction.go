@@ -3,6 +3,7 @@ package login
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
 	"net/http"
 	"time"
 )
@@ -182,11 +183,33 @@ func (i *Interaction) Save() (bool, error) {
 	return i.sessions.save(i.r)
 }
 
-// decide records decision, made now, for the request whose parameters are
-// query, in r's Login Session.
-func (s *Sessions) decide(r *http.Request, query string, decision Decision) {
-	ctx, m := r.Context(), s.manager
-	m.Put(ctx, decisionForKey, requestKey(query))
-	m.Put(ctx, decisionKey, int(decision))
-	m.Put(ctx, decidedAtKey, time.Now().Unix())
+// decideAttempts is how many times decide tries to record a decision. Each
+// try but the last fails only because another request of the same browser
+// changed the Login Session between its load and its save.
+const decideAttempts = 5
+
+// decide records decision, made now by the End-User whose Subject is
+// subject, for the authorization request whose parameters are r's query, in
+// r's Login Session. If another End-User is signed in, or no one, it
+// records nothing. If another request changes the Login Session meanwhile,
+// it loads it and records the decision again, since a decision left out
+// could be answered from the Consent instead, a denial with a code; one it
+// cannot record is an error.
+func (s *Sessions) decide(r *http.Request, subject string, decision Decision) error {
+	for range decideAttempts {
+		loaded, err := s.load(r)
+		if err != nil {
+			return err
+		}
+		if u, ok := s.endUser(loaded); ok && u.Subject == subject {
+			ctx, m := loaded.Context(), s.manager
+			m.Put(ctx, decisionForKey, requestKey(r.URL.RawQuery))
+			m.Put(ctx, decisionKey, int(decision))
+			m.Put(ctx, decidedAtKey, time.Now().Unix())
+		}
+		if ok, err := s.save(loaded); ok || err != nil {
+			return err
+		}
+	}
+	return fmt.Errorf("record the decision: the Login Session changed %d times meanwhile", decideAttempts)
 }

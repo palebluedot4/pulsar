@@ -6,8 +6,8 @@
 // has the __Host- prefix and is Secure and HttpOnly, and SameSite=Lax
 // rather than Strict, because Strict would drop it on the top-level
 // cross-site navigation that carries an authorization request. A Login
-// Session ends 30 minutes after its last request or 10 hours after login,
-// whichever comes first, and its token is replaced at each login, so that
+// Session ends 30 minutes after the last request that used it, which a
+// failed login does not, or 10 hours after login, whichever comes first, and its token is replaced at each login, so that
 // a token planted in a browser beforehand is worthless afterward.
 //
 // Only a login creates a Login Session. Every other request changes or
@@ -284,9 +284,9 @@ func (s *Sessions) start(w http.ResponseWriter, r *http.Request, u *registry.End
 // request loaded it: if it has ended, or if the request changed it and so
 // has another request since.
 //
-// Each handler calls it before it answers, rather than leave it to scs's
-// LoadAndSave, which saves the Login Session when the response is first
-// written, too late to answer otherwise.
+// A handler that uses the Login Session calls it before it answers, rather
+// than leave it to scs's LoadAndSave, which saves the Login Session when
+// the response is first written, too late to answer otherwise.
 func (s *Sessions) save(r *http.Request) (bool, error) {
 	ctx, m := r.Context(), s.manager
 	if storedIn(ctx).token == "" {

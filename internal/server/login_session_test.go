@@ -1,10 +1,10 @@
 package server
 
-// The tests in this file run requests that use one Login Session at once,
-// and check what becomes of it. The order is the test's: it locks the
-// Login Session's row, sends each request, which loads the Login Session
-// and then waits for the lock to save it, and lets them go on once all of
-// them wait.
+// The tests in this file check what becomes of a Login Session that
+// several requests use. Those that send requests at once, through atOnce,
+// set the order: the test locks the Login Session's row, sends each
+// request, which loads the Login Session and then waits for the lock to
+// save it, and lets them go on once all of them wait.
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/google/go-cmp/cmp"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/palebluedot4/pulsar/internal/postgres/postgrestest"
@@ -54,10 +54,8 @@ func (b *browser) atOnce(pool *pgxpool.Pool, statement string, requests ...tabRe
 	return resps
 }
 
-const (
-	lockLoginSessionRows = "SELECT FROM login_sessions FOR UPDATE"
-	endLoginSessions     = "DELETE FROM login_sessions"
-)
+// lockLoginSessionRows locks every Login Session and changes none.
+const lockLoginSessionRows = "SELECT FROM login_sessions FOR UPDATE"
 
 // getLoginPage is a tabRequest that uses the Login Session and changes
 // nothing in it but its idle expiry.
@@ -75,21 +73,6 @@ func submitDecision(page consentPage, decision string) tabRequest {
 	return func(b *browser) response {
 		return b.submitConsent(page, url.Values{"decision": {decision}}, nil)
 	}
-}
-
-// loginSessions returns how many Login Sessions the database behind pool
-// holds.
-func loginSessions(t *testing.T, pool *pgxpool.Pool) int {
-	t.Helper()
-	rows, err := pool.Query(t.Context(), "SELECT count(*) FROM login_sessions")
-	if err != nil {
-		t.Fatal(err)
-	}
-	n, err := pgx.CollectExactlyOneRow(rows, pgx.RowTo[int])
-	if err != nil {
-		t.Fatal(err)
-	}
-	return n
 }
 
 // codeIn returns the code that resp carries to a Client, or "" if it
@@ -113,7 +96,8 @@ func wantStartsAgain(t *testing.T, resp response, params url.Values, what string
 
 // REQ-LOGOUT-8: a Login Session that ends while a request uses it has
 // ended: the request does not store it again, is not answered as if its
-// End-User were still signed in, and sets no cookie.
+// End-User were still signed in, and neither sets nor removes the cookie,
+// which may by then be a new login's.
 func TestLoginSessionEndsDuringRequest(t *testing.T) {
 	t.Parallel()
 
@@ -192,19 +176,22 @@ func TestLoginSessionEndsDuringRequest(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
-			b, _ := signedInWithHint(t, newFlowHandler(t, pool))
-			resp := b.atOnce(pool, endLoginSessions, tt.request(b))[0]
-			tt.want(t, resp)
-			for _, c := range (&http.Response{Header: resp.header}).Cookies() {
-				if c.Name == sessionCookie && c.Value != "" {
-					t.Errorf("the response sets the cookie %q, want none", c)
-				}
+			for name, end := range map[string]string{
+				"by a logout or another login": "DELETE FROM login_sessions",
+				"by its idle limit":            "UPDATE login_sessions SET expiry = '2000-01-01'",
+			} {
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+					pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
+					b, _ := signedInWithHint(t, newFlowHandler(t, pool))
+					resp := b.atOnce(pool, end, tt.request(b))[0]
+					tt.want(t, resp)
+					if got := resp.header.Values("Set-Cookie"); len(got) != 0 {
+						t.Errorf("the response sets cookies %q, want none", got)
+					}
+					wantSignedOut(t, b.handler, b.session, "after the request")
+				})
 			}
-			if got := loginSessions(t, pool); got != 0 {
-				t.Errorf("%d Login Sessions are stored after the request, want 0", got)
-			}
-			wantSignedOut(t, b.handler, b.session, "after the request")
 		})
 	}
 }
@@ -236,7 +223,7 @@ func TestLoginSessionCookieSetOnlyByLogin(t *testing.T) {
 	wantSignedIn(t, b, "after them")
 }
 
-// REQ-CORE-28, REQ-CORE-16, REQ-OAUTH-51: what an End-User did on a page
+// REQ-CORE-28, REQ-CORE-16: what an End-User did on a page
 // for an authorization request answers it once: of two such requests sent
 // at once, one gets a code, and the other starts again, and is shown the
 // page.
@@ -326,6 +313,29 @@ func TestLoginSessionKeepsConcurrentChange(t *testing.T) {
 			wantCode(t, with(authorizeWith(params)), "request the decision was made for")
 			parseConsentPage(t, b.authorize(http.MethodGet, params))
 		})
+	}
+}
+
+// REQ-CORE-28, REQ-OAUTH-22: a denial is recorded even if another request
+// changes the Login Session meanwhile. Here that is the request of another
+// tab for the same Client, which uses up its own decision and stores a
+// Consent that would cover the one denied.
+func TestConsentDeniedDuringAnotherRequest(t *testing.T) {
+	t.Parallel()
+
+	allowed, denied := authorizationParams(), requestWith(url.Values{"state": {"denied"}})
+	pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
+	b := &browser{t: t, handler: newFlowHandler(t, pool)}
+	allowedPage := parseConsentPage(t, b.signIn(b.authorize(http.MethodGet, allowed)))
+	deniedPage := parseConsentPage(t, b.authorize(http.MethodGet, denied))
+	wantStartsAgain(t, submitDecision(allowedPage, "allow")(b), allowed, "consent form")
+
+	resps := b.atOnce(pool, lockLoginSessionRows, authorizeWith(allowed), submitDecision(deniedPage, "deny"))
+	wantCode(t, resps[0], "request allowed")
+	wantStartsAgain(t, resps[1], denied, "consent form")
+	want := url.Values{"error": {"access_denied"}, "state": {"denied"}, "iss": {loginIssuer}}
+	if diff := cmp.Diff(want, errorResponse(t, b.authorize(http.MethodGet, denied))); diff != "" {
+		t.Errorf("request denied: error response mismatch (-want +got):\n%s", diff)
 	}
 }
 
