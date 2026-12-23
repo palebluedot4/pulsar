@@ -43,6 +43,11 @@ if out=$(make check 2>&1); then
 fi
 
 [[ -n ${tree} ]] && echo "fail ${tree}" >"${state_file}"
+# With nothing on stdout and "No such file" or "can't open" on stderr, both of
+# which a failing test can print, Claude Code takes the hook itself for missing
+# and lets Claude stop (https://code.claude.com/docs/en/hooks). So something
+# always goes to stdout; Claude reads stderr.
+echo "make check failed; the output is on stderr."
 {
 	echo "make check failed. Fix the cause, or say why it cannot be fixed; this failure is reported once for this tree."
 	echo

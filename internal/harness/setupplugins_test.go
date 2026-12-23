@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -79,10 +78,6 @@ const setupSettings = `{
 // file is restored byte for byte.
 func setupPlugins(t *testing.T, settings string, files map[string]string) (code int, calls []string, stderr string) {
 	t.Helper()
-	script, err := filepath.Abs("../../scripts/setup-plugins.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
 	repo, bin := t.TempDir(), t.TempDir()
 	if err := os.Mkdir(filepath.Join(repo, ".claude"), 0o700); err != nil {
 		t.Fatal(err)
@@ -98,12 +93,8 @@ func setupPlugins(t *testing.T, settings string, files map[string]string) (code 
 		}
 	}
 
-	cmd := exec.CommandContext(t.Context(), "bash", script)
+	cmd := scriptCommand(t, scriptPath(t, "scripts/setup-plugins.sh"), []string{pathFirst(bin)})
 	cmd.Dir = repo
-	cmd.Env = append(os.Environ(),
-		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=",
-		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
-	)
 	var errOut bytes.Buffer
 	cmd.Stderr = &errOut
 	code = exitStatus(t, cmd.Run())

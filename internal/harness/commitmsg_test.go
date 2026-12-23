@@ -1,10 +1,8 @@
 package harness
 
 import (
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -15,11 +13,6 @@ import (
 // opened, whose titles read "build: Bump …".
 func TestCheckCommitMsg(t *testing.T) {
 	t.Parallel()
-	script, err := filepath.Abs("../../scripts/check-commit-msg.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	const longDependabot = "build: Bump golang.org/x/exp from 0.0.0-20250620022241-b7579e27df2b " +
 		"to 0.0.0-20260101000000-0123456789ab in /tools"
 	tests := []struct {
@@ -60,20 +53,51 @@ func TestCheckCommitMsg(t *testing.T) {
 			if err := os.WriteFile(msg, []byte(tt.header+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			args := []string{script}
+			var args []string
 			if tt.dependabot {
 				args = append(args, "--dependabot")
 			}
 			args = append(args, msg)
-			err := exec.CommandContext(t.Context(), "bash", args...).Run()
-			got := err == nil
-			if exit, ok := errors.AsType[*exec.ExitError](err); err != nil && !ok {
-				t.Fatalf("running the script: %v", err)
-			} else if ok && exit.ExitCode() != 1 {
-				t.Fatalf("check-commit-msg.sh exit = %d, want 0 or 1", exit.ExitCode())
+			code := exitStatus(t, scriptCommand(t, scriptPath(t, "scripts/check-commit-msg.sh"), nil, args...).Run())
+			if code != 0 && code != 1 {
+				t.Fatalf("check-commit-msg.sh exit = %d, want 0 or 1", code)
 			}
-			if got != tt.want {
+			if got := code == 0; got != tt.want {
 				t.Errorf("check-commit-msg.sh(dependabot=%t, %q) accepted = %v, want %v", tt.dependabot, tt.header, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestCommitMsgHook commits in a scratch repository set up as make hooks
+// sets up a clone, so that Git runs .githooks/commit-msg itself.
+func TestCommitMsgHook(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		message string
+		want    bool
+	}{
+		{name: "a conventional header", message: "feat: add discovery\n\nA body.\n", want: true},
+		{name: "a header that is not", message: "Add discovery\n", want: false},
+		// Fine on a branch, for git rebase --autosquash; CI refuses it.
+		{name: "a fixup", message: "fixup! feat: add discovery\n", want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			r := newScratchRepo(t)
+			r.link(".githooks")
+			r.link("scripts")
+			r.git("config", "core.hooksPath", ".githooks")
+
+			code, out := r.tryGit("commit", "--allow-empty", "--message", tt.message)
+			if got := code == 0; got != tt.want {
+				t.Errorf("git commit of %q accepted = %t, want %t; output:\n%s", tt.message, got, tt.want, out)
+			}
+			// Without a commit HEAD names a branch that does not exist yet.
+			if code, _ := r.tryGit("rev-parse", "--verify", "--quiet", "HEAD"); (code == 0) != tt.want {
+				t.Errorf("git commit of %q left a commit = %t, want %t", tt.message, code == 0, tt.want)
 			}
 		})
 	}
