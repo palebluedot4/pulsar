@@ -27,22 +27,16 @@ type formatHook struct {
 	project string
 	bin     string
 	log     string
-	script  string
 }
 
 func newFormatHook(t *testing.T) *formatHook {
 	t.Helper()
-	script, err := filepath.Abs("../../.claude/hooks/format.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
 	root := t.TempDir()
 	h := &formatHook{
 		t:       t,
 		project: filepath.Join(root, "project"),
 		bin:     filepath.Join(root, "bin"),
 		log:     filepath.Join(root, "log"),
-		script:  script,
 	}
 	h.write("Makefile", "GOLANGCI_LINT := bin/golangci-lint\nprint-%:\n\t@echo $($*)\n")
 	for _, tool := range []string{"bin/golangci-lint", "node_modules/.bin/prettier", "node_modules/.bin/markdownlint-cli2"} {
@@ -95,14 +89,16 @@ func (h *formatHook) edit(file, status string) (int, string) {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	cmd := exec.CommandContext(h.t.Context(), "bash", h.script) //nolint:gosec // G204: the script is the repository's own hook.
+	return h.run(input, pathFirst(h.bin), "FAKE_STATUS="+status)
+}
+
+// run runs the hook with input on its standard input and env added to its
+// environment, and returns its exit status and standard error.
+func (h *formatHook) run(input []byte, env ...string) (int, string) {
+	h.t.Helper()
+	cmd := scriptCommand(h.t, scriptPath(h.t, ".claude/hooks/format.sh"),
+		append([]string{"CLAUDE_PROJECT_DIR=" + h.project, "FAKE_LOG=" + h.log}, env...))
 	cmd.Stdin = bytes.NewReader(input)
-	cmd.Env = append(os.Environ(),
-		"CLAUDE_PROJECT_DIR="+h.project,
-		"PATH="+h.bin+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"FAKE_LOG="+h.log,
-		"FAKE_STATUS="+status,
-	)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	return exitStatus(h.t, cmd.Run()), stderr.String()
@@ -211,6 +207,55 @@ func TestFormatHookReportsProblem(t *testing.T) {
 		}
 		if want := "is not installed"; !strings.Contains(stderr, want) {
 			t.Errorf("format.sh(a.json) stderr = %q, want it to contain %q", stderr, want)
+		}
+	})
+}
+
+// TestFormatHookReportsUnreadableInput checks that input which names no
+// file, and a missing jq, which reads it, block with exit status 2 and a
+// reason: any other status would leave every edit unformatted without
+// Claude being told.
+func TestFormatHookReportsUnreadableInput(t *testing.T) {
+	t.Parallel()
+	const unreadable = "cannot read which file was edited"
+
+	for _, input := range []string{"", "not JSON", "{}", `{"tool_input": {}}`, `{"tool_input": {"file_path": null}}`, `{"tool_input": {"file_path": 1}}`} {
+		t.Run(input, func(t *testing.T) {
+			t.Parallel()
+			h := newFormatHook(t)
+
+			code, stderr := h.run([]byte(input), pathFirst(h.bin))
+			if code != 2 {
+				t.Errorf("format.sh with input %q exit = %d, want 2", input, code)
+			}
+			if !strings.Contains(stderr, unreadable) {
+				t.Errorf("format.sh with input %q stderr = %q, want it to contain %q", input, stderr, unreadable)
+			}
+			if got := h.calls(); len(got) != 0 {
+				t.Errorf("format.sh with input %q ran %q, want nothing run", input, got)
+			}
+		})
+	}
+
+	t.Run("jq missing", func(t *testing.T) {
+		t.Parallel()
+		h := newFormatHook(t)
+		// A PATH that holds bash alone.
+		bash, err := exec.LookPath("bash")
+		if err != nil {
+			t.Fatal(err)
+		}
+		bin := t.TempDir()
+		if err := os.Symlink(bash, filepath.Join(bin, "bash")); err != nil {
+			t.Fatal(err)
+		}
+
+		code, stderr := h.run([]byte(`{"tool_input": {"file_path": "a.md"}}`), "PATH="+bin)
+		if code != 2 {
+			t.Errorf("format.sh without jq exit = %d, want 2", code)
+		}
+		if want := "jq is not installed"; !strings.Contains(stderr, want) {
+			t.Errorf("format.sh without jq stderr = %q, want it to contain %q", stderr, want)
 		}
 	})
 }
