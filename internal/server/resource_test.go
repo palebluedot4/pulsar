@@ -337,10 +337,6 @@ func TestResourceServerNoLongerPermitted(t *testing.T) {
 
 	pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
 	handler := newFlowHandler(t, pool)
-	set := url.Values{"scope": {"openid orders:read offline_access"}, "resource": {ordersServer}}
-	refreshToken := rpNoPKCE.offlineTokens(t, handler, "", set).RefreshToken
-	code := rpNoPKCE.offlineCode(t, handler, set)
-
 	withdrawn := newFlowHandlerFor(t, pool, editedRegistry(t, func(file map[string]any) {
 		for _, c := range file["clients"].([]any) {
 			if client := c.(map[string]any); client["client_id"] == "rp" {
@@ -349,18 +345,27 @@ func TestResourceServerNoLongerPermitted(t *testing.T) {
 		}
 	}))
 
+	// Each subtest obtains its own, since a code lasts a minute and a
+	// parallel subtest may start later than that on a busy machine.
 	tests := []struct {
 		name string
-		form url.Values
+		form func(t *testing.T, set url.Values) url.Values // the request that redeems what set obtained
 	}{
-		{name: "code", form: rpNoPKCE.form(code, "")},
-		{name: "refresh token", form: refreshForm(refreshToken, "")},
+		{name: "code", form: func(t *testing.T, set url.Values) url.Values {
+			t.Helper()
+			return rpNoPKCE.form(rpNoPKCE.offlineCode(t, handler, set), "")
+		}},
+		{name: "refresh token", form: func(t *testing.T, set url.Values) url.Values {
+			t.Helper()
+			return refreshForm(rpNoPKCE.offlineTokens(t, handler, "", set).RefreshToken, "")
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			permitted := tt.form(t, url.Values{"scope": {"openid orders:read offline_access"}, "resource": {ordersServer}})
 			for _, resource := range []string{"", ordersServer} {
-				form := maps.Clone(tt.form)
+				form := maps.Clone(permitted)
 				if resource != "" {
 					form.Set("resource", resource)
 				}
@@ -368,7 +373,7 @@ func TestResourceServerNoLongerPermitted(t *testing.T) {
 					t.Errorf("POST %s with resource %q, once rp may not request it: error = %q, want %q", tokenPath, resource, got, "invalid_target")
 				}
 			}
-			tokenResponseOf(t, rpNoPKCE.redeem(t, handler, tt.form))
+			tokenResponseOf(t, rpNoPKCE.redeem(t, handler, permitted))
 		})
 	}
 }
