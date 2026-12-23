@@ -9,13 +9,13 @@ This file is a map. Detail lives where it is linked.
 
 ## Commands
 
-| Command            | What it does                                                                                                                                                                                                                                                           |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make check`       | Tidy, stale generated query code, the Dockerfile's Go release, lint and formatting, spelling, requirement traceability, workflow lint, tests against PostgreSQL at `PULSAR_TEST_DATABASE_URL`. Runs when an agent stops, unless that working tree was already checked. |
-| `make verify`      | `check`, plus reachable vulnerabilities and a build. CI runs this.                                                                                                                                                                                                     |
-| `make fmt`         | Formats Go, Markdown, YAML, JSON and shell in place.                                                                                                                                                                                                                   |
-| `make conformance` | The OpenID conformance suite's Config OP, Basic OP, Form Post Basic and RP-Initiated Logout plans against pulsar, in Docker Compose. CI runs it too. It cannot reach Docker inside the sandbox; ask the maintainer to run it.                                          |
-| `make examples`    | The examples' tests against pulsar in Docker Compose. CI runs it too. It cannot reach Docker inside the sandbox; ask the maintainer to run it.                                                                                                                         |
+| Command            | What it does                                                                                                                                                                                                                                                                                       |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make check`       | Tidy, stale generated query code, the Dockerfile's Go release, lint and formatting, spelling, requirement traceability, documented paths and links, workflow lint, tests against PostgreSQL at `PULSAR_TEST_DATABASE_URL`. Runs when an agent stops, unless that working tree was already checked. |
+| `make verify`      | `check`, plus reachable vulnerabilities and a build. CI runs this.                                                                                                                                                                                                                                 |
+| `make fmt`         | Formats Go, Markdown, YAML, JSON and shell in place.                                                                                                                                                                                                                                               |
+| `make conformance` | The OpenID conformance suite's Config OP, Basic OP, Form Post Basic and RP-Initiated Logout plans against pulsar, in Docker Compose. CI runs it too. It cannot reach Docker inside the sandbox; ask the maintainer to run it.                                                                      |
+| `make examples`    | The examples' tests against pulsar in Docker Compose. CI runs it too. It cannot reach Docker inside the sandbox; ask the maintainer to run it.                                                                                                                                                     |
 
 Work is not done until `make verify` passes. Run `make help` for the rest.
 Tools are installed by `make setup`, which the maintainer runs outside the
@@ -23,25 +23,26 @@ sandbox; if one is missing, say so rather than installing it.
 
 ## Where things live
 
-| Path                                                              | Contents                                                                                                     |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `cmd/pulsar/`                                                     | `main` and `run`; wiring, signals, shutdown. Tests drive `run`.                                              |
-| `internal/`                                                       | Packages split by domain, never by layer, never `util`.                                                      |
-| `internal/cmd/`                                                   | Repository tools, e.g. `repocheck`.                                                                          |
-| `internal/harness/`                                               | Tests for the harness scripts: the Claude Code hooks, the commit check, the plugin setup, the mutant runner. |
-| `plugins/`                                                        | Skills packaged as plugins, each with its eval cases and `results.md`.                                       |
-| `conformance/`                                                    | The conformance suite's stack, configuration and expected results; see its README.                           |
-| `tools/go.mod`, `package.json`                                    | Pinned Go and Node tools for the gates.                                                                      |
-| `examples/`                                                       | Consumers, a separate Go module that must not require pulsar; they reach it over the wire.                   |
-| `docs/behavior.md`, `docs/configuration.md`, `docs/operations.md` | What each endpoint does; the settings and registry; how to run it. The README links here.                    |
-| `docs/research/`                                                  | Dated surveys with sources. Decisions cite them.                                                             |
-| `docs/adr/`                                                       | Decisions, written through `/grill-with-docs`.                                                               |
-| `docs/requirements/`                                              | Requirement IDs, see below.                                                                                  |
-| `docs/exec-plans/`                                                | Plans for unattended runs; format in `docs/exec-plans/PLANS.md`.                                             |
-| `docs/harness.md`                                                 | Every control in this harness, why it exists, and its evidence.                                              |
-| `docs/mutation-testing.md`                                        | How `make mutation` measures test strength, and the scores recorded.                                         |
-| `evals/`                                                          | How evals are run. Skill evals live with each plugin.                                                        |
-| `docs/agents/`                                                    | Configuration read by the engineering skills.                                                                |
+What the tree does not say by itself:
+
+- `internal/` is split by domain, never by layer, and never has a `util`.
+  `internal/cmd/` holds the repository's own tools, `internal/harness/` the
+  tests of its scripts.
+- `cmd/pulsar/` is wiring, signals and shutdown; its tests drive `run`.
+- `examples/` is a Go module of its own that must not require pulsar: its
+  consumers reach pulsar over the wire.
+- `plugins/` holds the skills written here, each with its eval cases and
+  their results; `evals/` says how they are run.
+- `docs/behavior.md` says what each endpoint does, `docs/configuration.md` the
+  settings and the registry, `docs/operations.md` how to run it. Change them
+  with the behavior.
+- `docs/adr/` holds decisions, written through `/grill-with-docs`;
+  `docs/research/` the dated surveys they cite.
+- `docs/harness.md` lists every control on how agents work here, and its
+  evidence.
+- `.claude/rules/` holds rules for one part of the repository, which Claude
+  Code loads with the files they name. Other tools do not read them, so
+  what every agent needs is here.
 
 ## Requirements and tests
 
@@ -84,8 +85,10 @@ it changes (sandbox settings, for example, in `docs/harness.md`).
   PostgreSQL, never a mock.
 - OAuth and OpenID endpoints answer errors in the form their specification
   defines (RFC 6749 §5.2), not RFC 9457.
-- Dependencies: the standard library when it covers the need; otherwise the
-  most widely endorsed package, with the evidence in `docs/research/`.
+- Dependencies: the standard library when it covers the need, or a
+  `golang.org/x` package, other than `x/exp`, where that fits it better;
+  otherwise the most widely endorsed package, with the evidence in
+  `docs/research/`.
 - Every claim in a README, doc, commit or PR is literally true. "Passes the
   OpenID conformance suite for Basic OP" is a claim; "certified" or
   "compliant" is not, until it is.
@@ -93,19 +96,28 @@ it changes (sandbox settings, for example, in `docs/harness.md`).
 
 ## Before a pull request
 
-1. Review the diff against its spec with `/mattpocock-skills:code-review`.
-2. Commit, then run `/security-review`; it reviews committed changes only.
+1. Commit. The reviews before the pull request read only commits.
+2. Review the commits against their spec with
+   `/mattpocock-skills:code-review`. If they change code or configuration,
+   also run `/security-review`. Fix each finding, or record why not, and
+   commit.
 3. Open the pull request, then review it with the review bundled with
    Claude Code: `/code-review high --comment <number>`. Fix each finding or
-   reply why not, push, and resolve its thread.
-4. If it reported an Important finding, do the same with
-   `/code-review medium`, then with `/code-review low` until a review
-   reports no Important finding, at most three times. If the third `low`
-   still reports one, stop and ask the maintainer.
-5. Keep a "Reviews" section in the pull request's description: for each
+   decide why not, and commit without pushing.
+4. If it reported an Important finding, one labeled neither Nit nor
+   Pre-existing, run `/code-review medium origin/main...HEAD`, which reads
+   the commits not yet pushed too, and commit the fixes. Do this at most
+   twice, for three rounds in all. If the last still reports one, stop and
+   ask the maintainer, who decides: rework or split the change, record why
+   the finding stays, or open an issue to track it, but not for a security
+   problem this change causes.
+5. When `make verify` passes, push once, so that CI does not run for each
+   round. Then answer each thread and resolve it, and see that CI passes on
+   the last commit.
+6. Keep a "Reviews" section in the pull request's description: for each
    review run, how many findings it reported, how many were fixed and how
-   many were not changed, and why. Update it after each run. The maintainer
-   adds the time they spent reviewing before merging.
+   many were not changed, and why. Findings of step 4 are not posted as
+   threads, so describe them there.
 
 ## Unattended runs
 
@@ -127,13 +139,14 @@ result and human review time.
 | FAPI 2.0: PAR, DPoP, mTLS                                                                  | Never; it needs PAR and sender-constrained tokens, a large addition beyond the Basic OP profile. Not sender-constraining access tokens departs, deliberately, from RFC 9700 §2.2.1's SHOULD: a leaked access token is usable until it expires, at most ten minutes later. |
 | Introspection (RFC 7662)                                                                   | A consumer in `examples/` needs one; access tokens are JWTs that Resource Servers verify themselves, including those issued to the worker.                                                                                                                                |
 | Signing with ES256 or EdDSA beside RS256                                                   | A consumer needs one, and for EdDSA, go-jose supports `Ed25519`; OpenID Connect Core §15.1 and RFC 9068 §2.1 require only RS256, and RFC 9864 deprecates `EdDSA` for `Ed25519`, which go-jose can neither sign nor verify; see `docs/research/signing-algorithms.md`.     |
+| Signing with ML-DSA (RFC 9964) beside RS256                                                | A consumer needs one; no specification in scope asks for it, and its signatures add about 3,000 characters or more to every token; see `docs/research/signing-algorithms.md`.                                                                                             |
 | Back-Channel Logout                                                                        | A Client must learn of a logout without the browser; it needs `sid` and calls from the OP to every Client.                                                                                                                                                                |
 | Client ID Metadata Documents, token exchange (RFC 8693), MCP authorization beyond RFC 8707 | A consumer needs one; Client ID Metadata Documents also depart from ADR 0001's static registry.                                                                                                                                                                           |
 | Custom skills, subagents or hooks beyond `docs/harness.md`                                 | A recorded failure calls for one, and an eval (a skill or subagent) or a test (a hook) checks it.                                                                                                                                                                         |
 | Ablation of harness controls (with and without each)                                       | A control's value is disputed and its named evidence cannot settle it; see `docs/research/evals.md`.                                                                                                                                                                      |
 | obra/superpowers                                                                           | Its always-on prompt conflicts with lean context; see `docs/research/ai-development.md`.                                                                                                                                                                                  |
 | A second vendor's model for review                                                         | Calibration shows a systematic blind spot.                                                                                                                                                                                                                                |
-| Agents running in CI                                                                       | #1.                                                                                                                                                                                                                                                                       |
+| Agents running in CI                                                                       | There is a budget for it: #1.                                                                                                                                                                                                                                             |
 
 ## Agent skills
 
