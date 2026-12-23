@@ -81,8 +81,10 @@ attempt waits, from one second, doubling, to fifteen minutes at most
 ([ADR 0005](adr/0005-logins-throttled-per-end-user-by-delay.md)). The
 consent page remembers the scopes an End-User allows each confidential
 Client. A public Client cannot prove its identity, so the consent page asks
-for it every time. A decision, or a login the request asked for, answers one
-request: of two sent at once, the other starts again.
+for it every time. An answer of allow, or a login the request asked for,
+answers one request: of two sent at once, the other starts again. An answer
+of deny is never stored: it sends the Client `access_denied` at once, even if
+the End-User has since logged out or another has signed in.
 
 **Resource indicators.** A Client may ask, with one `resource` parameter
 (RFC 8707), for an access token for a Resource Server the registry lets it
@@ -191,7 +193,8 @@ or POST (OpenID Connect RP-Initiated Logout 1.0).
 
 - pulsar asks the End-User to confirm every time, naming the Client when an
   `id_token_hint` or a `client_id` identifies it. Confirming ends the Login
-  Session; declining keeps it.
+  Session; declining keeps it, unless the registry no longer lists its
+  End-User, in which case it ends too.
 - pulsar then returns the End-User to the `post_logout_redirect_uri`, with
   `state` and nothing else, only if the identified Client registered
   exactly that URI. Otherwise it shows a page that says whether they are

@@ -37,8 +37,9 @@ func addRoutes(mux *http.ServeMux, logger *slog.Logger, issuer *oidc.Issuer, poo
 	loginPage := whenReady(ready, sessions.Handler(loginPath, authorizationPath, limiter, logger))
 	mux.Handle("GET "+loginPath, loginPage)
 	mux.Handle("POST "+loginPath, loginPage)
+	op := oidc.NewProvider(issuer, reg, sessions, login.NewConsents(pool), keys, pool, logger)
 	consentPath := issuer.Route(login.ConsentPath)
-	mux.Handle("POST "+consentPath, whenReady(ready, sessions.ConsentHandler(authorizationPath, logger)))
+	mux.Handle("POST "+consentPath, whenReady(ready, sessions.ConsentHandler(authorizationPath, op.HandleDenial(), logger)))
 
 	// The protocol endpoints are not protected against cross-site request
 	// forgery: a Client sends them requests from its own origin. The token,
@@ -46,7 +47,6 @@ func addRoutes(mux *http.ServeMux, logger *slog.Logger, issuer *oidc.Issuer, poo
 	// cross-origin requests, and their preflights, which need neither the
 	// database nor the signing keys; the authorization endpoint, to which a
 	// Client redirects the browser, answers none (RFC 9700 §2.6).
-	op := oidc.NewProvider(issuer, reg, sessions, login.NewConsents(pool), keys, pool, logger)
 	authorization := whenReady(ready, op.HandleAuthorization(loginPath, consentPath))
 	mux.Handle("GET "+authorizationPath, authorization)
 	mux.Handle("POST "+authorizationPath, authorization)
