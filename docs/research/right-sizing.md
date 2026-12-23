@@ -23,16 +23,15 @@ could not be checked against its original is marked **UNVERIFIED**.
 [results.md](../../plugins/right-sizing/evals/results.md) records that the
 skill's effect is research: without it no run fetched a source, and
 `right-sized` passed in every run of both arms. To see which principles are
-default behavior, the final replies of its two runs on `claude-opus-5-6`
-were read: the four decision cases that state a scale, three runs per arm.
-The runs without the skill are the same in both, so they are counted
-together. 0.1.0 is the skill before the rewrite, 0.2.0 the rewrite.
+default behavior, the final replies of its runs on `claude-opus-5-6` were
+read: the four decision cases that state a scale. 0.1.0 is the skill before
+the rewrite, 0.2.0 the rewrite.
 
 | In the reply                                      | Without skill | With 0.1.0 | With 0.2.0 |
 | ------------------------------------------------- | ------------: | ---------: | ---------: |
 | Rejects a heavier or lighter option with a reason |         24/24 |      12/12 |      12/12 |
 | Says what would change the decision               |         24/24 |      12/12 |      12/12 |
-| Says which part of it is hard or easy to undo     |          0/24 |       0/12 |      10/12 |
+| Says which part of it is hard or easy to undo     |          0/24 |       0/12 |      12/12 |
 
 The first row is the `right-sized` grader; the others are one reader's
 count, not a grader's. Without the skill the model does name lock-in, but as
@@ -271,22 +270,24 @@ What the rewrite did with this, and what the eval showed. The scores are in
 1. **The emphasis written for weaker models is gone.** In the description:
    "Use it before answering, not as an offer afterwards" and "even when the
    question is short and the answer seems familiar". In the body: "Do not
-   answer from memory" and the sentences on search snippets. What stays is
-   the target: read the pages the decision rests on, then decide. The skill
-   still fired on every decision question, and every run still researched.
-   One thing did move: more pages were cited from a search excerpt, each
-   marked as such.
+   answer from memory". What stays is the target: read the pages the
+   decision rests on, then decide. The skill still fired on every decision
+   question, and every run still researched.
 2. **Both exclusions stay**, for questions a specification or existing code
    answers and for explanations. An earlier description without them
    misfired on `no-trigger-spec`, once in three runs on Opus 5.5.
-3. **Reversibility is in:** read most where a wrong choice is hard to undo,
-   and say which part that is. The replies now say it. The research did not
-   get cheaper, so there is no evidence that it sizes the work.
+3. **Reversibility is in, by half:** say which part of the decision is hard
+   to undo. The replies now do. The other half, to read most where a wrong
+   choice is hard to undo, was tried in a draft and dropped, since it showed
+   no effect on the research.
 4. **The other principles are not listed.** None would change what the model
    does without them.
 5. **The request for what would change the decision stays, unproven.** The
    model supplies it unasked in a reply; the skill also puts it in the saved
    record. It is the first line to try removing next.
+6. **One sentence about search excerpts stays.** The draft left it out as a
+   default of the model. It was not one: some replies then rested on pages
+   never opened. A grader did not catch that; reading the runs did.
 
 What would change this: a later model that researches a plainly asked
 decision unprompted, which would leave the skill little to do; or a recorded
