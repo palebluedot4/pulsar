@@ -9,7 +9,7 @@ agencies say about pinning, cooldowns and cadence, and what comparable
 projects do. It does not list which versions are newer, nor reopen pinning by
 tag and digest, which is settled (`docs/harness.md`, Versions). #121 updated
 the pins by hand, all but the few its entry in `docs/harness.md` lists as
-left, and #125 decides how they are kept up to date.
+left, and #125 took recommendations 1, 2 and 4 below.
 
 Read for it: GitHub's documentation on 2026-12-23; `dependabot-core` at
 [`v0.409.0`](https://github.com/dependabot/dependabot-core/tree/v0.409.0)
@@ -24,8 +24,8 @@ marked **UNVERIFIED**.
 Dependabot runs monthly with a 7-day cooldown, in four entries, so it opens
 up to four pull requests: Go modules in `/`, `/tools` and `/examples`, and
 GitHub Actions. On 2026-12-23 it opened four, closed when #121 updated the
-same pins by hand. Everything else is bumped by hand, with a changelog entry
-in `docs/harness.md`.
+same pins by hand. Everything else was bumped by hand, with a changelog entry
+in `docs/harness.md`; #125 changed both.
 
 | Pin                                                          | Where                                               | Today      | Dependabot can see it                       |
 | ------------------------------------------------------------ | --------------------------------------------------- | ---------- | ------------------------------------------- |
@@ -346,8 +346,8 @@ command found on the PATH"
 ([documentation](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck)), not
 of the `go` line. On a machine with Go 1.27.5 it reported nothing while the
 repository still named 1.27.4, and run with 1.27.4 it reported three
-([go-and-terraform.md](go-and-terraform.md#go-releases)); #125 has the gate
-run it with the release the repository names. CI, whose Go comes from
+([go-and-terraform.md](go-and-terraform.md#go-releases)); since #125 the gate
+runs it with the release the repository names. CI, whose Go comes from
 `go.mod`, runs only on a push or a pull request, so a quiet repository does
 not hear of one. A weekly scheduled run of `make vulncheck` would close that,
 if the repository stays active.
