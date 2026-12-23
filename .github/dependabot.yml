@@ -1,54 +1,59 @@
-# Version updates wait out a cooldown, so a compromised release has time to be
-# caught and pulled before it is proposed here; security updates are exempt.
-# There is no npm entry: Dependabot cannot update a pnpm 12 lockfile, so the
-# Node tools are bumped by hand. Alerts for them still come from the
-# dependency graph (docs/harness.md).
+# One pull request a month with every version update Dependabot can see; what
+# it cannot is added to it by hand (docs/harness.md, Versions). Version
+# updates wait out a cooldown, so a compromised release has time to be caught
+# and pulled before it is proposed here; security updates are exempt, and
+# arrive on their own.
+#
+# There is no npm entry. Dependabot supports pnpm 12, but is reported to fail
+# when packageManager pins another pnpm 12 than its own image has
+# (dependabot-core#17187), as it does here, so the Node tools are bumped by
+# hand. Alerts for them still come from the dependency graph.
 version: 2
+
+multi-ecosystem-groups:
+  pins:
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: build
+
 updates:
   - package-ecosystem: gomod
-    directory: /
-    schedule:
-      interval: monthly
+    directories: [/, /tools, /examples]
+    patterns: ["*"]
+    multi-ecosystem-group: pins
     cooldown:
       default-days: 7
-    commit-message:
-      prefix: build
-    groups:
-      go:
-        patterns: ["*"]
-
-  - package-ecosystem: gomod
-    directory: /tools
-    schedule:
-      interval: monthly
-    cooldown:
-      default-days: 7
-    commit-message:
-      prefix: build
-    groups:
-      tools:
-        patterns: ["*"]
-
-  - package-ecosystem: gomod
-    directory: /examples
-    schedule:
-      interval: monthly
-    cooldown:
-      default-days: 7
-    commit-message:
-      prefix: build
-    groups:
-      examples:
-        patterns: ["*"]
 
   - package-ecosystem: github-actions
     directory: /
-    schedule:
-      interval: monthly
+    patterns: ["*"]
+    multi-ecosystem-group: pins
     cooldown:
       default-days: 7
-    commit-message:
-      prefix: ci
-    groups:
-      actions:
-        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directories: [/, /conformance/runner]
+    patterns: ["*"]
+    multi-ecosystem-group: pins
+    cooldown:
+      default-days: 7
+    ignore:
+      # requirements.txt holds wheels for this Python minor version.
+      - dependency-name: python
+        update-types:
+          ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: docker-compose
+    directories: [/conformance, /examples]
+    patterns: ["*"]
+    multi-ecosystem-group: pins
+    cooldown:
+      default-days: 7
+    ignore:
+      # A new major version is a decision, not an update.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+      # These move with the suite's release, and with its runner scripts.
+      - dependency-name: mongo
+      - dependency-name: openid/conformance-suite*
