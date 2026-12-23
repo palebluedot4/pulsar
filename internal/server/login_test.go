@@ -165,6 +165,7 @@ func TestLoginPage(t *testing.T) {
 		"Cache-Control":           "no-store",
 		"X-Frame-Options":         "DENY",
 		"Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+		"Vary":                    "Cookie",
 	}
 	gotHeader := headers(resp.header, wantHeader)
 	if diff := cmp.Diff(wantHeader, gotHeader); diff != "" {
@@ -344,6 +345,24 @@ func TestLoginRenewsSessionToken(t *testing.T) {
 	}
 }
 
+// The database holds a hash of a Login Session's token, never the token, so
+// that a copy of the table signs no one in.
+func TestLoginSessionTokenNotStored(t *testing.T) {
+	t.Parallel()
+
+	pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
+	b := &browser{t: t, handler: newLoginHandler(t, pool)}
+	b.login("alice", alicePassword, nil)
+	if got := b.signedInAs(); got != "alice" {
+		t.Fatalf("GET %s after a login signed in as %q, want alice", loginPath, got)
+	}
+	var sessions, holding int
+	err := pool.QueryRow(t.Context(), "SELECT count(*), count(*) FILTER (WHERE strpos(to_jsonb(s)::text, $1) > 0 OR strpos(encode(data, 'escape'), $1) > 0) FROM login_sessions s", b.session.Value).Scan(&sessions, &holding)
+	if err != nil || sessions != 1 || holding != 0 {
+		t.Errorf("Login Sessions stored = %d, of them holding the token itself = %d, error %v; want 1 and 0", sessions, holding, err)
+	}
+}
+
 // A Login Session ends after 30 minutes without a request, or 10 hours
 // after login however active it is. The server ends it, whatever the
 // cookie's own expiry.
@@ -517,7 +536,9 @@ func TestLoginThrottled(t *testing.T) {
 			t.Errorf("POST %s too soon body mismatch between alice and carol, who does not exist (-alice +carol):\n%s", loginPath, diff)
 		}
 
-		time.Sleep(64 * time.Second)
+		time.Sleep(4 * time.Second)
+		refused("carol", 60, "Try again in 1 minute.")
+		time.Sleep(60 * time.Second)
 		b := &browser{t: t, handler: handler}
 		if resp := b.login("alice", alicePassword, nil); resp.status != http.StatusSeeOther {
 			t.Fatalf("POST %s as alice once the wait is over status = %d, want %d", loginPath, resp.status, http.StatusSeeOther)

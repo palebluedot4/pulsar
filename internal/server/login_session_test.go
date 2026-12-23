@@ -85,11 +85,14 @@ func codeIn(t *testing.T, resp response) string {
 }
 
 // wantStartsAgain checks that resp sends the browser to the authorization
-// endpoint with params, and nowhere else.
+// endpoint with params, and nowhere else, by a response no cache keeps.
 func wantStartsAgain(t *testing.T, resp response, params url.Values, what string) {
 	t.Helper()
 	if got, want := location(t, resp).String(), authorizationPath+"?"+params.Encode(); got != want {
 		t.Errorf("%s redirects to %q, want %q", what, got, want)
+	}
+	if got := resp.header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("%s Cache-Control = %q, want no-store", what, got)
 	}
 }
 
