@@ -57,5 +57,5 @@ Issue: #<n>
 - **Turns:** <n> **Cost:** <USD> **Wall clock:** <duration>
 - **Human review time:** <minutes>
 - **Defects found afterwards:** <list, with links>
-- **Harness changes this run calls for:** <link to the docs/harness.md changelog>
+- **Harness changes this run calls for:** <links to the pull requests that make them>
 ```
