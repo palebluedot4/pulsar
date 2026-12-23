@@ -5,6 +5,9 @@
 # golangci-lint's formatters; Markdown, YAML and JSON through Prettier, and
 # Markdown then through markdownlint's fixes; shell scripts through shfmt.
 # Anything that cannot be fixed automatically is reported back to Claude.
+#
+# Exit status: 0 if the file is formatted or is not one to format; 2 with the
+# reason on stderr, which Claude is shown, if it is not.
 
 set -euo pipefail
 

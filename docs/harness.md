@@ -10,6 +10,8 @@ names its kind of evidence:
   named by its issue, pull request or commit.
 - **Vendor practice**: what Anthropic, OpenAI, Google or AWS do or advise,
   cited from `docs/research/`.
+- **Industry practice**: what comparable projects do or security bodies
+  advise, cited in the same way.
 - **Maintainer's decision**: chosen without outside evidence, and said so.
 
 pulsar is a reference implementation, so it measures with an eval only
@@ -26,9 +28,9 @@ is a **record**, which checks nothing itself and keeps what the reviews
 found.
 
 This file says what is in force. How it came to be is in the commits and pull
-requests it names. It once kept a changelog too, which
-[the version at `v0.1.0`](https://github.com/palebluedot4/pulsar/blob/v0.1.0/docs/harness.md#changelog)
-still holds.
+requests it names. It kept a changelog too until #125;
+[the version of 71bd813](https://github.com/palebluedot4/pulsar/blob/71bd813/docs/harness.md#changelog)
+has all of it.
 
 ## How controls are added
 
@@ -353,7 +355,7 @@ columns: an edit that widened one cell would re-pad every row.
 
 - **Kind:** Sensor, computational
 - **Why:** Proposes, in one pull request a month, a newer release of every
-  pin it can see, seven days after it came out, so that a compromised one has
+  pin it can see and is not told to ignore, seven days after it came out, so that a compromised one has
   time to be caught; and a fix for a known vulnerability at once. Versions,
   below, says what it cannot see. The combined pull request has not run yet
 - **Evidence:** Industry practice: pin, automate the bump, and wait before

@@ -164,7 +164,8 @@ build: ## Build every package, the examples' too
 # go test takes one fuzz target at a time. Run these when the code they reach
 # changes and before a release, and commit any input that fails, which go test
 # writes to the package's testdata/fuzz and then runs as a seed. Four workers,
-# since each one of internal/server's opens connections to the test database.
+# since each one of FuzzClientAssertion's opens connections to the test
+# database.
 FUZZTIME ?= 1m
 FUZZ := $(GO) test -run '^$$' -parallel 4 -fuzztime $(FUZZTIME)
 

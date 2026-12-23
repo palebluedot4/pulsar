@@ -79,11 +79,14 @@ func TestCheck(t *testing.T) {
 			name: "a requirement defined twice",
 			files: fstest.MapFS{
 				"docs/requirements/a.md": file("# A\n\n- REQ-PKCE-1 (§4.6): …\n"),
-				"docs/requirements/b.md": file("- REQ-PKCE-1 (§4.7): …\n"),
+				"docs/requirements/b.md": file("- REQ-PKCE-1 (§4.7): …\n  - REQ-PKCE-1 (§4.8): …\n"),
 				"internal/oidc/pkce_test.go": file(
 					"package oidc\n\n// REQ-PKCE-1\nfunc TestVerifier() {}\n"),
 			},
-			want: []string{"docs/requirements/b.md:1: REQ-PKCE-1 is already defined at docs/requirements/a.md:3"},
+			want: []string{
+				"docs/requirements/b.md:1: REQ-PKCE-1 is already defined at docs/requirements/a.md:3",
+				"docs/requirements/b.md:2: REQ-PKCE-1 is already defined at docs/requirements/a.md:3",
+			},
 		},
 		{
 			name: "to-do comments",
@@ -108,7 +111,7 @@ func TestCheck(t *testing.T) {
 		{
 			name: "paths in the instructions",
 			files: fstest.MapFS{
-				"AGENTS.md": file("`cmd/a/`, `cmd/gone/`, `cmd/a/main.go` and `docs/gone.md`; " +
+				"AGENTS.md": file("`cmd/a/`, `cmd/gone/`, `cmd/a/main.go` and `docs/gone.md`; `cmd/gone2`, `cmd/a`; " +
 					"not `testing/synctest`, `make check` or `/code-review`.\n\n```sh\n`in/a/fence.md`\n```\n"),
 				".claude/rules/go.md": file("---\npaths:\n  - \"**/*.go\"\n---\n\nSee `cmd/gone.go` and `AGENTS.md`.\n"),
 				"README.md":           file("`docs/gone.md`, which only the instructions may not name.\n"),
@@ -117,6 +120,7 @@ func TestCheck(t *testing.T) {
 			want: []string{
 				".claude/rules/go.md:6: cmd/gone.go does not exist",
 				"AGENTS.md:1: cmd/gone/ does not exist",
+				"AGENTS.md:1: cmd/gone2 does not exist",
 				"AGENTS.md:1: docs/gone.md does not exist",
 			},
 		},
@@ -160,11 +164,13 @@ func TestCheck(t *testing.T) {
 			files: fstest.MapFS{
 				surveys + "a.md": file("(`" + surveys + "gone.md`, `" + surveys + "a.md`)\n"),
 				"a.go":           file("package a\n\n// See " + surveys + "gone.md.\n"),
+				"a.sql":          file("-- " + surveys + "gone.md\n"),
 				"Makefile":       file("# https://example.com/" + surveys + "gone.md\n# " + surveys + "gone.md\n"),
 			},
 			want: []string{
 				"Makefile:2: " + surveys + "gone.md does not exist",
 				"a.go:3: " + surveys + "gone.md does not exist",
+				"a.sql:1: " + surveys + "gone.md does not exist",
 				surveys + "a.md:1: " + surveys + "gone.md does not exist",
 			},
 		},
