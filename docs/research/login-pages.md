@@ -1,21 +1,21 @@
 # The End-User's pages: accessibility, forms, consent and errors
 
 Surveyed 2026-12-23. It asks whether the pages pulsar shows an End-User
-(login, consent, logout confirmation, signed in, signed out, errors) are
-what current standards and practice ask for. The templates were written with
-the endpoints they serve, and no survey supported their markup or wording
-until now. #123 decides what changes. Headers, CSP, cookies and cross-site
-request forgery are in [browser-security.md](browser-security.md), and are
-not repeated here.
+(login, consent, logout confirmation, signed in, signed out, errors) are what
+current standards and practice ask for. The templates were written with the
+endpoints they serve, and no survey supported their markup or wording until
+now. #123 decided what changes. Headers, CSP, cookies and cross-site request
+forgery are in [browser-security.md](browser-security.md), and are not
+repeated here.
 
-The code was read at commit `452d652`. The guidance is WCAG 2.2 (W3C
-Recommendation of 12 December 2024) with its Understanding and Techniques
-pages, NIST SP 800-63B-4, OpenID Connect Core 1.0, RFC 6749, RFC 8252, RFC
-9700, RFC 10017, RFC 7591 and OWASP ASVS 5.0.0 (tag `v5.0.0_release`). Six
-providers were read in source: Keycloak 26.8.4, Ory's reference login and
-consent app v26.2.0, Zitadel v4.23.2, Dex v2.46.1, Authelia v4.39.28 and
-authentik version/2026.11.1. Anything not confirmed is marked
-**UNVERIFIED**.
+The code was read at commit `452d652`; what #123 changed since is noted where
+it applies. The guidance is WCAG 2.2 (W3C Recommendation of 12 December 2024)
+with its Understanding and Techniques pages, NIST SP 800-63B-4, OpenID Connect
+Core 1.0, RFC 6749, RFC 8252, RFC 9700, RFC 10017, RFC 7591 and OWASP ASVS
+5.0.0 (tag `v5.0.0_release`). Six providers were read in source: Keycloak
+26.8.4, Ory's reference login and consent app v26.2.0, Zitadel v4.23.2, Dex
+v2.46.1, Authelia v4.39.28 and authentik version/2026.11.1. Anything not
+confirmed is marked **UNVERIFIED**.
 
 WCAG and ASVS are not among the authorities `AGENTS.md` lists. They are used
 as the most precise checklists there are, not as requirements pulsar has
@@ -36,6 +36,11 @@ stylesheet, and no script but the one that submits the `form_post` page.
 | Logout        | The username and the `client_id`, when known; Sign out and Stay signed in; then a page with the outcome                                     |
 | Invalid       | "Invalid request" and one fixed sentence, with status 400                                                                                   |
 | Other failure | Not a page: a line of plain text from `http.Error`, with status 400, 403 or 500, or an empty 503 before startup finishes                    |
+
+#123 has since moved a failed login's message into the page's title and the
+password field's description, added how long offline access lasts and whether
+an answer is remembered to the consent page, and what the End-User can do to
+"Invalid request".
 
 ## Accessibility
 
@@ -68,19 +73,21 @@ out, invalid request), in jsdom 31.3.0. It reported no violation. It left
 on every page. Chrome would not start in the sandbox, so nothing here was
 measured in a browser or heard in a screen reader.
 
-### The error after a failed login is probably not announced
+### The error after a failed login was probably not announced
 
-`role="alert"` looks like the accessible choice, but it does nothing here.
+Changed in #123, by both remedies below but `aria-invalid`.
+
+`role="alert"` looks like the accessible choice, but it did nothing here.
 W3C's [alert pattern](https://www.w3.org/WAI/ARIA/apg/patterns/alert/) says
 that "screen readers do not inform users of alerts that are present on the
 page before page load completes", and
-[ARIA19](https://www.w3.org/WAI/WCAG22/Techniques/aria/ARIA19) needs an
-empty container that a script fills later. pulsar sends the message in the
-page. The title is "Sign in" both before and after a failure, so an End-User
-who cannot see the page may hear the same thing twice.
+[ARIA19](https://www.w3.org/WAI/WCAG22/Techniques/aria/ARIA19) needs an empty
+container that a script fills later. pulsar sends the message in the page. The
+title was "Sign in" both before and after a failure, so an End-User who could
+not see the page might hear the same thing twice.
 
-This breaks no criterion, and axe-core did not report it. Two remedies need
-no script:
+This broke no criterion, and axe-core did not report it. Two remedies need no
+script:
 
 - **Say it in the title.** The GOV.UK Design System adds "'Error: ' to the
   beginning of the page `<title>` so screen readers read it out as soon as
@@ -126,10 +133,10 @@ warning before expiry would need a script.
   longer be free of script. Keycloak and Authelia have the button; Dex and
   Ory's app do not.
 - **Capital letters on a phone.** Usernames are compared exactly
-  (`internal/registry/registry.go`), so "Alice" is not "alice" and the
-  failure counts toward the delay of
-  [ADR 0005](../adr/0005-logins-throttled-per-end-user-by-delay.md). HTML
-  leaves the default to the browser
+  (`internal/registry/registry.go`), so "Alice" is not "alice" and the failure
+  counts toward the delay of [ADR
+  0005](../adr/0005-logins-throttled-per-end-user-by-delay.md). HTML leaves
+  the default to the browser
   ([autocapitalize](https://html.spec.whatwg.org/multipage/interaction.html#autocapitalization)).
   Chromium turns capitals off for `autocomplete="username"`
   ([source](https://github.com/chromium/chromium/blob/5d2335bb7ace8956f85f559f9271e3fcc22b6081/third_party/blink/renderer/core/html/forms/html_form_control_element.cc)).
@@ -141,8 +148,8 @@ warning before expiry would need a script.
   [Authelia](https://github.com/authelia/authelia/blob/v4.39.28/web/src/views/LoginPortal/FirstFactor/FirstFactorForm.tsx)
   and
   [Zitadel](https://github.com/zitadel/zitadel/blob/v4.23.2/apps/login/src/components/username-form.tsx)
-  set `autocapitalize="none"`; Zitadel also turns off spelling and
-  correction.
+  set `autocapitalize="none"`; Zitadel also turns off spelling and correction.
+  pulsar has set it, and turned off the spelling check, since #123.
 
 ## The consent page
 
@@ -196,15 +203,18 @@ value and its description, the Resource Server apart, and a refusal as
 prominent as the permission. In the files read, no provider's page shows
 where the response goes, or how long the access asked for lasts.
 
-### What is missing
+### What was missing
 
-- **Lifetime.** This is the one SHOULD of the specifications above that the
-  page does not meet, and `docs/requirements/rfc6749.md` does not list the
-  clause. The text for `offline_access` says the Client can "keep acting for
+- **Lifetime.** This was the one SHOULD of the specifications above that the
+  page did not meet, and `docs/requirements/rfc6749.md` did not list the
+  clause. The text for `offline_access` said the Client can "keep acting for
   you when you are not signed in", but not that it ends after 30 days
-  (`familyLifetime`). The page also does not say that a confidential
-  Client's Consent is remembered.
+  (`familyLifetime`). The page also did not say that a confidential Client's
+  Consent is remembered. Since #123 it says both, and the clause is
+  REQ-OAUTH-67, which records as a departure that the page does not give an
+  access token's ten minutes.
 - **Taking a Consent back.** Nothing lets an End-User see or withdraw one.
+  #123 recorded this as a departure (REQ-CORE-70).
 
 ### What a Client could use to mislead
 
@@ -245,12 +255,13 @@ display the redirect URI hostname during authorization"
   L2). Ory's sample prints a stack trace when it has one, which is not a
   model to follow.
 
-Two things fall short. The "Invalid request" page speaks to the Client's
-developer ("The authorization request names a client_id that is not
-registered.") and never tells the End-User what to do. And the plain-text
-failures are what an End-User sees when the database is down. A form refused
-as cross-origin says "cross-origin request detected from Sec-Fetch-Site
-header", the default text of Go's `http.CrossOriginProtection`.
+Two things fell short, of which the second remains. The "Invalid request" page
+spoke to the Client's developer ("The authorization request names a client_id
+that is not registered.") and never told the End-User what to do; since #123
+it does that first. And the plain-text failures are what an End-User sees when
+the database is down. A form refused as cross-origin says "cross-origin
+request detected from Sec-Fetch-Site header", the default text of Go's
+`http.CrossOriginProtection`.
 
 ## Languages
 
@@ -299,12 +310,12 @@ None was found for its login pages.
 
 ## What this means for pulsar
 
-These are recommendations for the maintainer, not decisions. No MUST read
-for this survey is broken. The pages are sound because they are small:
-native controls, no styles and no script meet most criteria by leaving the
-browser alone.
+These were recommendations for the maintainer, not decisions. No MUST read for
+this survey is broken. The pages are sound because they are small: native
+controls, no styles and no script meet most criteria by leaving the browser
+alone.
 
-**Change; each is a line or two of a template:**
+**Change; each is a line or two of a template.** #123 made all four:
 
 1. **Turn off capitals in the username field**: `autocapitalize="none"` and
    `spellcheck="false"`, in `internal/login/login.go`. It prevents failed
@@ -347,9 +358,9 @@ browser alone.
   help where Clients register themselves.
 - **Checkboxes per scope, and translations.** No specification in scope asks
   for either.
-- **A page to review and withdraw Consents** (ASVS 10.7.3). It is a feature
-  of an account console. `docs/behavior.md` should say that a Consent cannot
-  be withdrawn.
+- **A page to review and withdraw Consents** (ASVS 10.7.3). It is a feature of
+  an account console. `docs/behavior.md` should say that a Consent cannot be
+  withdrawn, and does since #123.
 - **A claim of WCAG conformance.** Nothing was checked with a screen reader,
   and 2.2.1 is arguable.
 

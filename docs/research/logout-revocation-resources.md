@@ -51,19 +51,19 @@ profile name "Form Post OP".
 | Discovery          | No OP plan checks `response_modes_supported` for `form_post`. The only OP-side check of that key is `CheckDiscEndpointResponseModesSupportedContainsJwt`, for JARM.                                                                                                                                                       | `condition/client/`                                                                    |
 | Browser automation | HtmlUnit with JavaScript enabled, and script errors do not throw. The callback URL is unchanged, so `config-basic.json`'s "Verify Complete" task, which matches `.../callback*` and waits for `submission_complete`, still matches the form's POST; the suite answers a POST to the callback with the same page as a GET. | `frontchannel/BrowserControl.java`, `testmodule/AbstractRedirectServerTestModule.java` |
 
-pulsar's login pages are served with
-`Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`
-(`internal/login/login.go`). In CSP Level 3, "The default-src directive
-serves as a fallback for the other fetch directives" (§6.1.3), and
-`form-action` is a navigation directive (§6.4.1), not a fetch directive. So
-that policy blocks an inline script, an `onload` handler among them, but not
-the form's submission. HtmlUnit 5.6.0, the version the suite's `pom.xml`
-sets, reads CSP only for `frame-ancestors` when a page loads
-into a frame, so the suite runs a page's script whatever its `script-src`
-(corrected on 2026-12-03 at 4.17.0, [recheck](unverified-recheck.md), and
-read again at 5.6.0). A browser
-applies it, so an auto-submitting page that works under pulsar's CSP needs
-a nonce or a hash for its script, or a visible submit button as a fallback.
+pulsar's login pages are served with `Content-Security-Policy: default-src
+'none'; frame-ancestors 'none'` (`internal/login/login.go`), to which #123 has
+since added `base-uri 'none'`, which changes nothing here. In CSP Level 3,
+"The default-src directive serves as a fallback for the other fetch
+directives" (§6.1.3), and `form-action` is a navigation directive (§6.4.1),
+not a fetch directive. So that policy blocks an inline script, an `onload`
+handler among them, but not the form's submission. HtmlUnit 5.6.0, the version
+the suite's `pom.xml` sets, reads CSP only for `frame-ancestors` when a page
+loads into a frame, so the suite runs a page's script whatever its
+`script-src` (corrected on 2026-12-03 at 4.17.0,
+[recheck](unverified-recheck.md), and read again at 5.6.0). A browser applies
+it, so an auto-submitting page that works under pulsar's CSP needs a nonce or
+a hash for its script, or a visible submit button as a fallback.
 
 ### The RP-Initiated Logout plan
 

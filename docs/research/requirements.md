@@ -1,20 +1,25 @@
 # Selecting and checking requirements
 
 How a project built to a standard records which normative statements it
-implements and tests: which statements count, how one deliberately not
-covered is recorded, and how a missed one is found. Asked because pulsar
-says that each normative statement it implements has an ID in
-`docs/requirements/`, quoting its clause, and that a test cites the ID, but
-nothing says how statements were selected, and `repocheck` cannot see one
-that was left out. #123 decides the first and corrects the record, and #125
-changes `repocheck`. Surveyed 2026-12-23 from the specifications and from
-official source code: Duvet `v0.4.2`, s2n-quic `v1.93.0`, the OpenID
-conformance suite `release-v5.3.6` (`20a8e959`), web-platform-tests
-(`c829875e`) and the Rust Reference (`e88e8314`). pulsar was read at
-`452d652`. Anything not confirmed is marked **UNVERIFIED**. How tests should
-be written is outside this document.
+implements and tests: which statements count, how one deliberately not covered
+is recorded, and how a missed one is found. Asked because pulsar says that
+each normative statement it implements has an ID in `docs/requirements/`,
+quoting its clause, and that a test cites the ID, but nothing says how
+statements were selected, and `repocheck` cannot see one that was left out.
+#123 decided the first and corrected the record, which is noted where it
+applies, and #125 changes `repocheck`. Surveyed 2026-12-23 from the
+specifications and from official source code: Duvet `v0.4.2`, s2n-quic
+`v1.93.0`, the OpenID conformance suite `release-v5.3.6` (`20a8e959`),
+web-platform-tests (`c829875e`) and the Rust Reference (`e88e8314`). pulsar
+was read at `452d652`. Anything not confirmed is marked **UNVERIFIED**. How
+tests should be written is outside this document.
 
 ## What pulsar does now
+
+"Now" is `452d652`. Since #123 there are 318 entries from the same 22
+specifications, a [README](../requirements/README.md) says which clauses get
+one, and the seven files whose specifications were read from start to end
+finish with "Not listed".
 
 `docs/requirements/` holds 265 entries in 21 files, one per specification;
 three entries, REQ-ASMETA-1 to 3, quote a 22nd, RFC 8414. By the strongest
@@ -179,7 +184,9 @@ which the loopback exception departs, recorded for Discovery (REQ-DISC-1) but
 not there. Several restate another entry: RFC 9068 §2.2.3's rule that every
 scope have meaning for the audience is REQ-RESOURCE-7's, and §5's distinct
 `aud` is enforced by the registry and tested. So in the sample the gap is in
-the record, not in the behavior.
+the record, not in the behavior. #123 has since read the five from start to
+end and closed it: a clause that applies has an ID, or its file says under
+"Not listed" why it has none.
 
 One reader classified the sentences, and the split into sentences is
 mechanical, so another count would differ by a few.
@@ -189,18 +196,34 @@ mechanical, so another count would differ by a few.
 The same search over all 21 specifications gives 1,221 sentences, of which
 1,004 have no keyword quoted by any entry. Most bind clients or concern flows
 pulsar does not offer. A skim of those that name the server, not a review,
-found three to settle that no file in `docs/requirements/` records against
-their source:
+found three that pulsar did not meet and no file in `docs/requirements/`
+recorded against their source. #123 has since settled each, as said at its
+end:
 
-- **RFC 9700 §2.6 and RFC 8252 §8.4**, on the redirect URIs a Client may
-  register. #123 covers both; the detail is added here once it is done.
+- **RFC 9700 §2.6:** "authorization servers MUST NOT allow redirection URIs
+  that use the http scheme except for native clients that use loopback
+  interface redirection". The registry accepted any `http` redirect URI with a
+  host: a scratch test registered `http://rp.example/cb` for a public Client.
+  The web app in `examples/`, a confidential Client redirected to
+  `http://localhost:8082/callback`, is outside the exception too, so enforcing
+  the clause needed a recorded departure for loopback hosts. RP-Initiated
+  Logout §2 and §3.1 likewise allow `http` post-logout URIs only for
+  confidential Clients, and the registry accepted them for any. Fixed: pulsar
+  refuses to start on either kind of URI if it is `http` on a host that is not
+  loopback, and allowing a loopback host to every Client is recorded as a
+  departure (REQ-BCP-18, REQ-LOGOUT-14).
 - **RFC 10017 §6.3.2.3:** "Authorization servers SHOULD link the lifetime of
-  the refresh token to the user's authenticated session with the
-  authorization server." pulsar departs from this. REQ-BCP-13 records the
-  departure against the OAuth 2.1 draft alone, and gives as a reason that the
-  draft is "still a draft"; RFC 10017 is a Best Current Practice.
+  the refresh token to the user's authenticated session with the authorization
+  server." pulsar departs from this. REQ-BCP-13 recorded the departure against
+  the OAuth 2.1 draft alone, and gave as a reason that the draft is "still a
+  draft"; RFC 10017 is a Best Current Practice. Recorded: REQ-BROWSER-2 has
+  the departure against RFC 10017, with other reasons.
+- **RFC 8252 §8.4:** a private-use URI scheme without a period "SHOULD be
+  rejected". The registry accepted `myapp:/cb`. Fixed: pulsar refuses to start
+  on one (REQ-NATIVE-2).
 
-This is the case for a completeness check.
+This is the case for a completeness check: the first is a MUST NOT of the
+specification `AGENTS.md` calls the security baseline.
 
 Sources: the specifications linked from
 [docs/requirements/](../requirements/),
@@ -211,7 +234,9 @@ Sources: the specifications linked from
 
 ## What this means for pulsar
 
-These are recommendations for the maintainer, not decisions.
+These were recommendations for the maintainer, not decisions. #123 took up the
+first four, the second and third for seven specifications, and #125 takes up
+the fifth.
 
 1. **Write the selection rule down**, in `AGENTS.md`'s "Requirements and
    tests" or a README in `docs/requirements/`. It matches what most files
