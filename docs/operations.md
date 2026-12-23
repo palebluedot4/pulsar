@@ -5,9 +5,13 @@ How to run pulsar and carry out the tasks it needs. The settings are in
 
 ## Starting it
 
-pulsar keeps its state in PostgreSQL, in a database that must exist. It
-serves at once, and meanwhile applies its migrations and loads its signing
-keys, generating the first one if the database holds none.
+pulsar keeps its state in PostgreSQL 18, in a database that must exist. That
+is the only major version it supports, because it is the only one its tests,
+the conformance suite and the examples run on. pulsar does not check the
+server's version.
+
+It serves at once, and meanwhile applies its migrations and loads its
+signing keys, generating the first one if the database holds none.
 
 - Until both are done, `/readyz`, the JWK Set and every protocol endpoint
   and page but discovery and cross-origin preflights answer 503. pulsar
