@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"html"
+	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -675,6 +676,29 @@ func TestLogoutConfirmationCannotBeForged(t *testing.T) {
 				}
 			}
 			wantSignedIn(t, b, "after "+tt.name)
+		})
+	}
+}
+
+// A confirmation form that cannot be read, or is larger than any the page
+// sends, is malformed, and ends nothing.
+func TestLogoutConfirmationMalformed(t *testing.T) {
+	t.Parallel()
+
+	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
+	for name, body := range map[string]string{
+		"not form-encoded": "decision=logout&state=%zz",
+		"too large":        "decision=logout&state=" + strings.Repeat("a", 64<<10),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b, _ := signedInWithHint(t, handler)
+			req := newFormRequest(t, logoutConfirmationPath, nil)
+			req.Body = io.NopCloser(strings.NewReader(body))
+			if resp := b.do(req); resp.status != http.StatusBadRequest {
+				t.Errorf("POST %s with a form %s status = %d, want %d", logoutConfirmationPath, name, resp.status, http.StatusBadRequest)
+			}
+			wantSignedIn(t, b, "after a malformed confirmation")
 		})
 	}
 }

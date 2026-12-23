@@ -138,6 +138,30 @@ full database.
 
 ## Results
 
+### 2026-12-24, go-mutesting, `internal/login`
+
+The first run over `internal/login`, for #122. go-mutesting at `9ce5f73`,
+through `scripts/mutation-exec.sh`, Go 1.27.5, PostgreSQL 18.7
+(Postgres.app), at `0231ae9`; 1 hour 10 minutes. The scores are those of the
+tests before the ones below were added.
+
+| Package          | Killed | Lived | Did not compile | Timed out | Test efficacy |
+| ---------------- | -----: | ----: | --------------: | --------: | ------------: |
+| `internal/login` |    139 |    35 |              33 |         1 |        79.89% |
+
+The mutant that timed out answers a denial on the consent page as if it
+were an answer of allow.
+
+| Class                | Mutants | What they change                                                                                                                                                                                                                              |
+| -------------------- | ------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Needs a test         |      10 | The hash of the Login Session token kept in the database; `no-store` on the consent form's response; `Vary` on the login page; a consent or logout form too large, or not form-encoded; how long an answer of allow counts; a wait in minutes |
+| Equivalent           |      15 | Cookie attributes that scs sets by default; an empty `case`; one of two values that count only together; part of a second, where whole seconds are kept; an error or a missing End-User that the next step meets again                        |
+| Cannot fail          |       4 | The error of rendering a page whose template always executes, and of clearing a Login Session                                                                                                                                                 |
+| Log or capacity only |       6 | Two log lines; how many times `Forget` tries; the exact size of the largest form                                                                                                                                                              |
+
+Each of the ten got a test in #134, which fails when the behavior is
+undone.
+
 ### 2026-11-11, go-mutesting
 
 go-mutesting at `9ce5f73`, through `scripts/mutation-exec.sh`, Go 1.27.3,
