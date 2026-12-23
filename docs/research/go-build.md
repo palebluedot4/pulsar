@@ -1,19 +1,22 @@
 # Go build flags: what projects ship with, and what pulsar needs
 
-Surveyed 2026-12-03. It asks how well-known Go projects build their release
-binaries and images, which `go build` flags the Go documentation recommends,
-and whether pulsar's two builds should change. They are the `Dockerfile`'s
+Surveyed 2026-12-03; rechecked 2026-12-23. It asks how well-known Go
+projects build their release binaries and images, which `go build` flags the
+Go documentation recommends, and whether pulsar's two builds should change.
+They are the `Dockerfile`'s
 `CGO_ENABLED=0 go build -trimpath -o /pulsar ./cmd/pulsar`, run in a build
 context that holds only `go.mod`, `go.sum`, `cmd/` and `internal/` (no
 `.git`), and the Makefile's `build` target, `go build ./...` in both modules,
-which "compiles the packages but discards the resulting object, serving only
-as a check that the packages can be built" (`go help build`, Go 1.27.4). The
-image is built by `make conformance` and `make examples`, on a developer's
-machine and in CI, and never pushed; pulsar is never released as a binary
-and has no Git tags. `docs/research/containers.md` covered the `Dockerfile`
-from Docker's and Go's documentation; this survey adds what projects do and
-measures the flags on pulsar itself. It does not repeat that survey's
-findings on base images, cache mounts, `-a` or `-installsuffix`.
+which "compiles the packages but discards the
+resulting object, serving only as a check that the packages can be built"
+(`go help build`, Go 1.27.4). The image is built by `make conformance` and
+`make examples`, on a developer's machine and in CI, and never pushed;
+pulsar is never released as a binary and had no Git tags then. The commands
+above are those surveyed; the `Dockerfile`'s changed as a result, under
+"What pulsar takes from this". `docs/research/containers.md` covered the
+`Dockerfile` from Docker's and Go's documentation; this survey adds what
+projects do and measures the flags on pulsar itself. It does not repeat that
+survey's findings on base images, cache mounts, `-a` or `-installsuffix`.
 
 Every project's build configuration was read at the head of its default
 branch through the GitHub API on 2026-12-03, at the commits named in the
@@ -326,6 +329,43 @@ no binary, so no linker or path flag affects what it proves.
 - **`-pgo`.** Needs a production CPU profile; pulsar has no production.
 - **`GOAMD64`, `GOARM64`, `-buildmode=pie`.** No project in the survey
   raises the levels, and PIE appears only in cgo builds.
-- **Google's Go style guides.** They govern source; its Best Practices page,
-  as far as it was read (the first 100,000 of about 138,000 characters),
-  mentions no build flag. **UNVERIFIED** for the rest of the page.
+- **Google's Go style guides.** They govern source. The whole of the
+  [Best Practices](https://github.com/google/styleguide/blob/gh-pages/go/best-practices.md)
+  page, searched on 2026-12-23 for `go build`, `-ldflags`, `-trimpath`,
+  `-buildvcs`, `-s -w` and "strip", mentions none of them.
+
+## What Go 1.28 would change
+
+From the [draft release notes](https://go.dev/doc/go1.28), read 2026-12-23;
+the release is expected in February 2027 and 1.28rc1 is out. Nothing in them
+changes a flag pulsar passes.
+
+- `GORESTRICTEDBUILD=1` runs `go build` and its relatives in "a restricted
+  mode that prevents direct invocation of external VCS and C toolchain
+  binaries"; it forces `CGO_ENABLED=0` and sets `-buildvcs=false`. It is for
+  "building or inspecting untrusted Go modules", and the notes say it "is not
+  a sandbox".
+- `GOAMD64=local` selects the building machine's highest level, so it is not
+  for an image that runs elsewhere.
+- Builds are "typically about 20% faster", with "roughly 20% smaller" object
+  files.
+
+## Rechecked 2026-12-23
+
+Changed:
+
+- Google's Best Practices page: UNVERIFIED past its first 100,000 characters
+  -> read whole, no build flag mentioned.
+- New: what the Go 1.28 draft notes change for builds.
+
+Confirmed unchanged: the quotations from `go help build` and
+`go doc cmd/link` on `-trimpath`, `-buildvcs`, `-s`, `-w` and `-X`, against Go
+1.27.5, now the current release; and the build files the table links to.
+Of those and GoReleaser's, promu's, xgoreleaser's and distroless's, only
+Grafana's `Makefile` has a commit since 2026-12-03, and it still passes
+`-trimpath`, `-buildvcs=false` and `-X main.version` and keeps its comment on
+`-s -w`.
+
+Not rechecked: the version commands and metrics under "A version and a name
+in the binary", and the measurements, which are of 2026-12-03 with Go 1.27.4
+and were not rerun.
