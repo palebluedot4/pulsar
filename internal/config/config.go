@@ -27,11 +27,12 @@ type Config struct {
 	Issuer *oidc.Issuer
 
 	// DatabaseURL is the PostgreSQL connection string, as a URL or in
-	// keyword/value form, with any pgxpool settings.
+	// keyword/value form, with any of pgxpool's pool_* parameters.
 	DatabaseURL string
 
-	// Secret is the key from which pulsar derives the key that encrypts
-	// its signing keys at rest.
+	// Secret is the key from which pulsar derives two others: the one that
+	// encrypts its signing keys at rest (internal/signing), and the one
+	// that names what failed logins are counted against (internal/guessing).
 	Secret Secret
 
 	// RegistryFile names the registry file, which lists the Clients and

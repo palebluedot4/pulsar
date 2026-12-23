@@ -9,21 +9,27 @@ Client, End-User, Login Session and Refresh Token Family are defined in
 
 ## Lifetimes
 
-| What                                 | Lifetime                                                    | Where it is set                 |
-| ------------------------------------ | ----------------------------------------------------------- | ------------------------------- |
-| Authorization code                   | 60 seconds                                                  | `internal/oidc/provider.go`     |
-| ID token and access token            | 10 minutes                                                  | `internal/oidc/provider.go`     |
-| Refresh Token Family                 | 30 days from the redemption of the code that started it     | `internal/oidc/provider.go`     |
-| Login Session                        | 30 minutes idle, 10 hours at most                           | `internal/login/login.go`       |
-| Client assertion                     | `exp` at most an hour ahead; one minute of leeway on `nbf`  | `internal/oidc/assertion.go`    |
-| Count of failed logins               | Forgotten a day after the last attempt                      | `internal/guessing/guessing.go` |
-| Signing keys: reload by each replica | Every minute                                                | `internal/signing/signing.go`   |
-| JWK Set cache (`Cache-Control`)      | 1 minute                                                    | `internal/signing/signing.go`   |
-| Discovery cache (`Cache-Control`)    | 1 hour                                                      | `internal/oidc/discovery.go`    |
-| Expired records deleted              | Every 15 minutes, by each replica (see [Cleanup](#cleanup)) | `cmd/pulsar/main.go`            |
+| What                                          | Lifetime                                                    | Why                                                                                                                                                    | Where it is set                 |
+| --------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
+| Authorization code                            | 60 seconds                                                  | Below the 10 minutes RFC 6749 §4.1.2 recommends at most; a leaked code is soon useless                                                                 | `internal/oidc/provider.go`     |
+| Access token                                  | 10 minutes                                                  | A Resource Server that verifies the JWT itself does not learn of a revocation, so this is how long one takes to act there (OpenID Connect Core §16.18) | `internal/oidc/provider.go`     |
+| ID token                                      | 10 minutes                                                  | A Client checks it once, on receipt; the access token's value gives one figure for how long a replaced key stays published                             | `internal/oidc/provider.go`     |
+| Refresh Token Family                          | 30 days from the redemption of the code that started it     | An end that refreshing does not move, so that one decision of the End-User's never gives offline access for longer                                     | `internal/oidc/provider.go`     |
+| Login Session                                 | 30 minutes idle, 10 hours at most                           | Keycloak's defaults, inside the limits NIST SP 800-63B-4 advises at AAL2: an hour idle, 24 hours at most                                               | `internal/login/login.go`       |
+| Login, or answer of allow, made for a request | 10 minutes                                                  | Time to read the consent page after a login; a longer one would let an old login pass for the new one `prompt=login` asks for                          | `internal/login/interaction.go` |
+| Consent                                       | No end                                                      | It only spares a signed-in End-User a page; offline access is asked for every time                                                                     | `internal/login/consent.go`     |
+| Client assertion                              | `exp` at most an hour ahead                                 | Bounds how long its `jti` is kept; each assertion is accepted once                                                                                     | `internal/oidc/assertion.go`    |
+| Clock skew allowed a Client assertion         | One minute on `nbf`, none on `exp`                          | Leeway on `exp` would lengthen how long a `jti` is kept; leeway on `nbf` does not                                                                      | `internal/oidc/assertion.go`    |
+| Count of failed logins                        | Forgotten a day after the last attempt                      | An End-User's old mistakes do not make them wait ([ADR 0005](adr/0005-logins-throttled-per-end-user-by-delay.md))                                      | `internal/guessing/guessing.go` |
+| Signing keys: reload by each replica          | Every minute                                                | Part of both delays of a key rotation, so it is kept short                                                                                             | `internal/signing/signing.go`   |
+| JWK Set cache (`Cache-Control`)               | 1 minute                                                    | One reload interval, for the same reason                                                                                                               | `internal/signing/signing.go`   |
+| New signing key: from stored to signing       | 2 minutes                                                   | The reload interval plus the JWK Set's cache, so that every replica and every cached JWK Set has it first                                              | `internal/signing/signing.go`   |
+| Discovery cache (`Cache-Control`)             | 1 hour                                                      | The document changes only when pulsar is deployed with another configuration                                                                           | `internal/oidc/discovery.go`    |
+| Expired records deleted                       | Every 15 minutes, by each replica (see [Cleanup](#cleanup)) | Keycloak's default; every endpoint checks expiry itself, so this bounds only how long a record is kept                                                 | `cmd/pulsar/main.go`            |
 
-Key rotation has its own schedule, in
-[operations.md](operations.md#rotating-the-signing-key).
+The rest of the schedule of a key rotation is in
+[operations.md](operations.md#rotating-the-signing-key). An End-User may have
+any number of Login Sessions at once, one in each browser.
 
 An authorization code and a refresh token are each 43 characters. An access
 token or ID token is a JWT, with no fixed size: it grows with the scopes and
@@ -68,8 +74,10 @@ may ([ADR 0002](adr/0002-pkce-required-for-public-clients-only.md)). A
   ignores other values; `none` combined with another value is refused with
   `invalid_request`.
 - `max_age` asks the End-User to log in again once it has passed.
-- `id_token_hint`, and a `sub` requested in the `claims` parameter, limit
-  which End-User the response may be about.
+- `id_token_hint`, and a value for `sub` requested in the ID token through
+  the `claims` parameter, name the End-User the response may be about. If
+  another is signed in, pulsar asks for a login once, and answers
+  `login_required` if that is not one of theirs either.
 - The `claims` parameter requests individual claims in the ID token or
   from UserInfo.
 - Request objects are not supported: `request` gets
@@ -90,18 +98,23 @@ with a button for a browser without script. A repeated `response_mode`, or
 
 **Login and consent.** An End-User without a Login Session is sent to the
 login page, at `/login` under the issuer, and the request resumes after
-login. Logins are throttled per End-User: after five failed attempts, each
-attempt waits, from one second, doubling, to fifteen minutes at most
-([ADR 0005](adr/0005-logins-throttled-per-end-user-by-delay.md)). The
-consent page remembers the scopes an End-User allows each confidential
-Client. A public Client cannot prove its identity, so the consent page asks
-for it every time. An answer of allow, or a login the request asked for,
-answers one request: of two sent at once, the other starts again. An answer
-of deny is never stored: it sends the Client `access_denied` at once, even if
-the End-User has since logged out or another has signed in. The page says
-when the answer will be remembered, and that offline access, about which it
-always asks, lasts up to 30 days. No page lets an End-User withdraw what they
-allowed.
+login. With `prompt=none` pulsar shows no page: it answers `login_required`
+or `consent_required` where it would have.
+
+Logins are throttled per End-User, and per username no End-User has. After
+five attempts without a success, one made too soon after the last is refused
+with 429 and `Retry-After`: a second at first, doubling, to fifteen minutes at
+most ([ADR 0005](adr/0005-logins-throttled-per-end-user-by-delay.md)).
+
+The consent page remembers the scopes, and the Resource Server, an End-User
+allows each confidential Client. A public Client cannot prove its identity, so
+the consent page asks for it every time. An answer of allow, or a login the
+request asked for, answers one request: of two sent at once, the other starts
+again. An answer of deny is never stored: it sends the Client `access_denied`
+at once, even if the End-User has since logged out or another has signed in.
+The page says when the answer will be remembered, and that offline access,
+about which it always asks, lasts up to 30 days. What it remembers never
+expires, and no page lets an End-User withdraw what they allowed.
 
 **Pages.** Every page forbids framing, loads nothing from anywhere, and sends
 other sites no more of its URL than the origin. Every endpoint's responses,
@@ -215,7 +228,8 @@ or POST (OpenID Connect RP-Initiated Logout 1.0).
 - pulsar asks the End-User to confirm every time, naming the Client when an
   `id_token_hint` or a `client_id` identifies it. Confirming ends the Login
   Session; declining keeps it, unless the registry no longer lists its
-  End-User, in which case it ends too.
+  End-User, in which case it ends too. If another End-User has signed in since
+  the page was shown, nothing ends, and pulsar asks them instead.
 - pulsar then returns the End-User to the `post_logout_redirect_uri`, with
   `state` and nothing else, only if the identified Client registered
   exactly that URI. Otherwise it shows a page that says whether they are
