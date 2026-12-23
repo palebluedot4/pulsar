@@ -13,9 +13,9 @@
 // Only a login creates a Login Session. Every other request changes or
 // extends the one it loaded, if that has not ended since, so that a request
 // in progress when a logout or another login ends a Login Session does not
-// bring it back. A request that changes one, by recording a decision or by
-// using one up, does so only if no other request has changed it since; two
-// requests cannot both use up one decision (see [Interaction]).
+// bring it back. A request that changes one, by recording an answer of allow
+// or by using one up, does so only if no other request has changed it since;
+// two requests cannot both use up one answer (see [Interaction]).
 //
 // Only a login sets the cookie, for as long as the Login Session can last,
 // and only a logout removes it. The idle limit is the server's to enforce:

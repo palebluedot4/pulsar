@@ -69,12 +69,17 @@ func parseConsentPage(t *testing.T, resp response) consentPage {
 }
 
 // decide submits the consent form of the page resp shows with decision,
-// "allow" or "deny", and follows the redirect back to the authorization
-// endpoint, returning its response.
+// "allow" or "deny", and returns the response that answers the
+// authorization request: to a denial, the form's own, and otherwise the
+// authorization endpoint's, to which the form redirects.
 func (b *browser) decide(resp response, decision string) response {
 	b.t.Helper()
 	page := parseConsentPage(b.t, resp)
-	next := location(b.t, b.submitConsent(page, url.Values{"decision": {decision}}, nil))
+	resp = b.submitConsent(page, url.Values{"decision": {decision}}, nil)
+	if decision == "deny" {
+		return resp
+	}
+	next := location(b.t, resp)
 	if next.Path != authorizationPath {
 		b.t.Fatalf("consent form redirected to %q, want %q", next, authorizationPath)
 	}
@@ -303,6 +308,107 @@ func TestConsentDeniedAgain(t *testing.T) {
 		t.Fatalf("denied request error = %q, want %q", got, "access_denied")
 	}
 	parseConsentPage(t, b.authorize(http.MethodGet, authorizationParams()))
+}
+
+// wantDenied checks that resp sends the Client access_denied for the
+// request with authorizationParams' state.
+func wantDenied(t *testing.T, resp response) {
+	t.Helper()
+	want := url.Values{"error": {"access_denied"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
+	if diff := cmp.Diff(want, errorResponse(t, resp)); diff != "" {
+		t.Errorf("request denied: error response mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// REQ-CORE-28, REQ-OAUTH-22: a denial on the consent page ends the request
+// with access_denied, whatever has become of the Login Session since the
+// page was shown, and although the Consent of whoever is signed in by then
+// covers the request.
+func TestConsentDeniedAfterLoginSessionChanged(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// change changes the Login Session after the page was shown.
+		change func(b *browser)
+	}{
+		{name: "another request allowed", change: func(b *browser) {
+			b.t.Helper()
+			wantCode(b.t, b.decide(b.authorize(http.MethodGet, requestWith(url.Values{"state": {"allowed"}})), "allow"), "another request")
+		}},
+		{name: "another End-User signed in", change: func(b *browser) {
+			b.t.Helper()
+			b.login("bob", bobPassword, nil)
+			wantCode(b.t, b.decide(b.authorize(http.MethodGet, authorizationParams()), "allow"), "bob's request")
+		}},
+		{name: "logged out", change: func(b *browser) {
+			b.t.Helper()
+			b.answerLogout(b.logout(http.MethodGet, nil), confirmLogout)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			b := &browser{t: t, handler: newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))}
+			page := parseConsentPage(t, b.signIn(b.authorize(http.MethodGet, authorizationParams())))
+			tt.change(b)
+			wantDenied(t, b.submitConsent(page, url.Values{"decision": {"deny"}}, nil))
+		})
+	}
+}
+
+// REQ-CORE-28, REQ-CORE-15: a denial uses up what the End-User did for the
+// request, so that the same request, sent again, asks again: neither a
+// login made for it nor an earlier answer of allow counts.
+func TestConsentDenialForgetsRequest(t *testing.T) {
+	t.Parallel()
+
+	b := &browser{t: t, handler: newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))}
+	params := requestWith(url.Values{"prompt": {"login"}})
+	page := parseConsentPage(t, b.signIn(b.authorize(http.MethodGet, params)))
+	wantDenied(t, b.submitConsent(page, url.Values{"decision": {"deny"}}, nil))
+	if got := location(t, b.authorize(http.MethodGet, params)).Path; got != loginPath {
+		t.Errorf("request with prompt=login denied and sent again redirects to %q, want the login page %q", got, loginPath)
+	}
+
+	params = requestWith(url.Values{"prompt": {"consent"}})
+	page = parseConsentPage(t, b.authorize(http.MethodGet, params))
+	b.submitConsent(page, url.Values{"decision": {"allow"}}, nil)
+	wantDenied(t, b.submitConsent(page, url.Values{"decision": {"deny"}}, nil))
+	parseConsentPage(t, b.authorize(http.MethodGet, params))
+}
+
+// REQ-OAUTH-10, REQ-OAUTH-23: a denial is answered at a redirect URI only
+// if the Client of the request in the form's URL registered it, as the
+// request itself is, and only from pulsar's own page: any other gets an
+// error, and no redirect.
+func TestConsentDenialRefused(t *testing.T) {
+	t.Parallel()
+
+	handler := newFlowHandlerWithoutDatabase(t)
+	tests := []struct {
+		name   string
+		query  string
+		header http.Header
+		want   int
+	}{
+		{name: "query that cannot be parsed", query: "client_id=%zz", want: http.StatusBadRequest},
+		{name: "unregistered Client", query: requestWith(url.Values{"client_id": {"unknown"}}).Encode(), want: http.StatusBadRequest},
+		{name: "unregistered redirect URI", query: requestWith(url.Values{"redirect_uri": {"https://attacker.example/"}}).Encode(), want: http.StatusBadRequest},
+		{name: "cross-origin submission", query: authorizationParams().Encode(), header: http.Header{"Sec-Fetch-Site": {"cross-site"}}, want: http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			b := &browser{t: t, handler: handler}
+			req := newFormRequest(t, consentPath+"?"+tt.query, url.Values{"decision": {"deny"}})
+			maps.Copy(req.Header, tt.header)
+			resp := b.do(req)
+			if got := resp.header.Get("Location"); resp.status != tt.want || got != "" {
+				t.Errorf("denial with %s: status = %d, Location %q; want %d and no redirect", tt.name, resp.status, got, tt.want)
+			}
+		})
+	}
 }
 
 // wholePage reports whether resp's body is one page of pulsar's, ending

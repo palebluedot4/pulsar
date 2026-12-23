@@ -159,13 +159,12 @@ func (p *Provider) HandleLogoutConfirmation() http.Handler {
 		if form.Confirmed {
 			// With no Login Session, this clears a cookie for one that ended.
 			err = session.End(w) //nolint:contextcheck // End uses the context of r, which LogoutSession keeps.
-		} else if subject != "" {
-			// If the Login Session has ended since it was loaded, the
-			// End-User is signed out, but the cookie is left alone: it may by
-			// now be that of a new login.
-			var live bool
-			live, err = session.Save()
-			signedOut = !live
+		} else {
+			// With no Login Session, or if it has ended since it was loaded,
+			// the End-User is signed out though they declined.
+			var signedIn bool
+			signedIn, err = session.Keep() //nolint:contextcheck // Keep uses the context of r, which LogoutSession keeps.
+			signedOut = !signedIn
 		}
 		if err != nil {
 			p.logoutFailed(w, r, err)

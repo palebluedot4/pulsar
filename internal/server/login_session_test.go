@@ -14,7 +14,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/palebluedot4/pulsar/internal/postgres/postgrestest"
@@ -316,31 +315,31 @@ func TestLoginSessionKeepsConcurrentChange(t *testing.T) {
 	}
 }
 
-// REQ-CORE-28, REQ-OAUTH-22: a denial is recorded even if another request
-// changes the Login Session meanwhile. Here that is the request of another
-// tab for the same Client, which uses up its own decision and stores a
-// Consent that would cover the one denied.
+// REQ-CORE-28, REQ-OAUTH-22: a denial ends its request, and uses up the
+// login made for it, even if another request changes the Login Session
+// meanwhile. Here that is the request of another tab for the same Client,
+// which uses up its own answer of allow and stores a Consent that would
+// cover the one denied.
 func TestConsentDeniedDuringAnotherRequest(t *testing.T) {
 	t.Parallel()
 
-	allowed, denied := authorizationParams(), requestWith(url.Values{"state": {"denied"}})
+	allowed, denied := requestWith(url.Values{"state": {"allowed"}}), requestWith(url.Values{"prompt": {"login"}})
 	pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
 	b := &browser{t: t, handler: newFlowHandler(t, pool)}
-	allowedPage := parseConsentPage(t, b.signIn(b.authorize(http.MethodGet, allowed)))
-	deniedPage := parseConsentPage(t, b.authorize(http.MethodGet, denied))
+	deniedPage := parseConsentPage(t, b.signIn(b.authorize(http.MethodGet, denied)))
+	allowedPage := parseConsentPage(t, b.authorize(http.MethodGet, allowed))
 	wantStartsAgain(t, submitDecision(allowedPage, "allow")(b), allowed, "consent form")
 
 	resps := b.atOnce(pool, lockLoginSessionRows, authorizeWith(allowed), submitDecision(deniedPage, "deny"))
 	wantCode(t, resps[0], "request allowed")
-	wantStartsAgain(t, resps[1], denied, "consent form")
-	want := url.Values{"error": {"access_denied"}, "state": {"denied"}, "iss": {loginIssuer}}
-	if diff := cmp.Diff(want, errorResponse(t, b.authorize(http.MethodGet, denied))); diff != "" {
-		t.Errorf("request denied: error response mismatch (-want +got):\n%s", diff)
+	wantDenied(t, resps[1])
+	if got := location(t, b.authorize(http.MethodGet, denied)).Path; got != loginPath {
+		t.Errorf("request denied and sent again redirects to %q, want the login page %q", got, loginPath)
 	}
 }
 
 // REQ-CORE-28: a consent form submitted twice at once, as by a double
-// click, records one decision, and both responses lead to the request it
+// click, records one answer, and both responses lead to the request it
 // was made for.
 func TestConsentSubmittedTwiceAtOnce(t *testing.T) {
 	t.Parallel()

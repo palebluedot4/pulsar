@@ -178,14 +178,34 @@ func (l *LogoutSession) Save() (bool, error) {
 	return l.sessions.save(l.r)
 }
 
+// Keep keeps the Login Session of an End-User who declined to log out, as
+// Save does, and reports whether they are still signed in. One that signs
+// no one in, because the registry no longer lists its End-User, is deleted
+// instead, so that it cannot sign them in again where, or once, the
+// registry does. Keep leaves the cookie alone, which may by now be that of
+// a new login.
+func (l *LogoutSession) Keep() (bool, error) {
+	if _, ok := l.EndUser(); !ok {
+		return false, l.delete()
+	}
+	return l.Save()
+}
+
 // End deletes the Login Session, if there is one, and writes to w a cookie
 // that removes it from the browser. It must be called before anything of
 // the response is written.
 func (l *LogoutSession) End(w http.ResponseWriter) error {
-	ctx, m := l.r.Context(), l.sessions.manager
-	if err := m.Destroy(ctx); err != nil {
+	if err := l.delete(); err != nil {
+		return err
+	}
+	l.sessions.manager.WriteSessionCookie(l.r.Context(), w, "", time.Time{})
+	return nil
+}
+
+// delete deletes the Login Session, if there is one.
+func (l *LogoutSession) delete() error {
+	if err := l.sessions.manager.Destroy(l.r.Context()); err != nil {
 		return fmt.Errorf("end the Login Session: %w", err)
 	}
-	m.WriteSessionCookie(ctx, w, "", time.Time{})
 	return nil
 }
