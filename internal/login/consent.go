@@ -95,6 +95,13 @@ type ConsentPage struct {
 // the End-User the page was shown for.
 const endUserField = "end_user"
 
+// The values the consent form submits for the answers an End-User can give
+// there.
+const (
+	allowValue = "allow"
+	denyValue  = "deny"
+)
+
 // consentPageData is what the consent page's template reads: the page,
 // and the form's names and values, from their one definition here.
 type consentPageData struct {
@@ -151,8 +158,8 @@ func WriteConsentPage(w http.ResponseWriter, p ConsentPage) error {
 	data := consentPageData{
 		ConsentPage:  p,
 		EndUserField: endUserField,
-		Allow:        decisionValues[Allowed],
-		Deny:         decisionValues[Denied],
+		Allow:        allowValue,
+		Deny:         denyValue,
 	}
 	return writePage(w, consentTemplate, data)
 }
@@ -160,23 +167,29 @@ func WriteConsentPage(w http.ResponseWriter, p ConsentPage) error {
 // ConsentHandler serves the consent form's submission, by POST. The
 // form's URL carries the authorization request's parameters as its query,
 // and its body the decision, allow or deny, and the Subject of the
-// End-User the page was shown for. The decision is recorded in the Login
-// Session for that request (see [Interaction]), if that End-User is still
-// the one signed in, and the browser is sent on to continuePath with the
-// same query, where the authorization endpoint acts on it. Otherwise
-// nothing is recorded, and the authorization endpoint asks again, or
-// sends a browser without a Login Session to log in.
+// End-User the page was shown for.
+//
+// An answer of allow is recorded in the Login Session for that request (see
+// [Interaction]), if that End-User is still the one signed in, and the
+// browser is sent on to continuePath with the same query, where the
+// authorization endpoint acts on it. If it is not recorded, the
+// authorization endpoint asks again, or sends a browser without a Login
+// Session to log in.
+//
+// An answer of deny is passed to deny, which ends the request, whoever is
+// signed in by then: it releases nothing, and needs no End-User.
 //
 // The form refuses cross-origin submissions, through
 // [http.CrossOriginProtection], so that another site cannot decide for an
 // End-User.
-func (s *Sessions) ConsentHandler(continuePath string, logger *slog.Logger) http.Handler {
-	h := &consentHandler{continuePath: continuePath, sessions: s, logger: logger}
+func (s *Sessions) ConsentHandler(continuePath string, deny http.Handler, logger *slog.Logger) http.Handler {
+	h := &consentHandler{continuePath: continuePath, deny: deny, sessions: s, logger: logger}
 	return http.NewCrossOriginProtection().Handler(h)
 }
 
 type consentHandler struct {
 	continuePath string
+	deny         http.Handler
 	sessions     *Sessions
 	logger       *slog.Logger
 }
@@ -188,12 +201,16 @@ func (h *consentHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 		return
 	}
-	decision, ok := parseDecision(r.PostForm.Get("decision"))
-	if !ok {
+	switch r.PostForm.Get("decision") {
+	case allowValue:
+	case denyValue:
+		h.deny.ServeHTTP(w, r)
+		return
+	default:
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 		return
 	}
-	if err := h.sessions.decide(r, r.PostForm.Get(endUserField), decision); err != nil { //nolint:contextcheck // r carries the request's context, which decide uses.
+	if err := h.sessions.allow(r, r.PostForm.Get(endUserField)); err != nil { //nolint:contextcheck // r carries the request's context, which allow uses.
 		h.fail(w, r, err)
 		return
 	}

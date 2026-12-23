@@ -79,6 +79,14 @@ func TestAuthorizationDatabaseFailure(t *testing.T) {
 		b.t.Helper()
 		return b.authorize(http.MethodGet, authorizationParams())
 	}
+	deny := func(b *browser, consentPage response) response {
+		b.t.Helper()
+		return b.decide(consentPage, "deny")
+	}
+	toConsent := func(b *browser) response {
+		b.t.Helper()
+		return b.signIn(b.authorize(http.MethodGet, authorizationParams()))
+	}
 	tests := []struct {
 		name string
 		// before takes the steps before the one that fails, and returns
@@ -101,11 +109,20 @@ func TestAuthorizationDatabaseFailure(t *testing.T) {
 			request:   authorizeAgain,
 		},
 		{
-			name: "Consent not stored",
-			before: func(b *browser) response {
-				b.t.Helper()
-				return b.signIn(b.authorize(http.MethodGet, authorizationParams()))
-			},
+			name:      "Login Session not read on a denial",
+			before:    toConsent,
+			breakStep: hold(lockLoginSessions),
+			request:   deny,
+		},
+		{
+			name:      "Login Session not saved on a denial",
+			before:    toConsent,
+			breakStep: failOn("UPDATE", "login_sessions"),
+			request:   deny,
+		},
+		{
+			name:      "Consent not stored",
+			before:    toConsent,
 			breakStep: failOn("INSERT", "consents"),
 			request: func(b *browser, consentPage response) response {
 				b.t.Helper()
@@ -308,7 +325,7 @@ func TestLogoutNotEnded(t *testing.T) {
 
 // The login page, a login and the consent form get 500, and set no cookie,
 // when what they need cannot be read or stored: a login is neither let
-// through uncounted nor said to have succeeded, and a decision not
+// through uncounted nor said to have succeeded, and an answer of allow not
 // recorded is not said to be, by the redirect that follows one that is. It
 // cites no requirement: no specification in scope says how these pages
 // answer a failure of pulsar's own.

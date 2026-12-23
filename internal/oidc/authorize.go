@@ -130,7 +130,7 @@ type pagePaths struct {
 // is sent to the login page at loginPath with the request's parameters,
 // and returns here with them after login. An End-User whose Consent does
 // not cover the request is shown the consent page, whose form, submitted
-// to consentPath, returns here with them too.
+// to consentPath, returns here with them too if they allow it.
 func (p *Provider) HandleAuthorization(loginPath, consentPath string) http.Handler {
 	paths := pagePaths{login: loginPath, consent: consentPath}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -147,51 +147,8 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request, paths pageP
 		return
 	}
 
-	// Until the Client and redirect URI are known to be valid, an error
-	// is shown to the End-User and never redirected (RFC 6749 §4.1.2.1).
-	clientID := params["client_id"]
-	if len(clientID) != 1 {
-		p.errorPage(w, "The authorization request must name one client_id.")
-		return
-	}
-	client, ok := p.registry.Client(clientID[0])
+	req, resp, ok := p.checkAuthorizationRequest(w, r, params)
 	if !ok {
-		p.errorPage(w, "The authorization request names a client_id that is not registered.")
-		return
-	}
-	// A machine Client acts for itself, never for an End-User. It has no
-	// redirect URI to send unauthorized_client to (RFC 6749 §4.1.2.1), so
-	// the End-User is told here.
-	if !client.AllowsGrant(registry.AuthorizationCode) {
-		p.errorPage(w, "The authorization request names a client that is not registered for the authorization code flow.")
-		return
-	}
-	// The URI redirected to, and recorded with the code, is the request's:
-	// one the Client registered, or, for a public Client, a loopback IP
-	// redirect URI it registered with the port the request names.
-	v := params["redirect_uri"]
-	if len(v) != 1 || !client.AllowsRedirectURI(v[0]) {
-		p.errorPage(w, "The authorization request's redirect_uri is not one the client registered.")
-		return
-	}
-	redirectURI := v[0]
-
-	// The Response Mode is read before any other parameter, so that every
-	// error from here on goes by the one requested (OpenID Connect Core 1.0
-	// §3.1.2.6). A response_mode repeated, of a value pulsar does not
-	// support, or of form_post for a redirect URI a browser cannot POST to,
-	// is refused below, by query.
-	resp := authorizationResponse{
-		redirectURI: redirectURI,
-		issuer:      p.issuer.String(),
-		formPost:    slices.Equal(params["response_mode"], []string{responseModeFormPost}) && postable(redirectURI),
-	}
-	if state := params["state"]; len(state) > 0 {
-		resp.state = state[0]
-	}
-	req, errCode, errDesc := parseAuthorizationRequest(p.registry, client, redirectURI, p.issuer.String(), params)
-	if errCode != "" {
-		resp.sendError(w, r, errCode, errDesc)
 		return
 	}
 
@@ -283,8 +240,7 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request, paths pageP
 	subject := auth.EndUser.Subject
 	otherEndUser := req.subjects != nil && !slices.Contains(req.subjects, subject)
 	fresh := inter.SignedInForRequest()
-	decided := inter.Decision() != login.Undecided
-	if (otherEndUser && !fresh) || req.needsLogin(auth.Time, time.Now(), fresh, fresh && decided) {
+	if (otherEndUser && !fresh) || req.needsLogin(auth.Time, time.Now(), fresh, fresh && inter.Allowed()) {
 		ask(errLoginRequired, "The request requires a new login.", toLogin)
 		return
 	}
@@ -296,23 +252,18 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request, paths pageP
 	}
 
 	// An authorization decision, before anything is released (OpenID
-	// Connect Core 1.0 §3.1.2.4): the one the End-User just made on the
-	// consent page for this request, or else their Consent. It covers the
-	// scopes requested, and those that request the claims the claims
-	// parameter asks for, so that no claim is released without the
-	// End-User's Consent to its scope.
+	// Connect Core 1.0 §3.1.2.4): the End-User just allowed this request on
+	// the consent page, or else their Consent covers it. A denial does not
+	// come here (see HandleDenial). The Consent covers the scopes requested,
+	// and those that request the claims the claims parameter asks for, so
+	// that no claim is released without the End-User's Consent to its scope.
 	consentScopes := req.consentScopes()
-	switch inter.Decision() {
-	case login.Denied:
-		finish(func() { resp.sendError(w, r, errAccessDenied, "The End-User denied the request.") })
-		return
-	case login.Allowed:
-	case login.Undecided:
+	if !inter.Allowed() {
 		// prompt=consent asks again, whatever the Consent covers. So does
 		// every request from a public Client, which cannot authenticate:
-		// another app could send its client_id, so a request is not
-		// answered without the End-User's interaction (RFC 6749 §10.2), and
-		// is processed as if no request had been approved before (RFC 8252
+		// another app could send its client_id, so a request is not answered
+		// without the End-User's interaction (RFC 6749 §10.2), and is
+		// processed as if no request had been approved before (RFC 8252
 		// §8.6).
 		covered := false
 		if !req.prompts("consent") && !req.client.Public() {
@@ -359,7 +310,7 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request, paths pageP
 	finish(func() {
 		// A public Client's Consent is never consulted (see above), so it is
 		// not kept.
-		if inter.Decision() == login.Allowed && !req.client.Public() {
+		if inter.Allowed() && !req.client.Public() {
 			if err := p.consents.Allow(ctx, subject, req.client.ID, consentScopes, req.resourceIdentifier()); err != nil {
 				fail(err)
 				return
@@ -372,6 +323,90 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request, paths pageP
 		}
 		resp.send(w, r, url.Values{"code": {code}})
 	})
+}
+
+// HandleDenial ends an authorization request the End-User denied on the
+// consent page, by POST, with the request's parameters as the URL's query:
+// it sends the Client access_denied (RFC 6749 §4.1.2.1, OpenID Connect
+// Core 1.0 §3.1.2.6). The denial is never stored, so nothing can replace
+// or lose it before the Client is told. It must be served behind
+// protection against cross-origin submissions, as
+// login.Sessions.ConsentHandler does.
+func (p *Provider) HandleDenial() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		values, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil {
+			p.errorPage(w, "The authorization request could not be read.")
+			return
+		}
+		params := nonEmpty(values)
+		_, resp, ok := p.checkAuthorizationRequest(w, r, params)
+		if !ok {
+			return
+		}
+		// A login made for the request, or an answer of allow, must not
+		// answer the same request sent again.
+		if err := p.sessions.Forget(r, params.Encode()); err != nil { //nolint:contextcheck // r carries the request's context, which Forget uses.
+			p.logger.ErrorContext(r.Context(), "consent form", "error", err)
+			resp.sendError(w, r, errServerError, "")
+			return
+		}
+		resp.sendError(w, r, errAccessDenied, "The End-User denied the request.")
+	})
+}
+
+// checkAuthorizationRequest checks params, the parameters of an
+// authorization request, and returns the request and how to respond to it.
+// It reports false for one pulsar refuses, having answered it.
+func (p *Provider) checkAuthorizationRequest(w http.ResponseWriter, r *http.Request, params url.Values) (req authorizationRequest, resp authorizationResponse, ok bool) {
+	// Until the Client and redirect URI are known to be valid, an error
+	// is shown to the End-User and never redirected (RFC 6749 §4.1.2.1).
+	clientID := params["client_id"]
+	if len(clientID) != 1 {
+		p.errorPage(w, "The authorization request must name one client_id.")
+		return req, resp, false
+	}
+	client, ok := p.registry.Client(clientID[0])
+	if !ok {
+		p.errorPage(w, "The authorization request names a client_id that is not registered.")
+		return req, resp, false
+	}
+	// A machine Client acts for itself, never for an End-User. It has no
+	// redirect URI to send unauthorized_client to (RFC 6749 §4.1.2.1), so
+	// the End-User is told here.
+	if !client.AllowsGrant(registry.AuthorizationCode) {
+		p.errorPage(w, "The authorization request names a client that is not registered for the authorization code flow.")
+		return req, resp, false
+	}
+	// The URI redirected to, and recorded with the code, is the request's:
+	// one the Client registered, or, for a public Client, a loopback IP
+	// redirect URI it registered with the port the request names.
+	v := params["redirect_uri"]
+	if len(v) != 1 || !client.AllowsRedirectURI(v[0]) {
+		p.errorPage(w, "The authorization request's redirect_uri is not one the client registered.")
+		return req, resp, false
+	}
+	redirectURI := v[0]
+
+	// The Response Mode is read before any other parameter, so that every
+	// error from here on goes by the one requested (OpenID Connect Core 1.0
+	// §3.1.2.6). A response_mode repeated, of a value pulsar does not
+	// support, or of form_post for a redirect URI a browser cannot POST to,
+	// is refused below, by query.
+	resp = authorizationResponse{
+		redirectURI: redirectURI,
+		issuer:      p.issuer.String(),
+		formPost:    slices.Equal(params["response_mode"], []string{responseModeFormPost}) && postable(redirectURI),
+	}
+	if state := params["state"]; len(state) > 0 {
+		resp.state = state[0]
+	}
+	req, errCode, errDesc := parseAuthorizationRequest(p.registry, client, redirectURI, p.issuer.String(), params)
+	if errCode != "" {
+		resp.sendError(w, r, errCode, errDesc)
+		return req, resp, false
+	}
+	return req, resp, true
 }
 
 // authorizationRequest is an authorization request whose Client and

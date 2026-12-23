@@ -531,6 +531,27 @@ func TestLogoutDeclined(t *testing.T) {
 	}
 }
 
+// Declining a logout says that the End-User is signed out if the registry
+// no longer lists them, and makes it so: their Login Session is deleted,
+// so that it does not sign them in where the registry still does. The
+// cookie is left alone, since it may by then be a new login's. It cites no
+// requirement: no clause in scope says what becomes of an End-User removed.
+func TestLogoutDeclinedEndUserRemoved(t *testing.T) {
+	t.Parallel()
+
+	pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
+	b, _ := signedInWithHint(t, newFlowHandler(t, pool))
+	removed := &browser{t: t, handler: newFlowHandlerFor(t, pool, flowRegistryWithout(t, aliceSubject)), session: b.session}
+	resp := removed.answerLogout(removed.logout(http.MethodGet, nil), declineLogout)
+	if got := outcome(t, resp); got != signedOut {
+		t.Errorf("declined logout page says %q, want %q", got, signedOut)
+	}
+	if got := resp.header.Values("Set-Cookie"); len(got) != 0 {
+		t.Errorf("declined logout sets cookies %q, want none", got)
+	}
+	wantSignedOut(t, b.handler, b.session, "where the registry lists the End-User, after declining")
+}
+
 // REQ-LOGOUT-11: a browser without a Login Session can be sent to the
 // logout endpoint, as with one: it is asked to confirm, with no End-User
 // named, and then returned to the Client or shown that it is signed out,

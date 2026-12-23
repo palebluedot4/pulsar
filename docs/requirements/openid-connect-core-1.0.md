@@ -183,7 +183,8 @@ that pulsar, as an OP, must or should meet.
   Client by its `client_id` and lists the scopes it asks for. It is
   remembered as a Consent per End-User and Client, which a later request
   for no other scopes reuses. A Consent never includes `offline_access`
-  (REQ-CORE-53).
+  (REQ-CORE-53). A denial is answered as the consent form is submitted, and
+  never stored, so that a request denied is not answered from a Consent.
 
 ### Response Mode (§3.1.2.1, §3.1.2.5, §3.1.2.6)
 
