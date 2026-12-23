@@ -43,8 +43,8 @@ connections. Anything not confirmed is marked **UNVERIFIED**.
 - **Coverage** is not measured. **Mutation testing** is run by hand over
   `internal/oidc`, `internal/registry` and `internal/signing`
   (`docs/mutation-testing.md`).
-- **`repocheck`** fails the gate unless each of the 265 requirement IDs is
-  cited by a test.
+- **`repocheck`** fails the gate unless each of the 265 requirement IDs, 318
+  since #123, is cited by a test.
 
 ## The mix
 
@@ -300,8 +300,9 @@ pulsar's version traces requirement to test and back. It does not show:
 - **that the test checks the requirement.** A comment on an unrelated test
   passes. Mutation testing is the control for this, on three packages.
 - **that the clause list is complete.** A MUST nobody copied into
-  `docs/requirements/` is invisible. The conformance suite and review are
-  the only checks. Duvet extracts the normative sentences from the
+  `docs/requirements/` is invisible. The conformance suite and review are the
+  only checks. #123 has since read seven specifications against their files,
+  once and by hand. Duvet extracts the normative sentences from the
   specification itself, which is the part of it pulsar lacks.
 - **where the requirement is implemented.** Duvet also links the code, and
   its `coverage` check asks whether the test ran that code, though it reads
