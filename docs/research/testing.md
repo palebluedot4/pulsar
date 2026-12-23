@@ -8,8 +8,8 @@ Mutation testing, evals and AI practice have their own surveys
 ([mutation-testing-tools.md](mutation-testing-tools.md),
 [evals.md](evals.md), [ai-development.md](ai-development.md)) and are linked
 rather than repeated. #122 took up the missing tests of `internal/login`;
-#125 decides fuzzing and which packages mutation testing covers by default,
-and #129 what changes in the tests' database.
+#125 decides fuzzing, and #129 what changes in the tests' database. Which
+packages mutation testing covers by default is still open.
 
 pulsar was read at `452d652`, and what is said and counted of it is of that
 commit unless a later issue is named. The guidance is the documentation shipped
@@ -361,7 +361,7 @@ the Stop hook would change this.
    `make mutation MUTATION_PACKAGES=internal/login` once, and consider
    adding `internal/login` and `internal/guessing` to the default list, since
    they hold the sessions, the consent and the throttling. Done in #122, but
-   for the default list, which #125 decides.
+   for the default list, which is still open.
 2. **Give the test server room.** Set `max_connections` to about 300 on the
    developer's PostgreSQL and say so where `PULSAR_TEST_DATABASE_URL` is
    documented. The value is an estimate; it was not tried here. The

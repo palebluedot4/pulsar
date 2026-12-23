@@ -264,9 +264,10 @@ build`). Every project names its binary after its command (`kube-apiserver`,
   outgoing HTTP request (no `http.Client` in `cmd/` or `internal/`), so it
   has no User-Agent to set.
 - **Where it comes from.** Released projects stamp the version their release
-  process computes from a Git tag. pulsar has no tags, no releases, and its
-  image is built without `.git`, so every source would report `(devel)` or
-  an empty string. The one place a version would serve an operator is
+  process computes from a Git tag. pulsar had no tags then, has no releases,
+  and its image is built without `.git`, so every source would report
+  `(devel)` or an empty string. The one place a version would serve an
+  operator is
   `pulsar keys rotate`'s rule to "Run it only once every replica runs a
   release that has it" (`cmd/pulsar/main.go`); pulsar is never deployed with
   replicas of different releases.

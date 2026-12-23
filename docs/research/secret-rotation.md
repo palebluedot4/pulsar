@@ -150,7 +150,7 @@ The text should also say:
 - **After a leak,** restart the Resource Servers and Clients too, so that
   none goes on accepting the old key, and change the database password if
   the environment is what leaked, since `PULSAR_DATABASE_URL` is in it.
-  Backups still hold the old keys, which nothing should trust any more.
+  Backups still hold the old keys, which nothing should trust anymore.
 - **The same steps, with the secret unchanged, remove a leaked signing key
   at once.** `pulsar keys rotate` leaves it published for at least 13
   minutes, as `docs/operations.md` already warns.

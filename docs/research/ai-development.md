@@ -1095,7 +1095,7 @@ decide; this file changes nothing there:
   agents find files; the rows worth keeping say what the tree cannot. The
   changelog in `docs/harness.md` is history that git already keeps.
 - **Heavier: up to seven review runs for each pull request.** That suits an
-  identity provider's security-critical code; the Radar's risk tiers would let
+  OpenID Provider's security-critical code; the Radar's risk tiers would let
   documentation and dependency changes take fewer.
 
 ## Rechecked 2026-12-23: Anthropic and Claude Code
