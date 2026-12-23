@@ -50,11 +50,11 @@ port, as RFC 8252 §7.3 requires for native apps. A `localhost` URI gets no
 such exception. [configuration.md](configuration.md#the-registry) says which
 URIs a Client may register.
 
-**Errors.** A request whose `client_id` is missing or unknown, or whose
-`redirect_uri` is missing or not registered, gets an error page, which tells
-the End-User to go back to the application and what to report. Any other
-error goes to the redirect URI, before login when the request itself is
-invalid.
+**Errors.** A request that cannot be read, that does not name one Client
+registered for the authorization code flow, or that does not name one of its
+redirect URIs, gets an error page, which tells the End-User to go back to the
+application and what to report. Any other error goes to the redirect URI,
+before login when the request itself is invalid.
 
 **PKCE.** A public Client must use PKCE with `S256`; a confidential Client
 may ([ADR 0002](adr/0002-pkce-required-for-public-clients-only.md)). A

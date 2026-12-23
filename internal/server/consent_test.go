@@ -126,9 +126,10 @@ func TestConsentPage(t *testing.T) {
 }
 
 // The consent page says that an answer of allow is remembered when it will
-// be: for a confidential Client, whose next request it answers, and not for
-// a public one, which is asked every time (TestPublicClientConsentNotRemembered). It
-// says too that offline access, when asked for, is not remembered.
+// be: for a confidential Client, whose next request it answers, and not
+// for a public one, which is asked every time
+// (TestPublicClientConsentNotRemembered). It says too that offline access,
+// when asked for, is not remembered.
 func TestConsentPageRemembered(t *testing.T) {
 	t.Parallel()
 

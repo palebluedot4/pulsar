@@ -581,7 +581,7 @@ func parseAuthorizationRequest(reg *registry.Registry, client *registry.Client, 
 		var claimed []string
 		var err error
 		if claims, claimed, err = parseClaimsParameter(v); err != nil {
-			return req, errInvalidRequest, "The parameter claims is not a JSON object of the form OpenID Connect Core 1.0 §5.5 gives."
+			return req, errInvalidRequest, "The parameter claims is not a JSON object of the form OpenID Connect Core 1.0 section 5.5 gives."
 		}
 		// A request may name End-Users by both id_token_hint and the sub
 		// Claim; a response may be about one that both name.

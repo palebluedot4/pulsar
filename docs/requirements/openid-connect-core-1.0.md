@@ -515,8 +515,8 @@ are those of `private_key_jwt`.
   long-term grants to the User during Authorization."
 
   The consent page describes offline access as access while the End-User is
-  away, for up to 30 days. For a confidential Client it also says that the answer is
-  remembered.
+  away, for up to 30 days. For a confidential Client it also says that the
+  answer is remembered.
 
 - REQ-CORE-70 (§16.18): "The Authorization Server SHOULD provide a mechanism
   for the End-User to revoke Access Tokens and Refresh Tokens granted to a

@@ -36,7 +36,7 @@ is quoted under IDs, and a test cites the IDs it proves.
   in [conformance/](conformance/README.md). That is a result of the suite's
   checks, not an OpenID certification.
 
-- **Requirements.** 315 requirements from 22 specifications have IDs in
+- **Requirements.** 318 requirements from 22 specifications have IDs in
   [docs/requirements/](docs/requirements/README.md), each quoting its clause;
   those pulsar departs from say so, with the reason. The gate fails on an ID
   no test cites. Seven of the specifications were read statement by statement

@@ -780,7 +780,7 @@ func checkRedirectURIs(name string, list []string) ([]*url.URL, error) {
 // checkRedirectURI checks raw, a redirect URI or a post-logout redirect
 // URI, as checkAbsoluteURI does, and that its scheme is one an
 // authorization response may be sent to: https; http on a loopback host,
-// which keeps the response on the End-User's device (RFC 9700 §2.6); or a
+// so that no network carries it unencrypted (RFC 9700 §2.6); or a
 // private-use scheme with a period in its name (RFC 8252 §8.4), which rules
 // out javascript and data too. It returns raw parsed.
 func checkRedirectURI(raw string) (*url.URL, error) {
@@ -804,7 +804,8 @@ func checkRedirectURI(raw string) (*url.URL, error) {
 
 // isLoopbackHost reports whether host, without a port or brackets, is
 // localhost, in any case, or an address of the loopback interface: one in
-// 127.0.0.0/8, or ::1 without a zone.
+// 127.0.0.0/8, or ::1 without a zone. An issuer's host (internal/oidc) may
+// also be an IPv4-mapped one, which no Client needs.
 func isLoopbackHost(host string) bool {
 	if strings.EqualFold(host, "localhost") {
 		return true

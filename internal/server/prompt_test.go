@@ -18,7 +18,8 @@ import (
 
 // errorResponse returns the parameters of the error response resp
 // redirects to at rp's redirect URI, without error_description, failing
-// the test if it redirects anywhere else.
+// the test if it redirects anywhere else, or if the error's text holds a
+// character RFC 6749 does not allow.
 func errorResponse(t *testing.T, resp response) url.Values {
 	t.Helper()
 	callback := location(t, resp)
@@ -26,6 +27,7 @@ func errorResponse(t *testing.T, resp response) url.Values {
 		t.Fatalf("redirected to %q, want %q", callback, rpRedirectURI)
 	}
 	got := callback.Query()
+	wantErrorText(t, got.Get("error"), got.Get("error_description"))
 	got.Del("error_description")
 	return got
 }

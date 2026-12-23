@@ -1,7 +1,8 @@
 # Requirements
 
 What the specifications in scope require of pulsar, one file for each
-specification. An entry quotes its clause under an ID, says how pulsar meets
+specification, but for RFC 8414, whose clauses are in OpenID Connect
+Discovery's. An entry quotes its clause under an ID, says how pulsar meets
 it where that is not plain, and is cited by the tests that prove it. The gate
 fails on an ID that no test cites, and on a citation of an ID that is not
 here.

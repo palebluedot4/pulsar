@@ -148,7 +148,8 @@ func tokenErrorCode(t *testing.T, resp response, status int) string {
 
 // jsonErrorCode returns the error code of an error response in the JSON
 // form of RFC 6749 §5.2 from the endpoint at path, failing the test unless
-// the response has status and the headers of RFC 6749 §5.2.
+// the response has status, the headers of RFC 6749 §5.2, and text of the
+// characters it allows.
 func jsonErrorCode(t *testing.T, path string, resp response, status int) string {
 	t.Helper()
 	if resp.status != status {
@@ -162,11 +163,13 @@ func jsonErrorCode(t *testing.T, path string, resp response, status int) string 
 		t.Errorf("POST %s headers mismatch (-want +got):\n%s", path, diff)
 	}
 	var body struct {
-		Error string `json:"error"`
+		Error       string `json:"error"`
+		Description string `json:"error_description"`
 	}
 	if err := json.Unmarshal([]byte(resp.body), &body); err != nil {
 		t.Fatalf("POST %s body %q is not JSON: %v", path, resp.body, err)
 	}
+	wantErrorText(t, body.Error, body.Description)
 	return body.Error
 }
 
