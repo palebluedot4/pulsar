@@ -29,7 +29,65 @@ signing keys, generating the first one if the database holds none.
 The README's [Quickstart](../README.md#quickstart) starts it on a local
 database.
 
+## Deploying it
+
+pulsar has been run in Docker Compose, by `make conformance` and
+`make examples`. What this section says of Kubernetes, Amazon ECS and
+PgBouncer follows their documentation and has not been tried with pulsar.
+
+**Health checks.** Use `/livez` to decide whether to restart a replica, and
+`/readyz` to decide whether to send it traffic. A replica waiting for another
+to finish migrating, for up to five minutes, answers `/livez` and not yet
+`/readyz`, so a liveness check on `/readyz` would restart one that is rightly
+waiting. It would also restart every replica whenever PostgreSQL is
+unreachable, which mends nothing.
+
+**Stopping.** On SIGTERM or an interrupt, pulsar stops accepting connections
+at once and gives the requests in flight ten seconds to finish. It then
+cancels those that remain, closes its connections to the database and exits,
+with status 1 if any request was cut short. A second signal ends it at once.
+
+**Kubernetes.** A Pod can be sent requests for a moment after it is told to
+stop, since Kubernetes takes it out of its Services' endpoints
+[while it is already shutting down](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/).
+Have a `preStop` hook wait 5 seconds first. The `sleep` action does it without
+a shell, which pulsar's image does not have, and is
+[stable since Kubernetes 1.34](https://github.com/kubernetes/website/blob/main/content/en/docs/reference/command-line-tools-reference/feature-gates/PodLifecycleSleepAction.md):
+
+```yaml
+lifecycle:
+  preStop:
+    sleep:
+      seconds: 5
+```
+
+The hook's time
+[counts against `terminationGracePeriodSeconds`](https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/),
+30 seconds by default. The hook, the ten seconds for requests and up to about
+15 to close connections to a database that does not answer just fit in it, so
+raise it if the hook waits longer.
+
+**Amazon ECS.** With a load balancer that checks `/readyz`, set the service's
+[`healthCheckGracePeriodSeconds`](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_CreateService.html)
+above the longest start you expect, migrations included. It defaults to 0, and
+ECS would replace a task that is still waiting to migrate. No wait before
+stopping is needed: ECS deregisters the task from its target group
+[before it sends SIGTERM](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-lifecycle-explanation.html).
+
+**PgBouncer.** Use session pooling, or connect to PostgreSQL directly.
+Migrations hold a session-level advisory lock, which
+[transaction pooling does not support](https://www.pgbouncer.org/features.html).
+
+**TLS.** pulsar does not send `Strict-Transport-Security`, because the policy
+covers every port of the host. Whoever terminates TLS for the host should send
+it. pulsar's checks against cross-site form submissions rely on it in a browser
+that sends no `Sec-Fetch-Site`, since they cannot then tell `http` from `https`
+on the same host.
+
 ## Rotating the signing key
+
+Rotate the signing key at least once a year. NIST SP 800-57 Part 1 gives a
+private signature key one to three years.
 
 `pulsar keys rotate` stores a new signing key and exits. It reads the same
 environment as the server.
@@ -64,7 +122,43 @@ the new key before it signs anything.
 - It does not revoke a key. A leaked key stays in the JWK Set, so Clients
   accept tokens signed with it for at least 13 minutes after a rotation,
   and pulsar accepts `id_token_hint`s signed with it for 10 hours and 3
-  minutes.
+  minutes. To remove a leaked key at once, follow the steps
+  [below](#replacing-pulsar_secret), with the secret unchanged if it did not
+  leak.
+
+## Replacing PULSAR_SECRET
+
+If only the setting changes, pulsar cannot decrypt its signing keys and exits,
+and `pulsar keys rotate` refuses for the same reason. Replace the keys with the
+secret. Whoever has the old secret and a copy of the `signing_keys` table, a
+backup included, has the private keys, so encrypting the same keys again would
+not end a leak.
+
+1. Stop every pulsar that uses the database. One left running goes on
+   publishing the old key and signing with it.
+2. Delete the signing keys: `DELETE FROM signing_keys;`.
+3. Start pulsar with a new `PULSAR_SECRET`. It generates a key.
+
+What it costs:
+
+- Every access token and ID token already issued stops working, at most ten
+  minutes before it would have expired.
+- Refresh tokens, Login Sessions and Consents are kept, so a Client with a
+  refresh token gets new tokens by itself.
+- A logout request whose `id_token_hint` is an old ID token gets an error
+  page, until the Client has a new one.
+- The counts of failed logins start again.
+
+After a leak, also:
+
+- Restart the Resource Servers and the Clients. Some libraries fetch the JWK
+  Set again only when no key they hold verifies a token, and so go on accepting
+  the old key.
+- Change the database's password if the environment is what leaked, since
+  `PULSAR_DATABASE_URL` is in it too.
+
+To replace the secret on a schedule, follow the same steps when a short outage
+is acceptable.
 
 ## Making a Client secret
 

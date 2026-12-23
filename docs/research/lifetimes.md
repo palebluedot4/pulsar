@@ -3,8 +3,8 @@
 Surveyed 2026-12-23. It asks whether the lifetimes pulsar gives what it issues
 and keeps are sound, and what reason should be recorded for each: OWASP ASVS
 asks for some of those reasons, and `docs/behavior.md` gives values without
-them. #126 decides what `docs/behavior.md` records, and #123 decided what the
-consent page and `docs/requirements/` say.
+them. #126 decided what `docs/behavior.md` records, as recommended below, and
+#123 what the consent page and `docs/requirements/` say.
 
 The code was read at commit `452d652`; what #122 and #123 changed since is
 noted where it applies. The guidance is RFC 6749, 6819, 7523, 9068 and 9700,
