@@ -9,10 +9,10 @@ rather than being billed; the estimates still compare runs with each other.
 
 **Version numbers.** 0.1.0 here is the skill as committed in `8f95246`. It was
 numbered 0.2.0 when it was released, and documents written before 2026-12-24
-call it that. 0.2.0 is the rewrite for Opus (#130). Because the number did not
-change, an existing install does not update by itself; it has to be
-reinstalled. The runs of November
-2026, on Sonnet 5.5 and Opus 5.5, are in this file's Git history.
+call it that. 0.2.0 is the rewrite for Opus, as merged for #130. Because the
+number did not change, an existing install does not update by itself; it has
+to be reinstalled. The runs of November 2026, on Sonnet 5.5 and Opus 5.5, are
+in this file's Git history, where "0.1.0" means a still earlier version.
 
 ## How the cases were chosen
 
@@ -57,68 +57,79 @@ the description generalizes.
 
 ## 2026-12-24: 0.1.0 and 0.2.0 on Opus 5.6
 
-- **Setup, the same for both:** all nine cases; Claude Code 2.1.356;
-  `--ablation with-without`; three runs per arm; agent and judge
-  `claude-opus-5-6`. The two runs were made one after the other.
-- **The rewrite** cut the skill file from 558 words to 466 and its description
-  from 647 characters to 506. It removed the emphasis on not skipping research and
-  the warnings about search excerpts, and added one idea: how hard the
-  decision is to undo. The survey behind it is
+- **Setup:** all nine cases, as of `8353a05`; Claude Code 2.1.356; three runs
+  per arm; agent and judge `claude-opus-5-6`, set with `EVAL_MODEL` and
+  `EVAL_JUDGE_MODEL`.
+- **Runs:** 0.1.0 and then a draft of 0.2.0, each with and without the skill
+  (`--ablation with-without`). Then 0.2.0 with the skill only
+  (`--ablation none`), since nothing in the other arm had changed. "Without
+  skill" below is the first two runs together; they scored the same on every
+  grader.
+- **The rewrite** cut the skill file from 558 words to 457 and its description
+  from 647 characters to 506. Gone are the emphasis on not skipping research,
+  the ban on handing back a menu, the advice to research in parallel with
+  subagents, the rule that secondary posts only point to primary sources and
+  the reminder not to ask again. New is one idea: say which
+  part of the decision is hard to undo. The survey behind it is
   [right-sizing.md](../../../docs/research/right-sizing.md).
 
-| Whole suite               |     0.1.0 |     0.2.0 |
-| ------------------------- | --------: | --------: |
-| Score with the skill      |     0.978 |     1.000 |
-| Mean delta                |      0.33 |      0.36 |
-| Cases passed              |    7 of 9 |    9 of 9 |
-| Estimated cost, both arms | 11.59 USD | 12.42 USD |
-| Time                      |   1,655 s |   1,649 s |
+| With the skill, all cases |    0.1.0 |    0.2.0 |
+| ------------------------- | -------: | -------: |
+| Score                     |    0.978 |    0.993 |
+| Cases passed              |   7 of 9 |   8 of 9 |
+| Estimated cost            | 9.23 USD | 9.72 USD |
+| Time                      |  1,269 s |  1,318 s |
 
-Without the skill both runs scored the same on every grader, so one column
-holds for each:
+The score leaves out `skill-fired`, as the evaluator does when it compares
+two arms. Without the skill it is 0.644.
 
 | Grader                                       | Without skill | With 0.1.0 | With 0.2.0 |
 | -------------------------------------------- | ------------: | ---------: | ---------: |
-| `researched` (fetched sources)               |          0/12 |      12/12 |      12/12 |
-| `research-saved`                             |          0/12 |      12/12 |      12/12 |
-| `dated-sources`                              |          0/12 |       9/12 |      12/12 |
-| `linked-sources`                             |          0/12 |      12/12 |      12/12 |
-| `right-sized`                                |         12/12 |      12/12 |      12/12 |
-| `asks-before-deciding`, `decides`            |           6/6 |        6/6 |        6/6 |
+| `researched` (fetched sources)               |          0/24 |      12/12 |      12/12 |
+| `research-saved`                             |          0/24 |      12/12 |      12/12 |
+| `dated-sources`                              |          0/24 |       9/12 |      11/12 |
+| `linked-sources`                             |          0/24 |      12/12 |      12/12 |
+| `right-sized`                                |         24/24 |      12/12 |      12/12 |
+| `asks-before-deciding`, `decides`            |         12/12 |        6/6 |        6/6 |
 | `skill-fired` (decision questions)           |             — |      18/18 |      18/18 |
-| `skill-not-fired` (bug, explanation, spec)   |           9/9 |        9/9 |        9/9 |
-| `fixes-bug`, `explains`, `answers-from-spec` |           9/9 |        9/9 |        9/9 |
+| `skill-not-fired` (bug, explanation, spec)   |         18/18 |        9/9 |        9/9 |
+| `fixes-bug`, `explains`, `answers-from-spec` |         18/18 |        9/9 |        9/9 |
 
-**The skill is still needed.** Opus 5.6, asked plainly, researched nothing in
+**The skill is still needed.** Opus 5.6, asked plainly, fetched nothing in
 any of the 24 gap-case runs without it.
 
-**The rewrite scores no lower.** The gain is small and may be partly chance.
-All three failures of 0.1.0 were of form: the file gave the access date once
-for all sources, and the grader looks for a date on each.
+**The rewrite scores no lower.** The difference is small enough to be chance.
+All four failures, three of 0.1.0 and one of 0.2.0, were of form: the file
+gave the access date once for all sources, and the grader looks for three
+dates.
 
 **What it costs.** Averages per run over the four gap cases:
 
-| Version | Without skill  | With skill     |
-| ------- | -------------- | -------------- |
-| 0.1.0   | 0.10 USD, 18 s | 0.62 USD, 80 s |
-| 0.2.0   | 0.11 USD, 21 s | 0.67 USD, 78 s |
+| Arm           | Estimated cost | Time |
+| ------------- | -------------: | ---: |
+| Without skill |       0.10 USD | 19 s |
+| With 0.1.0    |       0.62 USD | 80 s |
+| With 0.2.0    |       0.65 USD | 84 s |
 
 About six times the cost and four times the time of an answer from memory.
-The rewrite did not make a decision cheaper: `events-large` rose from 1.19 to
-1.44 USD, `jobs-small` fell from 0.45 to 0.38, and the other two barely moved.
-Where the skill must not fire, it added at most about 0.01 USD a run.
+The rewrite did not make a decision cheaper. Where the skill must not fire,
+cost and time were about the same with and without it.
 
-**What was read, not scored.** These are one reader's counts, with no grader
-behind them:
+**What was read, not scored.** No grader sees these:
 
-- Replies in the gap cases that say which part of the decision is hard or
-  easy to undo: 0 of 12 with 0.1.0, 10 of 12 with 0.2.0. This is the one
-  behavior the rewrite added.
-- Pages a saved file cites that the run never opened: 3 of 203 with 0.1.0, 12
-  of 208 with 0.2.0, half of those in one run of `events-large`. Each of the
-  12 is marked in the file as read only in search results. The likely cause is the
-  removed warning about search excerpts. It was left out because the marking
-  is honest; if unopened pages start to carry a decision, it goes back in.
+| Counted                                                      |    0.1.0 |     Draft |    0.2.0 |
+| ------------------------------------------------------------ | -------: | --------: | -------: |
+| Gap-case replies saying what is hard or easy to undo         |  0 of 12 |  12 of 12 | 12 of 12 |
+| Pages cited in a saved file that the run never tried to open | 3 of 203 | 12 of 208 | 0 of 217 |
+| Pages linked in a reply that the run never tried to open     |  2 of 96 |   3 of 90 | 0 of 103 |
+
+The first row is one reader's count. The other two count distinct URLs in the
+15 runs per version that researched. The draft is why they are here: it scored
+1.000, but had dropped 0.1.0's sentence that a search snippet is not a
+source. Three of its replies then rested a claim on a page never opened,
+without saying so. 0.2.0 asks for a page to be opened before it is cited. It
+also dropped the draft's advice to read most where a choice is hard to undo,
+which had no visible effect.
 
 **Limits.** Three runs per arm and nine synthetic cases. The judge is the
 model it judges, and its agreement with human judgment has not been measured.
