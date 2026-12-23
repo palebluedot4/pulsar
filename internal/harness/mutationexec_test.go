@@ -16,7 +16,9 @@ import (
 // back afterwards.
 func TestMutationExec(t *testing.T) {
 	t.Parallel()
-	script, err := filepath.Abs("../../scripts/mutation-exec.sh")
+	// The build cache go test uses, without which each case would compile
+	// the standard library.
+	cache, err := exec.CommandContext(t.Context(), "go", "env", "GOCACHE").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,16 +83,14 @@ func TestMutationExec(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			cmd := exec.CommandContext(t.Context(), "bash", script)
-			cmd.Dir = dir
-			cmd.Env = append(os.Environ(),
-				"MUTATE_CHANGED="+mutant,
-				"MUTATE_ORIGINAL="+filepath.Join(dir, "p.go"),
+			cmd := scriptCommand(t, scriptPath(t, "scripts/mutation-exec.sh"), []string{
+				"GOCACHE=" + strings.TrimSpace(string(cache)),
+				"MUTATE_CHANGED=" + mutant,
+				"MUTATE_ORIGINAL=" + filepath.Join(dir, "p.go"),
 				"MUTATE_PACKAGE=./",
-				"MUTATION_TEST_TIMEOUT="+cmp.Or(tt.timeout, "2m"),
-				"GOWORK=off",
-				"GOFLAGS=",
-			)
+				"MUTATION_TEST_TIMEOUT=" + cmp.Or(tt.timeout, "2m"),
+			})
+			cmd.Dir = dir
 			var stdout bytes.Buffer
 			cmd.Stdout = &stdout
 			got := exitStatus(t, cmd.Run())
