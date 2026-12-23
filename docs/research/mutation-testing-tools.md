@@ -1,13 +1,15 @@
 # Mutation testing tools for Go
 
-Surveyed 2026-11-11. Context: one maintainer measuring the strength of the
-tests of three security-critical packages, `internal/oidc`,
-`internal/registry` and `internal/signing`, whose checks are mostly
-conditions joined by `&&` and `||`, many of them in `case` clauses. It is a
-measurement run by hand, not a gate (#5), so a run of hours is acceptable;
-what matters is that every check is measured and that every status is
-true. The tests use one shared PostgreSQL, so mutants run one at a time.
-Follows the first run with gremlins (`docs/mutation-testing.md`) and #97.
+Surveyed 2026-11-11; rechecked 2026-12-23, after gremlins' first releases in
+a year fixed two of the defects it was rejected for. Context: one maintainer
+measuring the strength of the tests of three security-critical packages,
+`internal/oidc`, `internal/registry` and `internal/signing`, whose checks
+are mostly conditions joined by `&&` and `||`, many of them in `case`
+clauses. It is a measurement run by hand, not a gate (#5), so a run of hours
+is acceptable; what matters is that every check is measured and that every
+status is true. The tests use one shared PostgreSQL, so mutants run one at a
+time. Follows the first run with gremlins (`docs/mutation-testing.md`) and
+#97.
 
 ## Findings
 
@@ -36,30 +38,49 @@ Follows the first run with gremlins (`docs/mutation-testing.md`) and #97.
 
 ### Candidates
 
-| Tool                                                                  | Stars | Last commit | Last release       | Notes                                         |
-| --------------------------------------------------------------------- | ----: | ----------- | ------------------ | --------------------------------------------- |
-| [go-gremlins/gremlins](https://github.com/go-gremlins/gremlins)       |   463 | 2026-03-30  | v0.6.0, 2025-12-06 | The first run's tool                          |
-| [avito-tech/go-mutesting](https://github.com/avito-tech/go-mutesting) |   283 | 2026-10-02  | v2.3.1, 2025-12-26 | A fork of zimmski/go-mutesting, kept by Avito |
-| [gtramontina/ooze](https://github.com/gtramontina/ooze)               |   290 | 2026-08-19  | v0.3.1 tag         | A library, run from a test behind a build tag |
-| [zimmski/go-mutesting](https://github.com/zimmski/go-mutesting)       |   679 | 2024-07-04  | v1.2, 2021-06-10   | Unmaintained; the original of Avito's fork    |
-| gomutants, gomutant, ditto and other forks                            |  < 20 | 2026        | —                  | Created in 2026; too young to rely on         |
+| Tool                                                                  | Stars | Last commit | Last release        | Notes                                                                 |
+| --------------------------------------------------------------------- | ----: | ----------- | ------------------- | --------------------------------------------------------------------- |
+| [go-gremlins/gremlins](https://github.com/go-gremlins/gremlins)       |   537 | 2026-12-23  | v0.10.1, 2026-12-22 | The first run's tool, then at v0.6.0; seven releases since 2026-12-01 |
+| [avito-tech/go-mutesting](https://github.com/avito-tech/go-mutesting) |   291 | 2026-10-02  | v2.3.1, 2025-12-26  | A fork of zimmski/go-mutesting, kept by Avito                         |
+| [gtramontina/ooze](https://github.com/gtramontina/ooze)               |   291 | 2026-08-19  | v0.3.1 tag          | A library, run from a test behind a build tag                         |
+| [zimmski/go-mutesting](https://github.com/zimmski/go-mutesting)       |   680 | 2021-06-10  | v1.2, 2021-06-10    | Unmaintained; the original of Avito's fork                            |
+| [sivchari/gomu](https://github.com/sivchari/gomu)                     |    78 | 2026-12-23  | v0.3.0, 2026-10-17  | Created 2025-07; not examined                                         |
+| gomutants, gomagi, mutago, gooze and others                           |  < 25 | 2026        | —                   | Created in 2026; too young to rely on                                 |
 
-Counts from the GitHub API, 2026-11-11, primary.
+Counts from the GitHub API, 2026-12-23, primary; "last commit" is the default
+branch's, except gomu's, which is its last push.
 
-- **gremlins** mutates only positions inside a block of Go's coverage
-  profile, so it never runs a mutant in the condition of a `case` clause;
-  reported upstream as
-  [#298](https://github.com/go-gremlins/gremlins/issues/298) (opened
-  2026-07-16, reproduced by two others, no maintainer reply by 2026-11-11).
-  It counts a mutant that does not compile as killed, because `go test`
-  exits 1 for a build failure as for a failing test
-  ([#321](https://github.com/go-gremlins/gremlins/issues/321), opened
-  2026-10-09; a fix waits in PR #283). In integration mode it ran cached
-  test results unless `-count=1` is set
-  ([#272](https://github.com/go-gremlins/gremlins/issues/272)); the first
-  run set it. Its operators are replacements only: boundary, negation,
-  arithmetic, increment, and optionally `&&`↔`||`; it removes no statement.
-  Its README says it is in 0.x and slow on large modules. Primary.
+- **gremlins** at v0.6.0, which the first run used, never ran a mutant in
+  the condition of a `case` clause
+  ([#298](https://github.com/go-gremlins/gremlins/issues/298)), counted one
+  that did not compile as killed
+  ([#321](https://github.com/go-gremlins/gremlins/issues/321)), and could
+  run cached test results in integration mode
+  ([#272](https://github.com/go-gremlins/gremlins/issues/272)). All three
+  are closed: `case` conditions
+  ([#325](https://github.com/go-gremlins/gremlins/pull/325)) and `-count=1`
+  in [v0.7.0](https://github.com/go-gremlins/gremlins/releases/tag/v0.7.0)
+  (2026-12-01), and build failures told from failing tests
+  ([#342](https://github.com/go-gremlins/gremlins/pull/342)) in
+  [v0.8.0](https://github.com/go-gremlins/gremlins/releases/tag/v0.8.0)
+  (2026-12-06); since v0.9.0 it type-checks each candidate and does not
+  generate one the compiler would reject. It applies mutants with
+  `go test -overlay`, so the working tree is not changed (v0.8.0), can run the tests
+  of dependent packages (`--cross-package`) or of the whole module
+  (`--integration`), and tells a timeout or a killed build from a kill. Its
+  operators still replace one token: boundary, negation, arithmetic,
+  increment, sign, `&&`↔`||` and assignments, all on by default, and loop
+  control and bitwise, off
+  ([mutations](https://github.com/go-gremlins/gremlins/blob/v0.10.1/docs/docs/usage/mutations/index.md)).
+  None removes a statement or replaces a term of `&&` or `||`; both are
+  planned, dropping a term for v0.12.0
+  ([#481](https://github.com/go-gremlins/gremlins/issues/481)) and statement
+  removal for v0.13.0
+  ([#358](https://github.com/go-gremlins/gremlins/issues/358),
+  [#476](https://github.com/go-gremlins/gremlins/issues/476)). It is still
+  in 0.x, and flags and scores change between minor releases
+  ([upgrading](https://github.com/go-gremlins/gremlins/blob/v0.10.1/docs/docs/upgrading.md)).
+  Read 2026-12-23, primary.
 - **avito-tech/go-mutesting** runs every mutant, covered or not. Its
   operators include statement removal and the emptying of `if`, `else` and
   `case` bodies (Google's SBR), replacing each term of an `&&` or `||` with
@@ -95,6 +116,8 @@ Counts from the GitHub API, 2026-11-11, primary.
 
 ### Measured here
 
+The runs on pulsar are the original survey's, with gremlins v0.6.0.
+
 On `validPKCEValue` alone (`internal/oidc/pkce.go`), go-mutesting ran 20
 mutants in 304 seconds; 3 lived, each replacing one bound of a character
 range in a `case` condition with `true`, which no test notices. gremlins
@@ -109,6 +132,11 @@ or in the body of the `if` it begins. Six killed mutants drawn at random
 were run again by hand: each failed tests of the behavior it changed. The
 run and the class of each mutant that lived are in
 `docs/mutation-testing.md`.
+
+On 2026-12-23, gremlins v0.10.1 with Go 1.27.5 on a scratch module holding a
+copy of `validPKCEValue`'s conditions and a test of five inputs ran all 24
+mutants it generated, 19 of them in `case` conditions, and reported none as not
+covered. It was not run on pulsar itself.
 
 ## Decision
 
@@ -142,3 +170,43 @@ Revisit when go-mutesting registers its negation mutator or stops
 merging changes, when gremlins releases fixes for #298 and #321, or when
 ooze gains statement removal; or if mutation testing moves into a gate,
 where a diff mode and run time would decide.
+
+### The condition to revisit is met
+
+gremlins has released the fixes for #298 and #321, so the decision above is
+due for another look. The evidence on each side, as of 2026-12-23:
+
+- **For gremlins now:** its two false-status defects are fixed; it negates
+  comparisons, which go-mutesting's binary does not; it needs no working tree
+  of its own; and it is actively developed, where go-mutesting has had no
+  commit since 2026-10-02 and #56, the one-line fix that registers its
+  negation mutator, is still unmerged.
+- **For go-mutesting still:** it has the two operators of Google's set that
+  gremlins lacks, statement removal and replacing a logical term, which the
+  decision rests on. The rate of gremlins' change,
+  seven releases in December 2026 with new defaults, also makes its scores
+  hard to compare from one run to the next.
+
+So the reason that decided it holds until gremlins ships #481 and #358;
+v0.13.0, if it brings both, is the time to compare the two on pulsar again.
+Until then a gremlins run beside go-mutesting's would add only the negation
+of comparisons.
+
+## Rechecked 2026-12-23
+
+Changed:
+
+- gremlins v0.6.0 -> v0.10.1; #298, #321 and #272 open -> closed, fixed in
+  v0.7.0 and v0.8.0 (links above).
+- Stars and dates in the table; zimmski/go-mutesting's last commit
+  2024-07-04 -> 2021-06-10, the earlier date having been its last push.
+- New candidate: sivchari/gomu.
+
+Confirmed unchanged: go-mutesting's head is still `9ce5f73`, with
+[#55](https://github.com/avito-tech/go-mutesting/issues/55) and
+[#56](https://github.com/avito-tech/go-mutesting/pull/56) open; ooze's is
+still `87c15dc`; Go ships no mutation testing tool.
+
+Not rechecked: Google's paper, the Technology Radar volume, and Backblaze's
+comparison, which predates gremlins' fixes. Whether ooze skips uncovered code
+is still UNVERIFIED.

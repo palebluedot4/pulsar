@@ -1,22 +1,25 @@
 # Rechecking the UNVERIFIED claims that something rests on
 
-Surveyed 2026-12-03. The surveys in this directory, written 2026-11-04 to
-2026-11-11, carry 112 lines marked UNVERIFIED (`grep -n UNVERIFIED
-docs/research/*.md`). This survey triages the 87 outside
-`code-review-tools.md`, which is covered separately with Claude Code's
-bundled `/code-review` and `/security-review`, and rechecks at a primary
-source each claim that an ADR, a decision recorded in a survey ("Decided",
-"What pulsar takes from this", "What this means for pulsar",
-"Conclusion"), a user-facing document, a requirement note or the code
-relies on. Sources were read on 2026-12-03:
+Surveyed 2026-12-03, and kept as the record of that day; what has been
+settled since is listed under [Rechecked 2026-12-23](#rechecked-2026-12-23).
+Line numbers and counts below are those of 2026-12-03. The surveys in this
+directory, written 2026-11-04 to 2026-11-11, carry 112 lines marked
+UNVERIFIED (`grep -n UNVERIFIED docs/research/*.md`). This survey triages
+the 87 outside `code-review-tools.md`, which is covered separately with
+Claude Code's bundled `/code-review` and `/security-review`, and rechecks at
+a primary source each claim that an ADR, a decision recorded in a survey
+("Decided", "What pulsar takes from this", "What this means for pulsar",
+"Conclusion"), a user-facing document, a requirement note or the code relies
+on. Sources were read on 2026-12-03:
 
 - Keycloak at tag `26.8.2`, commit
   `e514445f9dcdabc5bdcf67cab56c1e49655de067`, the release the earlier
   surveys read; its release blog for 26.0.0 and its caching guide.
 - The OpenID conformance suite's `pom.xml` at `release-v5.3.4`, commit
-  `23353b36957d6466010de767c812d2c91ed37638`; the
-  `spring-boot-dependencies` 4.0.7 POM, which manages the versions of the
-  `spring-boot-starter-parent` 4.0.7 that `pom.xml` names as parent; and the HtmlUnit 4.17.0 source JAR, the last two from Maven Central.
+  `23353b36957d6466010de767c812d2c91ed37638`; the `spring-boot-dependencies`
+  4.0.7 POM, which manages the versions of the `spring-boot-starter-parent`
+  4.0.7 that `pom.xml` names as parent; and the HtmlUnit 4.17.0 source JAR,
+  the last two from Maven Central.
 - Zitadel at tag `v4.20.2`, commit
   `dce17d591309b1c0cdfb6c6718ec6cfada05eb7d`: its API definitions under
   `proto/zitadel/` and `internal/command/project_application_oidc.go`.
@@ -26,8 +29,8 @@ relies on. Sources were read on 2026-12-03:
   carry no version, as served on 2026-12-03.
 
 Paths in a source column are relative to that repository at the commit
-above. GitHub's raw file host, GitLab and Maven Central were reached through the
-proxy once each was declared for the command; nothing was refused.
+above. GitHub's raw file host, GitLab and Maven Central were reached through
+the proxy once each was declared for the command; nothing was refused.
 
 "Corrected" below means that the survey's text has to change, including
 where it left a question open that the source now answers. "Still
@@ -133,3 +136,23 @@ wording change; the other edits narrow a marker.
   on REQ-OAUTH-29 stays true.
 - `shared-state.md:11-12` and `login-throttling.md:166` can drop their
   markers, citing the sources above. ADR 0004 and ADR 0005 are unchanged.
+
+## Rechecked 2026-12-23
+
+The surveys rechecked on this date say so in a section of their own, with
+their sources. Items left open or skipped above that are settled there:
+
+- Whether a hashed Client secret can be imported into Zitadel: its API
+  definitions at v4.23.2 have a field for an imported hash only for
+  passwords and recovery codes ([client secrets](client-secrets.md)).
+- GitLab's storage of tokens: SHA-512 for OAuth tokens and application
+  secrets, SHA-256 with an instance-wide secret for personal access tokens
+  ([client secrets](client-secrets.md)).
+- Zitadel's AES mode: CFB ([signing keys](signing-keys.md)).
+- Where Keycloak and Zitadel keep login failures, and what Keycloak keys
+  them by: their databases, and the internal user identifier ([login
+  throttling](login-throttling.md)).
+
+Not looked at again here: the findings on HtmlUnit, on Keycloak's client
+sessions, on MCP clients and on `num_turns`, which belong to the surveys
+that cite them.
