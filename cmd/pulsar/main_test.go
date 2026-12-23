@@ -81,8 +81,8 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// REQ-DISC-1, REQ-DISC-17: an issuer that is https, or http on a loopback
-// host, is accepted and published exactly as configured.
+// REQ-DISC-1, REQ-DISC-17, REQ-ISS-3: an issuer that is https, or http on
+// a loopback host, is accepted and published exactly as configured.
 func TestRunPublishesIssuer(t *testing.T) {
 	t.Parallel()
 
@@ -136,9 +136,9 @@ func TestRunServesTLS(t *testing.T) {
 	}
 }
 
-// REQ-DISC-1: the issuer must be an https URL with no query or fragment; the
-// loopback exception is the departure recorded beside it. REQ-DISC-13: an
-// issuer never has a terminating slash to remove.
+// REQ-DISC-1, REQ-ISS-3: the issuer must be an https URL with no query or
+// fragment; the loopback exception is the departure recorded beside it.
+// REQ-DISC-13: an issuer never has a terminating slash to remove.
 func TestRunRefusesInvalidConfig(t *testing.T) {
 	t.Parallel()
 

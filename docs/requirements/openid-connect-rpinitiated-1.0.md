@@ -83,8 +83,8 @@ other RPs has no one to notify, and `sid` is neither issued nor read.
   (REQ-BCP-18, REQ-NATIVE-2).
 
   Departure: a public Client too may register `http` on a loopback host, as
-  it may for its redirect URI. The redirect carries `state` alone, and never
-  leaves the End-User's device.
+  it may for its redirect URI. The redirect carries `state` alone, and stays
+  on the End-User's device as REQ-BCP-18 says.
 
 - REQ-LOGOUT-6 (§2, `state`): "If included in the logout request, the OP
   passes this value back to the RP using the state parameter when
