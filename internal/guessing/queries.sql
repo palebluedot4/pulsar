@@ -22,5 +22,15 @@ DELETE FROM login_attempts
 WHERE target = @target;
 
 -- name: DeleteForgottenTargets :exec
-DELETE FROM login_attempts
-WHERE delete_after <= @now;
+-- Skips a row another transaction has locked, so that the deletion never
+-- waits for one while it holds others; the next run deletes it, if it is
+-- still due.
+WITH due AS MATERIALIZED (
+    SELECT d.target
+    FROM login_attempts d
+    WHERE d.delete_after <= @now
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM login_attempts a
+USING due
+WHERE a.target = due.target;

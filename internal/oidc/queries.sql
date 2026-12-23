@@ -1,5 +1,11 @@
 -- Every time is pulsar's, passed in: no query reads the database's clock,
 -- so that tests control it.
+--
+-- The periodic deletions, which DeleteDue runs, skip a row another
+-- transaction has locked, so that none waits for one while it holds
+-- others: two transactions that each lock several rows of a table, in
+-- different orders, could otherwise each wait for the other. The next run
+-- deletes the row, if it is still due.
 
 -- name: InsertAuthorizationCode :exec
 -- A code not redeemed may be deleted once it has expired.
@@ -75,8 +81,15 @@ SET delete_after = @now
 WHERE code_hash = @code_hash;
 
 -- name: DeleteDueAuthorizationCodes :exec
-DELETE FROM authorization_codes
-WHERE delete_after <= @now;
+WITH due AS MATERIALIZED (
+    SELECT d.code_hash
+    FROM authorization_codes d
+    WHERE d.delete_after <= @now
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM authorization_codes c
+USING due
+WHERE c.code_hash = due.code_hash;
 
 -- name: InsertAccessToken :exec
 INSERT INTO access_tokens (jti, code_hash, userinfo_claims, expiry)
@@ -121,15 +134,29 @@ WHERE token_hash = @token_hash
     AND NOT used;
 
 -- name: DeleteExpiredAccessTokens :exec
-DELETE FROM access_tokens
-WHERE expiry <= @now;
+WITH due AS MATERIALIZED (
+    SELECT d.jti
+    FROM access_tokens d
+    WHERE d.expiry <= @now
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM access_tokens a
+USING due
+WHERE a.jti = due.jti;
 
 -- name: DeleteEndedRefreshTokenFamilies :exec
 -- Deletes the Refresh Token Families that have ended, revoked or not, and
 -- their refresh tokens with them. Their codes are deleted by
 -- DeleteDueAuthorizationCodes, being kept no longer than the family.
-DELETE FROM refresh_token_families
-WHERE expiry <= @now;
+WITH due AS MATERIALIZED (
+    SELECT d.id
+    FROM refresh_token_families d
+    WHERE d.expiry <= @now
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM refresh_token_families f
+USING due
+WHERE f.id = due.id;
 
 -- name: InsertClientAssertion :execrows
 -- Records a client assertion's jti for its Client, and affects no row if
@@ -144,8 +171,17 @@ SET expiry = excluded.expiry
 WHERE client_assertions.expiry <= @now;
 
 -- name: DeleteExpiredClientAssertions :exec
-DELETE FROM client_assertions
-WHERE expiry <= @now;
+-- Deletes the client assertions that had expired at @expired_by, which the
+-- caller sets a margin before now (assertionMargin).
+WITH due AS MATERIALIZED (
+    SELECT d.client_id, d.jti_hash
+    FROM client_assertions d
+    WHERE d.expiry <= @expired_by
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM client_assertions a
+USING due
+WHERE a.client_id = due.client_id AND a.jti_hash = due.jti_hash;
 
 -- name: FindAccessToken :one
 -- Returns the claims requested from UserInfo with the access token whose

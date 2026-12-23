@@ -2,22 +2,48 @@
 -- so that tests control it.
 
 -- name: FindLoginSession :one
-SELECT data
+SELECT data, version
 FROM login_sessions
 WHERE token = @token AND expiry > @now;
 
--- name: CommitLoginSession :exec
+-- name: InsertLoginSession :exec
 INSERT INTO login_sessions (token, data, expiry)
-VALUES (@token, @data, @expiry)
-ON CONFLICT (token) DO UPDATE SET data = excluded.data, expiry = excluded.expiry;
+VALUES (@token, @data, @expiry);
+
+-- name: ChangeLoginSession :execrows
+-- Replaces the Login Session's data, and affects no row if the session has
+-- been deleted, or its data changed, since the version given was read.
+-- Under read committed, of two transactions changing one version at once,
+-- the second waits for the first and then affects no row.
+UPDATE login_sessions
+SET data = @data, expiry = @expiry, version = version + 1
+WHERE token = @token AND version = @version;
+
+-- name: ExtendLoginSession :execrows
+-- Moves the Login Session's expiry alone, so that it writes back no data
+-- another request has changed, and affects no row if the session has been
+-- deleted.
+UPDATE login_sessions
+SET expiry = @expiry
+WHERE token = @token;
 
 -- name: DeleteLoginSession :exec
 DELETE FROM login_sessions
 WHERE token = @token;
 
 -- name: DeleteEndedLoginSessions :exec
-DELETE FROM login_sessions
-WHERE expiry <= @now;
+-- Skips a row another transaction has locked, so that the deletion never
+-- waits for one while it holds others; the next run deletes it, if it is
+-- still due.
+WITH due AS MATERIALIZED (
+    SELECT d.token
+    FROM login_sessions d
+    WHERE d.expiry <= @now
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM login_sessions s
+USING due
+WHERE s.token = due.token;
 
 -- name: FindConsent :one
 SELECT scopes, resource_servers

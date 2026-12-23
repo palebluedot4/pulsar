@@ -11,12 +11,22 @@ import (
 	"github.com/palebluedot4/pulsar/internal/oidc/internal/queries"
 )
 
+// assertionMargin is how long after a client assertion expires its jti is
+// kept: as far as the replicas' clocks may be apart for it to be accepted
+// only once.
+const assertionMargin = time.Minute
+
 // DeleteDue deletes from the database behind db the records due at now:
 // the authorization codes due, the access tokens and client assertions
 // expired, and the Refresh Token Families ended, with their refresh
 // tokens. Each row records when it is due: a code at its expiry, unless it
 // is redeemed and the tokens issued from it may still be revoked, so that
 // a second redemption still revokes them (RFC 6749 §4.1.2).
+//
+// A client assertion is due assertionMargin after it expires, since each
+// replica compares its expiry with a clock of its own: one deleted at once
+// by a replica whose clock is ahead would be accepted a second time by one
+// whose clock is behind.
 //
 // Every endpoint checks a record's expiry itself, so a record kept past
 // it is never accepted; deleting it only bounds how long it stays. Each
@@ -31,7 +41,9 @@ func DeleteDue(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 		{"authorization codes due", q.DeleteDueAuthorizationCodes},
 		{"expired access tokens", q.DeleteExpiredAccessTokens},
 		{"ended refresh token families", q.DeleteEndedRefreshTokenFamilies},
-		{"expired client assertions", q.DeleteExpiredClientAssertions},
+		{"expired client assertions", func(ctx context.Context, now time.Time) error {
+			return q.DeleteExpiredClientAssertions(ctx, now.Add(-assertionMargin))
+		}},
 	}
 	var errs []error
 	for _, d := range deletions {

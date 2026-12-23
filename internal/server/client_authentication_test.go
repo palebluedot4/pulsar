@@ -25,6 +25,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/palebluedot4/pulsar/internal/oidc"
 	"github.com/palebluedot4/pulsar/internal/postgres/postgrestest"
 )
 
@@ -649,13 +650,46 @@ func TestTokenPrivateKeyJWTReplay(t *testing.T) {
 		}
 
 		// The first assertion's exp: it is refused for that alone, since
-		// its jti is no longer kept.
+		// its jti may be used again.
 		time.Sleep(time.Second)
 		if got := tokenErrorCode(t, redeem(assertion), http.StatusUnauthorized); got != "invalid_client" {
 			t.Errorf("POST %s with the first assertion at its exp error = %q, want %q", tokenPath, got, "invalid_client")
 		}
 		if resp := redeem(later); resp.status != http.StatusOK {
 			t.Errorf("POST %s with the jti once the first assertion expired status = %d, want %d; body %q", tokenPath, resp.status, http.StatusOK, resp.body)
+		}
+	})
+}
+
+// REQ-JWTAUTH-6, REQ-CORE-33: a replica whose clock is ahead of another's,
+// by less than a minute, does not make the other accept an assertion
+// again: what it deletes, by its own clock, is not the jti of an assertion
+// that has not yet expired by the other's.
+func TestTokenPrivateKeyJWTReplayAcrossClocks(t *testing.T) {
+	t.Parallel()
+
+	databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
+	synctest.Test(t, func(t *testing.T) {
+		pool := newBubblePool(t, databaseURL)
+		handler := newFlowHandler(t, pool)
+		k := jwtKey(jose.RS256)
+		assertion := signAssertion(t, k.alg, k.key, k.kid, assertionClaims()) // exp a minute from now
+		expiry := time.Now().Add(time.Minute)
+		redeem := func() response {
+			return postTokenRequest(t, handler, jwtForm(code(t, handler, clientParams("jwt", jwtRedirectURI)), assertion))
+		}
+		if resp := redeem(); resp.status != http.StatusOK {
+			t.Fatalf("POST %s with a new assertion status = %d, want %d; body %q", tokenPath, resp.status, http.StatusOK, resp.body)
+		}
+
+		// This replica's clock reads a nanosecond before the assertion
+		// expires, and the other's a minute more.
+		time.Sleep(time.Until(expiry) - time.Nanosecond)
+		if err := oidc.DeleteDue(t.Context(), pool, time.Now().Add(time.Minute)); err != nil {
+			t.Fatalf("oidc.DeleteDue() = %v, want nil", err)
+		}
+		if got := tokenErrorCode(t, redeem(), http.StatusUnauthorized); got != "invalid_client" {
+			t.Errorf("POST %s with the assertion again error = %q, want %q", tokenPath, got, "invalid_client")
 		}
 	})
 }

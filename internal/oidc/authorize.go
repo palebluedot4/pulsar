@@ -199,43 +199,56 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request, paths pageP
 	// and as the Login Session keys what the End-User did for them.
 	query := params.Encode()
 
-	// A request a Client sends by POST from its own site arrives without
-	// the SameSite=Lax Login Session cookie. It is sent back here by GET,
-	// once, with the same parameters: a top-level navigation, on which the
-	// browser sends the cookie, so that a signed-in End-User is found, with
-	// prompt=none too. A GET is answered as it comes. 303, so that the
-	// browser retrieves it by GET.
-	if r.Method == http.MethodPost && !p.sessions.HasCookie(r) {
+	// startAgain sends the request back here by GET, with the same
+	// parameters. 303, so that the browser retrieves it by GET.
+	startAgain := func() {
 		w.Header().Set("Cache-Control", "no-store")
 		http.Redirect(w, r, AuthorizationPath(p.issuer)+"?"+query, http.StatusSeeOther) //nolint:gosec // G710: the endpoint's own path, on this origin; the query cannot change it.
+	}
+
+	// A request a Client sends by POST from its own site arrives without
+	// the SameSite=Lax Login Session cookie. It is sent back here once: a
+	// top-level navigation, on which the browser sends the cookie, so that a
+	// signed-in End-User is found, with prompt=none too. A GET is answered
+	// as it comes.
+	if r.Method == http.MethodPost && !p.sessions.HasCookie(r) {
+		startAgain()
 		return
 	}
 
 	ctx := r.Context()
-	inter, err := p.sessions.Interaction(r, query) //nolint:contextcheck // r carries the request's context, which Interaction uses.
-	if err != nil {
-		p.logger.ErrorContext(ctx, "authorization endpoint", "error", err)
-		resp.sendError(w, r, errServerError, "")
-		return
-	}
-	// respond saves the Login Session, which must precede any part of the
-	// response, and then answers with answer.
-	respond := func(answer func()) { //nolint:contextcheck // Save uses the context of r, which Interaction keeps.
-		if err := inter.Save(w); err != nil {
-			p.logger.ErrorContext(ctx, "authorization endpoint", "error", err)
-			resp.sendError(w, r, errServerError, "")
-			return
-		}
-		answer()
-	}
-	// fail logs err, a failure of pulsar's own, and tells the Client. The
-	// request ends there, so what the Login Session records for it is
-	// removed, as long as the Login Session can still be saved, so that a
-	// decision made for it does not answer the same request sent again.
+	// fail logs err, a failure of pulsar's own, and tells the Client.
 	fail := func(err error) {
 		p.logger.ErrorContext(ctx, "authorization endpoint", "error", err)
+		resp.sendError(w, r, errServerError, "")
+	}
+	inter, err := p.sessions.Interaction(r, query) //nolint:contextcheck // r carries the request's context, which Interaction uses.
+	if err != nil {
+		fail(err)
+		return
+	}
+	// respond saves the Login Session, and then answers with answer. If the
+	// Login Session has ended since it was loaded, or what it records for the
+	// request has been used by another, the request is not answered from it
+	// but starts again, and finds the Login Session as it is now.
+	respond := func(answer func()) { //nolint:contextcheck // Save uses the context of r, which Interaction keeps.
+		ok, err := inter.Save()
+		switch {
+		case err != nil:
+			fail(err)
+		case !ok:
+			startAgain()
+		default:
+			answer()
+		}
+	}
+	// finish is respond for an answer that ends the request. What the Login
+	// Session records for the request is removed first, so that it answers
+	// neither another request at the same time nor the same one sent again,
+	// even if answer then fails.
+	finish := func(answer func()) {
 		inter.Finish()
-		respond(func() { resp.sendError(w, r, errServerError, "") })
+		respond(answer)
 	}
 	// ask shows the End-User a page, with show; but with prompt=none, no
 	// page is shown, and what the page would ask for is answered with the
@@ -276,8 +289,7 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request, paths pageP
 		return
 	}
 	if otherEndUser {
-		inter.Finish()
-		respond(func() {
+		finish(func() {
 			resp.sendError(w, r, errLoginRequired, "The End-User signed in is not one the request names.")
 		})
 		return
@@ -292,18 +304,9 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request, paths pageP
 	consentScopes := req.consentScopes()
 	switch inter.Decision() {
 	case login.Denied:
-		inter.Finish()
-		respond(func() { resp.sendError(w, r, errAccessDenied, "The End-User denied the request.") })
+		finish(func() { resp.sendError(w, r, errAccessDenied, "The End-User denied the request.") })
 		return
 	case login.Allowed:
-		// A public Client's Consent is never consulted (see below), so it
-		// is not kept.
-		if !req.client.Public() {
-			if err := p.consents.Allow(ctx, subject, req.client.ID, consentScopes, req.resourceIdentifier()); err != nil {
-				fail(err)
-				return
-			}
-		}
 	case login.Undecided:
 		// prompt=consent asks again, whatever the Consent covers. So does
 		// every request from a public Client, which cannot authenticate:
@@ -315,7 +318,7 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request, paths pageP
 		if !req.prompts("consent") && !req.client.Public() {
 			covered, err = p.consents.Covers(ctx, subject, req.client.ID, consentScopes, req.resourceIdentifier())
 			if err != nil {
-				fail(err)
+				finish(func() { fail(err) })
 				return
 			}
 		}
@@ -351,13 +354,22 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request, paths pageP
 		}
 	}
 
-	code, err := p.issueCode(ctx, req, auth)
-	if err != nil {
-		fail(err)
-		return
-	}
-	inter.Finish()
-	respond(func() { resp.send(w, r, url.Values{"code": {code}}) })
+	finish(func() {
+		// A public Client's Consent is never consulted (see above), so it is
+		// not kept.
+		if inter.Decision() == login.Allowed && !req.client.Public() {
+			if err := p.consents.Allow(ctx, subject, req.client.ID, consentScopes, req.resourceIdentifier()); err != nil {
+				fail(err)
+				return
+			}
+		}
+		code, err := p.issueCode(ctx, req, auth)
+		if err != nil {
+			fail(err)
+			return
+		}
+		resp.send(w, r, url.Values{"code": {code}})
+	})
 }
 
 // authorizationRequest is an authorization request whose Client and

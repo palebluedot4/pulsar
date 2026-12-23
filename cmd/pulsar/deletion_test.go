@@ -36,7 +36,8 @@ func startDeleting(t *testing.T, pool *pgxpool.Pool, logger *slog.Logger) {
 // insertRecords inserts, under label, a record due at at in each table
 // whose records pulsar deletes once due: an authorization code, an access
 // token, a Refresh Token Family with a refresh token, a client assertion,
-// a Login Session and a count of login attempts.
+// a Login Session and a count of login attempts. The client assertion is
+// due a minute after it expires, so it expires a minute before at.
 func insertRecords(t *testing.T, pool *pgxpool.Pool, label string, at time.Time) {
 	t.Helper()
 	statements := []string{
@@ -49,7 +50,7 @@ func insertRecords(t *testing.T, pool *pgxpool.Pool, label string, at time.Time)
 			RETURNING id
 		)
 		INSERT INTO refresh_tokens (token_hash, family_id) SELECT convert_to($1, 'UTF8'), id FROM f`,
-		`INSERT INTO client_assertions (client_id, jti_hash, expiry) VALUES ('rp', convert_to($1, 'UTF8'), $2)`,
+		`INSERT INTO client_assertions (client_id, jti_hash, expiry) VALUES ('rp', convert_to($1, 'UTF8'), $2::timestamptz - interval '1 minute')`,
 		`INSERT INTO login_sessions (token, data, expiry) VALUES ($1, '', $2)`,
 		`INSERT INTO login_attempts (target, attempts, next_attempt, delete_after) VALUES (convert_to($1, 'UTF8'), 1, $2, $2)`,
 	}
@@ -96,10 +97,10 @@ func labeled(labels ...string) []string {
 }
 
 // The records due are deleted every deletionInterval, 15 minutes, and not
-// before: the authorization codes due, the access tokens, client
-// assertions and Login Sessions expired, the Refresh Token Families
-// ended, with their refresh tokens, and the counts of login attempts
-// forgotten. Those not yet due are kept.
+// before: the authorization codes due, the access tokens and Login
+// Sessions expired, the client assertions expired for a minute, the
+// Refresh Token Families ended, with their refresh tokens, and the counts
+// of login attempts forgotten. Those not yet due are kept.
 func TestDeleteDueEveryInterval(t *testing.T) {
 	t.Parallel()
 
@@ -132,6 +133,44 @@ func TestDeleteDueEveryInterval(t *testing.T) {
 		synctest.Wait()
 		if diff := cmp.Diff(labeled(), records(t, pool)); diff != "" {
 			t.Errorf("records after the second run mismatch (-want +got):\n%s", diff)
+		}
+	})
+}
+
+// A deletion waits for no other transaction: a record due that one has
+// locked is skipped, the others due are deleted, and the next run deletes
+// it once it is no longer locked. A statement that did wait would fail,
+// at lock_timeout, and delete nothing.
+func TestDeleteDueSkipsLocked(t *testing.T) {
+	t.Parallel()
+
+	databaseURL := postgrestest.ResolveHost(t, postgrestest.WithLockTimeout(t, postgrestest.NewDatabase(t)))
+	synctest.Test(t, func(t *testing.T) {
+		pool, err := pgxpool.New(t.Context(), databaseURL)
+		if err != nil {
+			t.Fatalf("pgxpool.New() error = %v", err)
+		}
+		t.Cleanup(pool.Close)
+		insertRecords(t, pool, "locked", time.Now())
+		var release []func()
+		for _, table := range []string{"authorization_codes", "access_tokens", "refresh_token_families", "client_assertions", "login_sessions", "login_attempts"} {
+			release = append(release, postgrestest.Hold(t, databaseURL, "SELECT FROM "+table+" FOR UPDATE"))
+		}
+		insertRecords(t, pool, "due", time.Now())
+		startDeleting(t, pool, slog.New(slog.NewTextHandler(t.Output(), nil)))
+
+		time.Sleep(deletionInterval)
+		synctest.Wait()
+		if diff := cmp.Diff(labeled("locked"), records(t, pool)); diff != "" {
+			t.Errorf("records after a run with some locked mismatch (-want +got):\n%s", diff)
+		}
+		for _, r := range release {
+			r()
+		}
+		time.Sleep(deletionInterval)
+		synctest.Wait()
+		if diff := cmp.Diff(labeled(), records(t, pool)); diff != "" {
+			t.Errorf("records after a run with none locked mismatch (-want +got):\n%s", diff)
 		}
 	})
 }
