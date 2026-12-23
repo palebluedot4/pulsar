@@ -7,8 +7,9 @@ some pins get no pull request at all. It covers what Dependabot can and
 cannot see today, Renovate as the alternative, what vendors and security
 agencies say about pinning, cooldowns and cadence, and what comparable
 projects do. It does not list which versions are newer, nor reopen pinning by
-tag and digest, which is settled (`docs/harness.md`, Versions). #121 brought
-every pin up to date by hand, and #125 decides how they are kept so.
+tag and digest, which is settled (`docs/harness.md`, Versions). #121 updated
+the pins by hand, all but the few its entry in `docs/harness.md` lists as
+left, and #125 decides how they are kept up to date.
 
 Read for it: GitHub's documentation on 2026-12-23; `dependabot-core` at
 [`v0.409.0`](https://github.com/dependabot/dependabot-core/tree/v0.409.0)

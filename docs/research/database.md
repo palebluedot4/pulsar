@@ -31,7 +31,7 @@ tokens are kept is in [refresh-tokens.md](refresh-tokens.md).
 | First signing key        | `pg_advisory_xact_lock`, then a second look, then the insert                                                                                                                                                                                       |
 | Signing key rotation     | A plain insert; two at once store two valid keys                                                                                                                                                                                                   |
 | Consent                  | One upsert that merges the arrays                                                                                                                                                                                                                  |
-| Login session            | Since #122, a statement each: an insert at a login; an update of the data where the version is the one read; an update of the expiry alone. No row updated means it has ended or changed. Before, one upsert of the token, the data and the expiry |
+| Login Session            | Since #122, a statement each: an insert at a login; an update of the data where the version is the one read; an update of the expiry alone. No row updated means it has ended or changed. Before, one upsert of the token, the data and the expiry |
 | Expired rows             | A `DELETE` for each table every 15 minutes, on every replica, which since #122 skips locked rows; endpoints check the expiry themselves and never rely on the deletion                                                                             |
 
 ## Consuming a thing once
@@ -271,7 +271,7 @@ pulsar already does what authentik does, for code reuse, refresh, revocation
 and the first signing key: the test takes the lock, starts the request, waits
 until PostgreSQL reports a waiter, then commits. #122 added such tests for
 Login Sessions and the count of failed logins, and the helper they share,
-`postgrestest.WaitBlocked`; two older copies of its loop remain. Other tests
+`postgrestest.WaitBlocked`; the three older loops remain. Other tests
 start several goroutines and check the outcome; those can pass without the
 race having happened. Where two requests race across separate
 transactions and neither blocks, no waiting is needed: the test runs the steps
@@ -323,17 +323,17 @@ each so far is said at its end.
    Committed in `internal/guessing` as the other transactions do. A
    transaction whose rule spans rows with no common row to lock would change
    this. Both changes were made in #122.
-2. **Sessions: separate creating, changing and extending.** Insert a new or
-   renewed token; update a stored one, and treat no row updated as a session
-   that has ended. When no value changed, update only the expiry. When one
-   did, also match a version column, so that two requests cannot both win; the
-   save that removes a login or consent answer is then its atomic claim, and
-   must succeed before the code is sent. This keeps scs, but the store must
-   compute the idle expiry itself and leave scs's `IdleTimeout` unset. If that
-   proves awkward, a separate table for pending authorization requests,
-   claimed by a conditional update as Authelia does, is the alternative. Done
-   in #122, with scs kept and no separate table. It also stopped storing an
-   answer of deny, which now goes to the Client at once.
+2. **Login Sessions: separate creating, changing and extending.** Insert a new
+   or renewed token; update a stored one, and treat no row updated as a session
+   that has ended. When no value changed, update only the expiry. When one did,
+   also match a version column, so that two requests cannot both win; the save
+   that removes a login or consent answer is then its atomic claim, and must
+   succeed before the code is sent. This keeps scs, but the store must compute
+   the idle expiry itself and leave scs's `IdleTimeout` unset. If that proves
+   awkward, a separate table for pending authorization requests, claimed by a
+   conditional update as Authelia does, is the alternative. Done in #122, with
+   scs kept and no separate table. It also stopped storing an answer of deny,
+   which now goes to the Client at once.
 3. **Deletion: keep the plain schedule, add `SKIP LOCKED`.** It matters
    most for `access_tokens`, the one table where two statements each delete
    several rows; using the same form for every table also keeps replicas from
