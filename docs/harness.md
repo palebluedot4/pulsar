@@ -811,3 +811,30 @@ None yet.
   katex stays at 0.16.47: its fix is outside the range
   micromark-extension-math requires, so its alert stays dismissed, as the
   rule above for overrides has it.
+- #121: tools, images, actions and direct dependencies bumped by hand on
+  2026-12-24, each to the newest release that was at least seven days old
+  when they were listed on 2026-12-23; an image is the current build of such
+  a release. Indirect Go modules moved only where a direct one requires it,
+  but for puddle 2.2.4, pgx's connection pool, and xz 0.5.18.
+  - Go 1.27.5, for GO-2026-7052, GO-2026-7038 and GO-2026-7037, which
+    govulncheck reports when run with Go 1.27.4.
+  - PostgreSQL 17.12 to 18.7, in CI and both Compose stacks, and the only
+    major version pulsar supports from here on (`docs/operations.md`): 19
+    has had only its first release, and pgx v5.13.0 names 14 to 18 for its
+    tests.
+  - golangci-lint 2.15.0 to 2.16.0, whose newer gosec reports G706, log
+    injection, where `serverError` logs a failure. The message is one of two
+    constants and slog's handlers escape the error, so it is a false
+    positive, suppressed on that line.
+  - ShellCheck 0.11.0 to 0.12.0, govulncheck 1.10.0 to 1.11.0, shfmt 3.14.1
+    to 3.15.0, Prettier 3.10.1 to 3.10.3 and pnpm 12.24.0 to 12.29.0.
+  - The Go modules golang.org/x/crypto 0.62.0 and, in the examples, go-oidc
+    3.22.0.
+  - The actions setup-node 7.2.0, codeql-action 4.39.7 and
+    claude-code-action 1.0.298; and httpx 0.29.0, idna 3.22, pyparsing
+    3.3.4 and a newer build of the Python image, for the conformance runner.
+  - Left: the conformance suite, whose v5.3.6 is not yet seven days old
+    (#131), and the MongoDB it names; Python 3.13, for which
+    `requirements.txt` lists every dependency; Node.js 24; and cel-go
+    0.31.0, the newest release that sqlc can use, since later ones are
+    published as `cel.dev/cel-go`.

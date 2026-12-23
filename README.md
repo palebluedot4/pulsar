@@ -52,7 +52,7 @@ implements is quoted under an ID, and a test cites the IDs it proves.
 
 ## Quickstart
 
-With Go, openssl and a PostgreSQL database named `pulsar`:
+With Go, openssl and a PostgreSQL 18 database named `pulsar`:
 
 ```sh
 # Once per database; every later start needs the same value.
@@ -155,7 +155,7 @@ but Dependabot's records what its reviews found, fixed and left unchanged.
 ## Verifying it
 
 Install Go, Node.js, pnpm, jq and Claude Code. Set
-`PULSAR_TEST_DATABASE_URL` to a PostgreSQL server, for a role that may
+`PULSAR_TEST_DATABASE_URL` to a PostgreSQL 18 server, for a role that may
 create databases. Then:
 
 ```sh

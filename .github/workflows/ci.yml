@@ -18,12 +18,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
-    # The real PostgreSQL the tests need. Same major version as Postgres.app
-    # locally; the tag says which release, the digest is what is pulled.
+    # The real PostgreSQL the tests need, of the one major version pulsar
+    # supports (docs/operations.md), and the same image as both Compose
+    # stacks; the tag says which release, the digest is what is pulled.
     # Bumped by hand, with a changelog entry in docs/harness.md.
     services:
       postgres:
-        image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         env:
           # A throwaway server reachable only from this job, so trust
           # authentication, and no password in this file.
@@ -51,7 +52,7 @@ jobs:
       # Reads the pnpm version from package.json's packageManager field.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
