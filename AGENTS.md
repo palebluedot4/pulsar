@@ -109,8 +109,7 @@ it changes (sandbox settings, for example, in `docs/harness.md`).
    the commits not yet pushed too, and commit the fixes. Do this at most
    twice, for three rounds in all. If the last still reports one, stop and
    ask the maintainer, who decides: rework or split the change, record why
-   the finding stays, or open an issue to track it, but not for a security
-   problem this change causes.
+   the finding stays, or open an issue for what this change did not cause.
 5. When `make verify` passes, push once, so that CI does not run for each
    round. Then answer each thread and resolve it, and see that CI passes on
    the last commit.

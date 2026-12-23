@@ -49,14 +49,7 @@ func newFormatHook(t *testing.T) *formatHook {
 // write creates name, a path relative to the project, with content.
 func (h *formatHook) write(name, content string) string {
 	h.t.Helper()
-	path := filepath.Join(h.project, name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		h.t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		h.t.Fatal(err)
-	}
-	return path
+	return writeFile(h.t, h.project, name, content)
 }
 
 func (h *formatHook) fake(path string) {

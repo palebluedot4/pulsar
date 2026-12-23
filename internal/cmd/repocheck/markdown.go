@@ -20,10 +20,11 @@ var (
 	inlineLink    = regexp.MustCompile(`\]\(\s*<?([^)\s>]+)`)
 	referenceLink = regexp.MustCompile(`(?m)^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)`)
 
-	// A path in a code span: words and dots between slashes, ending in a
-	// slash, as a directory is written here, or in a file name extension. An
-	// import path such as testing/synctest ends in neither.
-	documentedPath = regexp.MustCompile("`([\\w.-]+(?:/[\\w.-]+)*(?:/|\\.(?:go|json|jsonc|md|mod|sh|yaml|yml)))`")
+	// What may be a path in a code span: words and dots between slashes.
+	pathLike = regexp.MustCompile("`([\\w.-]+(?:/[\\w.-]+)*/?)`")
+	// The end of one that is a path wherever it starts: the slash a
+	// directory is written with here, or a file name extension.
+	pathEnd = regexp.MustCompile(`(?:/|\.(?:go|json|jsonc|md|mod|sh|sql|yaml|yml))$`)
 )
 
 // checkPaths checks the paths named in the instructions agents act on.
@@ -34,8 +35,13 @@ func (r *repository) checkPaths() {
 			continue
 		}
 		src := withoutFences(r.sources[name])
-		for _, m := range documentedPath.FindAllStringSubmatchIndex(src, -1) {
-			if p := src[m[2]:m[3]]; !r.exists[path.Clean(p)] {
+		for _, m := range pathLike.FindAllStringSubmatchIndex(src, -1) {
+			p := src[m[2]:m[3]]
+			// One such as testing/synctest, whose first directory is not
+			// here, is an import path.
+			dir, _, nested := strings.Cut(p, "/")
+			isPath := pathEnd.MatchString(p) || nested && r.exists[dir]
+			if isPath && !r.exists[path.Clean(p)] {
 				r.report("%s: %s does not exist", position(name, src, m[2]), p)
 			}
 		}

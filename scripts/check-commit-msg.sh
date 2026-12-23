@@ -19,6 +19,9 @@
 # <version> to <version>", and neither its case nor its length can be
 # configured (docs/harness.md). The type and the trailing period are still
 # checked.
+#
+# Exit status: 0 if the header passes, 1 if it does not, 2 for an option it
+# does not know.
 
 set -euo pipefail
 
