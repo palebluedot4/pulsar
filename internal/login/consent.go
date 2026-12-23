@@ -162,10 +162,12 @@ func WriteConsentPage(w http.ResponseWriter, p ConsentPage) error {
 // and its body the decision, allow or deny, and the Subject of the
 // End-User the page was shown for. The decision is recorded in the Login
 // Session for that request (see [Interaction]), if that End-User is still
-// the one signed in, and the browser is sent on to continuePath with the
-// same query, where the authorization endpoint acts on it. Otherwise
-// nothing is recorded, and the authorization endpoint asks again, or
-// sends a browser without a Login Session to log in.
+// the one signed in and no other request changes the Login Session
+// meanwhile, and the browser is sent on to continuePath with the same
+// query, where the authorization endpoint acts on it. Otherwise nothing is
+// recorded, and the authorization endpoint acts on what the other request
+// recorded, asks again, or sends a browser without a Login Session to log
+// in.
 //
 // The form refuses cross-origin submissions, through
 // [http.CrossOriginProtection], so that another site cannot decide for an
@@ -202,7 +204,9 @@ func (h *consentHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if u, ok := h.sessions.endUser(r); ok && u.Subject == r.PostForm.Get(endUserField) {
 		h.sessions.decide(r, r.URL.RawQuery, decision)
 	}
-	if err := h.sessions.save(w, r); err != nil {
+	// Whether or not the decision was recorded, the authorization endpoint
+	// finds what is.
+	if _, err := h.sessions.save(r); err != nil {
 		h.fail(w, r, err)
 		return
 	}

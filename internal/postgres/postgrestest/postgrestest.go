@@ -260,6 +260,30 @@ func Hold(tb testing.TB, databaseURL, statement string) (release func()) {
 	return release
 }
 
+// blockedWait bounds how long WaitBlocked waits.
+const blockedWait = 10 * time.Second
+
+// WaitBlocked returns once n backends of the database behind pool wait for
+// a lock, which the test holds, so that a test of statements that run at
+// once knows that each has reached the lock before it lets them go on. It
+// fails the test if fewer do within 10 seconds. It waits on the real
+// clock, so it must not be called in a testing/synctest bubble, which
+// cannot tell a goroutine waiting for PostgreSQL from one still running.
+func WaitBlocked(tb testing.TB, pool *pgxpool.Pool, n int) {
+	tb.Helper()
+	ctx, cancel := context.WithTimeout(tb.Context(), blockedWait)
+	defer cancel()
+	for blocked := 0; ; time.Sleep(5 * time.Millisecond) {
+		err := pool.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Scan(&blocked)
+		if err != nil {
+			tb.Fatalf("postgrestest: WaitBlocked(%d): %d backends wait for a lock: %v", n, blocked, err)
+		}
+		if blocked >= n {
+			return
+		}
+	}
+}
+
 func serverURL(tb testing.TB) *url.URL {
 	tb.Helper()
 	raw := os.Getenv(envURL)

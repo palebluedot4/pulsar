@@ -11,10 +11,20 @@ import (
 )
 
 const deleteForgottenTargets = `-- name: DeleteForgottenTargets :exec
-DELETE FROM login_attempts
-WHERE delete_after <= $1
+WITH due AS MATERIALIZED (
+    SELECT d.target
+    FROM login_attempts d
+    WHERE d.delete_after <= $1
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM login_attempts a
+USING due
+WHERE a.target = due.target
 `
 
+// Skips a row another transaction has locked, so that the deletion never
+// waits for one while it holds others; the next run deletes it, if it is
+// still due.
 func (q *Queries) DeleteForgottenTargets(ctx context.Context, now time.Time) error {
 	_, err := q.db.Exec(ctx, deleteForgottenTargets, now)
 	return err

@@ -86,7 +86,8 @@ func (p *Provider) HandleLogout() http.Handler {
 
 // askToLogout saves session and shows the page that asks the End-User to
 // confirm req, for the End-User session signs in, or for no one, if known;
-// for whoever is signed in when it is answered otherwise.
+// for whoever is signed in when it is answered otherwise. If session has
+// just ended, it signs no one in.
 func (p *Provider) askToLogout(w http.ResponseWriter, r *http.Request, req logoutRequest, session *login.LogoutSession, known bool) {
 	page := login.LogoutPage{
 		Action:  LogoutConfirmationPath(p.issuer),
@@ -96,12 +97,13 @@ func (p *Provider) askToLogout(w http.ResponseWriter, r *http.Request, req logou
 	if req.client != nil {
 		page.ClientID = req.client.ID
 	}
-	if u, ok := session.EndUser(); ok && known {
-		page.Subject, page.Username = u.Subject, u.Username
-	}
-	if err := session.Save(w); err != nil {
+	live, err := session.Save()
+	if err != nil {
 		p.logoutFailed(w, r, err)
 		return
+	}
+	if u, ok := session.EndUser(); ok && live && known {
+		page.Subject, page.Username = u.Subject, u.Username
 	}
 	if err := login.WriteLogoutPage(w, page); err != nil {
 		p.logoutFailed(w, r, err)
@@ -154,15 +156,20 @@ func (p *Provider) HandleLogoutConfirmation() http.Handler {
 			return
 		}
 		signedOut := form.Confirmed || subject == ""
+		if !signedOut {
+			live, err := session.Save()
+			if err != nil {
+				p.logoutFailed(w, r, err)
+				return
+			}
+			signedOut = !live
+		}
 		if signedOut {
 			// With no Login Session, this clears a cookie for one that ended.
-			err = session.End(w) //nolint:contextcheck // End uses the context of r, which LogoutSession keeps.
-		} else {
-			err = session.Save(w)
-		}
-		if err != nil {
-			p.logoutFailed(w, r, err)
-			return
+			if err := session.End(w); err != nil { //nolint:contextcheck // End uses the context of r, which LogoutSession keeps.
+				p.logoutFailed(w, r, err)
+				return
+			}
 		}
 		if req.redirectURI != "" {
 			// 303, so that the browser retrieves it by GET, as RFC 9700 §4.12

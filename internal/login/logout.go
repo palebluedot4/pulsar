@@ -171,11 +171,11 @@ func (l *LogoutSession) EndUser() (*registry.EndUser, bool) {
 	return l.sessions.endUser(l.r)
 }
 
-// Save stores the Login Session, as a request that does not end it does,
-// and writes its cookie to w. It must be called before anything of the
-// response is written.
-func (l *LogoutSession) Save(w http.ResponseWriter) error {
-	return l.sessions.save(w, l.r)
+// Save moves the Login Session's idle expiry, as a request that does not
+// end it does. It reports false if the Login Session has ended since it was
+// loaded, so that no one is signed in after all.
+func (l *LogoutSession) Save() (bool, error) {
+	return l.sessions.save(l.r)
 }
 
 // End deletes the Login Session, if there is one, and writes to w a cookie

@@ -112,10 +112,12 @@ func (l *Limiter) target(kind, name string) Target {
 // Retry-After states it.
 func (l *Limiter) Attempt(ctx context.Context, target Target) (time.Duration, error) {
 	var wait time.Duration
-	err := pgx.BeginFunc(ctx, l.db, func(tx pgx.Tx) error {
+	err := pgx.BeginTxFunc(ctx, l.db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		q := queries.New(tx)
 		// The row stays locked until the transaction ends, so that
-		// attempts at one Target are counted one at a time.
+		// attempts at one Target are counted one at a time. Under read
+		// committed, one that waited for the lock reads the count the last
+		// one left; a stricter level would fail it instead.
 		row, err := q.LockTarget(ctx, queries.LockTargetParams{Target: target.mac, Now: time.Now()})
 		if err != nil {
 			return err

@@ -2,6 +2,8 @@ package guessing_test
 
 import (
 	"bytes"
+	"context"
+	"net/url"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -192,6 +194,55 @@ func TestAttemptsAtOnce(t *testing.T) {
 			t.Errorf("waits of 10 attempts at once after 4 mismatch (-want +got):\n%s", diff)
 		}
 	})
+}
+
+// REQ-OAUTH-45: an attempt made while another at the same Target is being
+// counted waits for it, and counts on from it, whatever isolation level
+// the server gives a transaction by default.
+func TestAttemptWaitsForAnother(t *testing.T) {
+	t.Parallel()
+
+	u, err := url.Parse(postgrestest.NewDatabase(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("default_transaction_isolation", "serializable")
+	u.RawQuery = q.Encode()
+	pool := postgrestest.Open(t, u.String())
+	l := guessing.New(pool, []byte("secret"))
+	alice := l.EndUser(subject)
+	attemptFree(t, l, alice, 1)
+
+	// The other attempt, in progress: it has counted, and not yet
+	// committed.
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.WithoutCancel(t.Context())) //nolint:errcheck // After Commit it does nothing; before, the test has failed.
+	if _, err := tx.Exec(t.Context(), "UPDATE login_attempts SET attempts = attempts + 1"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := l.Attempt(t.Context(), alice)
+		done <- err
+	}()
+	postgrestest.WaitBlocked(t, pool, 1)
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("Attempt() after waiting for another error = %v", err)
+	}
+	var attempts int
+	if err := pool.QueryRow(t.Context(), "SELECT attempts FROM login_attempts").Scan(&attempts); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 3 {
+		t.Errorf("attempts counted = %d, want 3", attempts)
+	}
 }
 
 // What a username's attempts are counted against is stored as an HMAC,

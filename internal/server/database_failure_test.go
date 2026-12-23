@@ -97,7 +97,7 @@ func TestAuthorizationDatabaseFailure(t *testing.T) {
 		{
 			name:      "Login Session not saved",
 			before:    signedInWithConsent,
-			breakStep: failOn("INSERT", "login_sessions"),
+			breakStep: failOn("UPDATE", "login_sessions"),
 			request:   authorizeAgain,
 		},
 		{
@@ -258,9 +258,9 @@ func TestLogoutDatabaseFailure(t *testing.T) {
 		breakStep breakStep
 	}{
 		{name: "Login Session not read", breakStep: hold(lockLoginSessions)},
-		{name: "Login Session not saved", breakStep: failOn("INSERT", "login_sessions")},
+		{name: "Login Session not saved", breakStep: failOn("UPDATE", "login_sessions")},
 		{name: "Login Session not read for the confirmation", answer: confirmLogout, breakStep: hold(lockLoginSessions)},
-		{name: "Login Session not saved for staying signed in", answer: declineLogout, breakStep: failOn("INSERT", "login_sessions")},
+		{name: "Login Session not saved for staying signed in", answer: declineLogout, breakStep: failOn("UPDATE", "login_sessions")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -304,4 +304,58 @@ func TestLogoutNotEnded(t *testing.T) {
 		t.Errorf("confirmed logout whose Login Session is not ended: status = %d, want %d; Location %q", resp.status, http.StatusInternalServerError, resp.header.Get("Location"))
 	}
 	wantSignedIn(t, b, "after a logout whose Login Session was not ended")
+}
+
+// The login page, a login and the consent form get 500, and set no cookie,
+// when what they need cannot be read or stored: a login is neither let
+// through uncounted nor said to have succeeded, and a decision not
+// recorded is not said to be, by the redirect that follows one that is. It
+// cites no requirement: no specification in scope says how these pages
+// answer a failure of pulsar's own.
+func TestLoginDatabaseFailure(t *testing.T) {
+	t.Parallel()
+
+	getPage := func(b *browser) func() response { return b.get }
+	login := func(b *browser) func() response {
+		return func() response { return b.login("bob", bobPassword, nil) }
+	}
+	consent := func(b *browser) func() response {
+		b.t.Helper()
+		page := parseConsentPage(b.t, b.authorize(http.MethodGet, requestWith(url.Values{"prompt": {"consent"}})))
+		return func() response { return b.submitConsent(page, url.Values{"decision": {"allow"}}, nil) }
+	}
+	tests := []struct {
+		name string
+		// setUp takes the steps before the one that fails, in the browser
+		// b, signed in as alice, and returns a func that sends the request
+		// whose step fails.
+		setUp     func(b *browser) (send func() response)
+		breakStep breakStep
+	}{
+		{name: "login page, Login Session not read", setUp: getPage, breakStep: hold(lockLoginSessions)},
+		{name: "login page, Login Session not extended", setUp: getPage, breakStep: failOn("UPDATE", "login_sessions")},
+		{name: "login, attempt not counted", setUp: login, breakStep: failOn("INSERT", "login_attempts")},
+		{name: "login, attempts not forgotten", setUp: login, breakStep: failOn("DELETE", "login_attempts")},
+		{name: "login, Login Session not read", setUp: login, breakStep: hold(lockLoginSessions)},
+		{name: "login, Login Session replaced not ended", setUp: login, breakStep: failOn("DELETE", "login_sessions")},
+		{name: "login, Login Session not stored", setUp: login, breakStep: failOn("INSERT", "login_sessions")},
+		{name: "consent form, Login Session not read", setUp: consent, breakStep: hold(lockLoginSessions)},
+		{name: "consent form, decision not stored", setUp: consent, breakStep: failOn("UPDATE", "login_sessions")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			handler, databaseURL := newFailingFlowHandler(t)
+			b, _ := signedInWithHint(t, handler)
+			send := tt.setUp(b)
+			tt.breakStep(t, databaseURL)
+			resp := send()
+			if want := http.StatusText(http.StatusInternalServerError) + "\n"; resp.status != http.StatusInternalServerError || resp.body != want {
+				t.Errorf("status = %d, body %q; want %d and %q alone", resp.status, resp.body, http.StatusInternalServerError, want)
+			}
+			if got := resp.header.Values("Set-Cookie"); len(got) != 0 {
+				t.Errorf("the response sets cookies %q, want none", got)
+			}
+		})
+	}
 }

@@ -368,8 +368,9 @@ are those of `private_key_jwt`.
 - REQ-CORE-33 (§9, `jti`): "These tokens MUST only be used once, unless
   conditions for reuse were negotiated between the parties [...]"
 
-  None are negotiated. A `jti` is kept per Client until its assertion's
-  `exp`, after which the assertion is refused for its `exp` alone.
+  None are negotiated. A `jti` is kept per Client until a minute after its
+  assertion's `exp`, by when every replica whose clock is less than a
+  minute behind refuses the assertion for its `exp` alone.
 
 - REQ-CORE-34 (§9, `exp`): "Expiration time on or after which the JWT MUST
   NOT be accepted for processing."

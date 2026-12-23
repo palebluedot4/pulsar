@@ -14,33 +14,110 @@ import (
 // store keeps scs's sessions in PostgreSQL, as the scs.CtxStore that scs
 // calls in preference to its Store methods.
 //
-// It stands in for scs's own pgxstore, which compares each session's
-// expiry with the database's current_timestamp. pulsar computes every
-// time in Go and passes it to SQL (#11), so that testing/synctest can
-// move the clock past a Login Session's idle and absolute limits; the
-// database's clock would ignore it. pgxstore also deletes ended sessions
-// from a goroutine of its own; here pulsar's periodic task does, through
-// DeleteEndedSessions.
+// It stands in for scs's own pgxstore, which differs in three ways:
+//
+//   - It compares each session's expiry with the database's
+//     current_timestamp. pulsar computes every time in Go and passes it to
+//     SQL (#11), so that testing/synctest can move the clock past a Login
+//     Session's idle and absolute limits; the database's clock would
+//     ignore it.
+//   - It has one statement for every save, which creates the session if it
+//     is not there. scs does not tell a store whether a session is new, so
+//     the store keeps, in the request's context, the one it found (stored):
+//     only a session it did not find is inserted, and one it found is
+//     updated, if it is still there and as it was found.
+//   - It deletes ended sessions from a goroutine of its own; here pulsar's
+//     periodic task does, through DeleteEndedSessions.
 type store struct {
 	queries *queries.Queries
+}
+
+// errStale is returned by CommitCtx and extend for a session that is no
+// longer as the request found it: it has ended, or, by CommitCtx, another
+// request has changed it since.
+var errStale = errors.New("login: the Login Session has ended or changed")
+
+// stored is the session a request found in the store, if it found one.
+type stored struct {
+	token   string // as the store keeps it, or "" if none was found
+	version int64
+}
+
+type storedKey struct{}
+
+// withStored returns ctx with a place for FindCtx to note the session it
+// finds, for CommitCtx and extend to read.
+func withStored(ctx context.Context) context.Context {
+	return context.WithValue(ctx, storedKey{}, new(stored))
+}
+
+// storedIn returns the session FindCtx found under ctx, which withStored
+// returned or which derives from it.
+func storedIn(ctx context.Context) *stored {
+	return ctx.Value(storedKey{}).(*stored)
+}
+
+// idleExpiry returns when a session whose absolute limit is deadline ends
+// if this request, made now, is its last.
+func idleExpiry(deadline time.Time) time.Time {
+	idle := time.Now().Add(idleTimeout)
+	if idle.Before(deadline) {
+		return idle
+	}
+	return deadline
 }
 
 // FindCtx returns the data of the session whose token is token, if it has
 // not ended by pulsar's clock.
 func (s *store) FindCtx(ctx context.Context, token string) ([]byte, bool, error) {
-	data, err := s.queries.FindLoginSession(ctx, queries.FindLoginSessionParams{Token: token, Now: time.Now()})
+	row, err := s.queries.FindLoginSession(ctx, queries.FindLoginSessionParams{Token: token, Now: time.Now()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
-	return data, true, nil
+	*storedIn(ctx) = stored{token: token, version: row.Version}
+	return row.Data, true, nil
 }
 
-// CommitCtx stores a session's data, replacing any stored under token.
-func (s *store) CommitCtx(ctx context.Context, token string, data []byte, expiry time.Time) error {
-	return s.queries.CommitLoginSession(ctx, queries.CommitLoginSessionParams{Token: token, Data: data, Expiry: expiry})
+// CommitCtx stores a session's data, and its expiry, which idleExpiry
+// computes from deadline, its absolute limit. A session under another
+// token than the one the request found, as a login gives it, is new. The
+// one found is changed, or, if it is no longer as it was found, left as it
+// is, and the error is errStale.
+func (s *store) CommitCtx(ctx context.Context, token string, data []byte, deadline time.Time) error {
+	found := storedIn(ctx)
+	if token != found.token {
+		return s.queries.InsertLoginSession(ctx, queries.InsertLoginSessionParams{Token: token, Data: data, Expiry: idleExpiry(deadline)})
+	}
+	n, err := s.queries.ChangeLoginSession(ctx, queries.ChangeLoginSessionParams{
+		Token:   token,
+		Version: found.version,
+		Data:    data,
+		Expiry:  idleExpiry(deadline),
+	})
+	return staleIfNone(n, err)
+}
+
+// extend moves the idle expiry of the session the request found, whose
+// absolute limit is deadline, and changes nothing else. If the session has
+// ended, the error is errStale.
+func (s *store) extend(ctx context.Context, deadline time.Time) error {
+	n, err := s.queries.ExtendLoginSession(ctx, queries.ExtendLoginSessionParams{
+		Token:  storedIn(ctx).token,
+		Expiry: idleExpiry(deadline),
+	})
+	return staleIfNone(n, err)
+}
+
+// staleIfNone returns err, or errStale if a statement without an error
+// affected no row.
+func staleIfNone(rows int64, err error) error {
+	if err == nil && rows == 0 {
+		return errStale
+	}
+	return err
 }
 
 // DeleteCtx deletes a session, if it exists.
@@ -60,11 +137,11 @@ func DeleteEndedSessions(ctx context.Context, pool *pgxpool.Pool, now time.Time)
 // scs never calls them, since store has the methods that take a context.
 
 func (s *store) Find(token string) ([]byte, bool, error) {
-	return s.FindCtx(context.Background(), token)
+	return s.FindCtx(withStored(context.Background()), token)
 }
 
-func (s *store) Commit(token string, data []byte, expiry time.Time) error {
-	return s.CommitCtx(context.Background(), token, data, expiry)
+func (s *store) Commit(token string, data []byte, deadline time.Time) error {
+	return s.CommitCtx(withStored(context.Background()), token, data, deadline)
 }
 
 func (s *store) Delete(token string) error {
