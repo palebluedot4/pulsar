@@ -3,8 +3,9 @@
 # verified against its sha256, and each Python package, with every one of
 # its dependencies, against the hash in requirements.txt.
 #
-# The base image is pinned by tag and digest, and bumped by hand with a
-# changelog entry in docs/harness.md, as the suite's own images are.
+# The base image is pinned by tag and digest. requirements.txt holds wheels
+# for its Python minor version, so Dependabot proposes only patch releases of
+# it (docs/harness.md, Versions).
 
 FROM python:3.13.18-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
 
