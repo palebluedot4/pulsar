@@ -292,7 +292,7 @@ func withEndpoint(r *http.Request, name string) *http.Request {
 // ctx holds (withEndpoint), and returns the answer to the request.
 func (p *Provider) serverError(ctx context.Context, err error) *tokenError {
 	name, _ := ctx.Value(endpointKey{}).(string)
-	p.logger.ErrorContext(ctx, name, "error", err)
+	p.logger.ErrorContext(ctx, name, "error", err) //nolint:gosec // G706: the name is a constant of this package, and slog's handlers escape the error.
 	return &tokenError{status: http.StatusInternalServerError, Code: errServerError}
 }
 
