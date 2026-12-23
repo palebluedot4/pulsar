@@ -52,7 +52,7 @@ stop, since Kubernetes takes it out of its Services' endpoints
 [while it is already shutting down](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/).
 Have a `preStop` hook wait 5 seconds first. The `sleep` action does it without
 a shell, which pulsar's image does not have, and is
-[stable since Kubernetes 1.34](https://github.com/kubernetes/website/blob/main/content/en/docs/reference/command-line-tools-reference/feature-gates/PodLifecycleSleepAction.md):
+[stable since Kubernetes 1.34](https://github.com/kubernetes/website/blob/1f2ee104/content/en/docs/reference/command-line-tools-reference/feature-gates/PodLifecycleSleepAction.md):
 
 ```yaml
 lifecycle:
@@ -65,7 +65,9 @@ The hook's time
 [counts against `terminationGracePeriodSeconds`](https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/),
 30 seconds by default. The hook, the ten seconds for requests and up to about
 15 to close connections to a database that does not answer just fit in it, so
-raise it if the hook waits longer.
+raise it if the hook waits longer. A replica that loses the database while it
+migrates may take about a minute to stop; nothing is lost if it is killed
+first, since PostgreSQL releases the migration lock when the connection ends.
 
 **Amazon ECS.** With a load balancer that checks `/readyz`, set the service's
 [`healthCheckGracePeriodSeconds`](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_CreateService.html)

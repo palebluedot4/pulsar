@@ -27,7 +27,7 @@ password from the password file.
 [pgxpool](https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool#ParseConfig), such
 as `?pool_max_conns=20` at the end of a URL. pulsar sets one default of its
 own: each replica opens at most 10 connections, where pgxpool would follow the
-host's CPU count. The rest are pgxpool's.
+host's CPU count, from 4 up. The rest are pgxpool's.
 
 Choose `pool_max_conns` so that the replicas' pools together stay below
 PostgreSQL's `max_connections`, 100 by default, less the connections it
