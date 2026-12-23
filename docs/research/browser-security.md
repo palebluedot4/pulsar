@@ -1,22 +1,20 @@
 # Browser security: the pages, their headers and the Login Session
 
-Surveyed 2026-12-23. It asks whether the pages pulsar serves (login,
-consent, logout and the `form_post` page), the headers on its responses and
-its Login Session follow current guidance, and what, if anything, should
-change. The code decided these things in `internal/login/`,
-`internal/oidc/formpost.go`, `internal/oidc/logout.go` and
-`internal/server/`, and no survey supported them until now. #122 decided how
-a Login Session is stored, #123 decides the headers, and #126 what the
-documentation says of the lifetimes.
+Surveyed 2026-12-23. It asks whether the pages pulsar serves (login, consent,
+logout and the `form_post` page), the headers on its responses and its Login
+Session follow current guidance, and what, if anything, should change. The
+code decided these things in `internal/login/`, `internal/oidc/formpost.go`,
+`internal/oidc/logout.go` and `internal/server/`, and no survey supported them
+until now. #122 decided how a Login Session is stored, #123 decided the
+headers, and #126 decides what the documentation says of the lifetimes.
 
-The code was read at commit `452d652`; what #122 changed since is noted
-where it applies. The guidance is RFC 9700, OWASP ASVS
-5.0.0 (tag `v5.0.0_release`, the latest stable version), the OWASP Cheat
-Sheet Series at commit `43afc3e6`, NIST SP 800-63B-4, the cookie
-specification at `draft-ietf-httpbis-rfc6265bis-22`, CSP Level 3 (Working
-Draft of 8 December 2026) and Go 1.27.5's `net/http`. Four providers were
-read in source: Keycloak 26.8.4, Authelia v4.39.28, Dex v2.46.1 and Zitadel
-v4.23.2. Anything not confirmed is marked **UNVERIFIED**.
+The code was read at commit `452d652`; what #122 and #123 changed since is
+noted where it applies. The guidance is RFC 9700, OWASP ASVS 5.0.0 (tag
+`v5.0.0_release`, the latest stable version), the OWASP Cheat Sheet Series at
+commit `43afc3e6`, NIST SP 800-63B-4, the cookie specification at
+`draft-ietf-httpbis-rfc6265bis-22`, CSP Level 3 (Working Draft of 8 December 2026) and Go 1.27.5's `net/http`. Four providers were read in source: Keycloak
+26.8.4, Authelia v4.39.28, Dex v2.46.1 and Zitadel v4.23.2. Anything not
+confirmed is marked **UNVERIFIED**.
 
 How much each source binds differs. RFC 9700 is pulsar's security baseline.
 ASVS is not among the authorities `AGENTS.md` lists; it is the most precise
@@ -25,16 +23,16 @@ minimum, L3 the most. NIST's document binds United States federal services.
 
 ## What pulsar has today
 
-| Matter               | Today                                                                                                                                                                                                              |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Cookie               | `__Host-pulsar-session`, `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, with `Max-Age` and `Expires` of 10 hours, set only by a login; until #122, of 30 minutes, renewed by each request that loaded the session |
-| Session              | In PostgreSQL, under a hash of the token; ends after 30 minutes idle and 10 hours at most; a new token at every login; the row deleted at logout                                                                   |
-| Page headers         | `Cache-Control: no-store`, `X-Frame-Options: DENY`, and a CSP of `default-src 'none'; frame-ancestors 'none'`, to which `form_post` adds the hash of its one script                                                |
-| Cross-origin posts   | Refused by `http.CrossOriginProtection` on the login, consent and logout forms                                                                                                                                     |
-| Redirects after post | 303                                                                                                                                                                                                                |
-| Token responses      | `Cache-Control: no-store`                                                                                                                                                                                          |
-| Login form           | `autocomplete="username"` and `autocomplete="current-password"`, a password field that allows pasting, one form that navigates when submitted                                                                      |
-| Not sent             | `Referrer-Policy`, `Strict-Transport-Security`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, CSP `base-uri`; `X-Content-Type-Options` except where `http.Error` sets it                                     |
+| Matter               | Today                                                                                                                                                                                                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Cookie               | `__Host-pulsar-session`, `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, with `Max-Age` and `Expires` of 10 hours, set only by a login; until #122, of 30 minutes, renewed by each request that loaded the session                                                 |
+| Session              | In PostgreSQL, under a hash of the token; ends after 30 minutes idle and 10 hours at most; a new token at every login; the row deleted at logout                                                                                                                   |
+| Page headers         | `Cache-Control: no-store`, `X-Frame-Options: DENY`, and a CSP of `default-src 'none'; frame-ancestors 'none'`, to which `form_post` adds the hash of its one script; since #123, also `base-uri 'none'`, a `Referrer-Policy` and `X-Content-Type-Options: nosniff` |
+| Cross-origin posts   | Refused by `http.CrossOriginProtection` on the login, consent and logout forms                                                                                                                                                                                     |
+| Redirects after post | 303                                                                                                                                                                                                                                                                |
+| Token responses      | `Cache-Control: no-store`                                                                                                                                                                                                                                          |
+| Login form           | `autocomplete="username"` and `autocomplete="current-password"`, a password field that allows pasting, one form that navigates when submitted                                                                                                                      |
+| Not sent             | `Referrer-Policy`, `Strict-Transport-Security`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, CSP `base-uri`; `X-Content-Type-Options` except where `http.Error` sets it. Since #123 only the second to fourth are not                                       |
 
 ## Findings
 
@@ -73,7 +71,9 @@ one it read, and if no row changes, the request is answered, or started again,
 as from a browser that is signed out. `TestLoginSessionEndsDuringRequest` in
 `internal/server/` ends a Login Session while each of six requests uses it.
 
-### Three headers ASVS asks for are missing
+### Three headers ASVS asks for were missing
+
+Added in #123, with the values recommended below.
 
 These are from ASVS
 [V3](https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x12-V3-Web-Frontend-Security.md),
@@ -204,13 +204,14 @@ is in the RFC Editor's final review and not yet an RFC, so cite the draft.
 - **Framing by chosen origins.** RFC 9700 §4.16 says servers "SHOULD allow
   administrators to configure allowed origins for particular clients". pulsar
   lets no origin frame it, which is stricter; no Client here needs a frame.
+  #123 recorded this as a departure (REQ-BCP-28).
 - **CSP reporting** (3.4.7, L3). It needs a collector.
 - **A button that shows the password.** NIST §3.1.1.2 says verifiers "SHOULD
   offer" it; it needs a script on a page whose policy allows none.
 
 ## What this means for pulsar
 
-These are recommendations for the maintainer, not decisions. Nothing here
+These were recommendations for the maintainer, not decisions. Nothing here
 breaks a MUST of RFC 9700: its §4.16 on clickjacking and §4.12 on 307
 redirects are both met.
 
@@ -226,7 +227,8 @@ redirects are both met.
 2. **Send the three headers** (3.4.3 to 3.4.5, L2): `base-uri 'none'` in both
    policies, `Referrer-Policy: strict-origin-when-cross-origin` on the pages,
    and `nosniff` on every response, from one wrapper in `internal/server/`.
-   The tests there that compare whole policies change with them.
+   The tests there that compare whole policies change with them. Done in
+   #123.
 3. **Write down what is already decided** (7.1.1, 7.1.2, L2; 3.4.1, L1): in
    `docs/behavior.md`, why 30 minutes and 10 hours, and that concurrent Login
    Sessions are not limited; in `docs/operations.md`, that whoever terminates

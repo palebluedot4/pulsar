@@ -1,19 +1,19 @@
 # Lifetimes: what pulsar's are, and the reason for each
 
-Surveyed 2026-12-23. It asks whether the lifetimes pulsar gives what it
-issues and keeps are sound, and what reason should be recorded for each:
-OWASP ASVS asks for some of those reasons, and `docs/behavior.md` gives
-values without them. #126 decides what `docs/behavior.md` records, and #123
-what the consent page and `docs/requirements/` say.
+Surveyed 2026-12-23. It asks whether the lifetimes pulsar gives what it issues
+and keeps are sound, and what reason should be recorded for each: OWASP ASVS
+asks for some of those reasons, and `docs/behavior.md` gives values without
+them. #126 decides what `docs/behavior.md` records, and #123 decided what the
+consent page and `docs/requirements/` say.
 
-The code was read at commit `452d652`; what #122 changed since is noted
-where it applies. The guidance is RFC 6749, 6819, 7523,
-9068 and 9700, OpenID Connect Core 1.0, NIST SP 800-63B-4 and SP 800-57 Part
-1 Rev. 5, and OWASP ASVS 5.0.0. Providers were read in source at Keycloak
-26.8.4, Ory Hydra v26.2.0, Zitadel v4.23.2, Dex v2.46.1, Authelia v4.39.28
-and authentik 2026.11.1, and in documentation for Auth0, Okta and Microsoft
-Entra ID. Values are defaults; most can be configured. Anything not
-confirmed is marked **UNVERIFIED**.
+The code was read at commit `452d652`; what #122 and #123 changed since is
+noted where it applies. The guidance is RFC 6749, 6819, 7523, 9068 and 9700,
+OpenID Connect Core 1.0, NIST SP 800-63B-4 and SP 800-57 Part 1 Rev. 5, and
+OWASP ASVS 5.0.0. Providers were read in source at Keycloak 26.8.4, Ory Hydra
+v26.2.0, Zitadel v4.23.2, Dex v2.46.1, Authelia v4.39.28 and authentik
+2026.11.1, and in documentation for Auth0, Okta and Microsoft Entra ID. Values
+are defaults; most can be configured. Anything not confirmed is marked
+**UNVERIFIED**.
 
 Not repeated here: the Login Session's cookie
 ([browser security](browser-security.md)), rotation and reuse of refresh
@@ -149,14 +149,14 @@ tokens as much as Consents:
 
 - Core §16.18: "The Authorization Server SHOULD provide a mechanism for the
   End-User to revoke Access Tokens and Refresh Tokens granted to a Client."
-  `docs/requirements/` does not quote this clause, so the departure is not
-  recorded.
+  `docs/requirements/` did not quote this clause, so the departure was not
+  recorded. Since #123 it is, as REQ-CORE-70.
 - ASVS 10.7.3 (L2) wants the user able to "review, modify, and revoke
   consents", and 10.4.9 (L2) to revoke refresh tokens in the server's own
   interface.
 - ASVS 10.7.2 (L2) wants the consent page to show "the lifetime of these
-  authorizations". pulsar's line for offline access says what it allows, not
-  that it lasts up to 30 days.
+  authorizations". pulsar's line for offline access said what it allows, not
+  that it lasts up to 30 days. Since #123 it says both.
 
 What limits the harm is what a Consent does. It only spares a signed-in
 End-User the consent page, for a confidential Client and scopes they allowed
@@ -236,17 +236,17 @@ minute early, and once.
 
 Add the three missing rows to its table at the same time.
 
-**Record the missing withdrawal, and do not build a page for it.** Quote
-Core §16.18 in `docs/requirements/` with a departure note, and add a line to
+**Record the missing withdrawal, and do not build a page for it.** Quote Core
+§16.18 in `docs/requirements/` with a departure note, and add a line to
 `AGENTS.md`'s "Deliberately not doing": a page where an End-User reviews and
-withdraws Consents and offline access, until a consumer needs one. Such a
-page is an account console, close to the admin UI that table already rules
-out.
+withdraws Consents and offline access, until a consumer needs one. Such a page
+is an account console, close to the admin UI that table already rules out.
+Done in #123.
 
 **Say how long offline access lasts on the consent page**, by adding "for up
 to 30 days" to the description of `offline_access` in
 `internal/oidc/authorize.go`. It is one string and meets ASVS 10.7.2 for the
-one authorization that outlives the session.
+one authorization that outlives the session. Done in #123.
 
 **Optional:** in `docs/operations.md`, suggest rotating the signing key at
 least once a year, inside NIST's 1 to 3 years.
