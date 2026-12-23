@@ -154,7 +154,8 @@ func TestConsentDecision(t *testing.T) {
 }
 
 // A consent form submitted without the request in its URL, or without a
-// decision of allow or deny, is refused with 400.
+// decision of allow or deny, or larger than any the page sends, is refused
+// with 400.
 func TestConsentFormMalformed(t *testing.T) {
 	t.Parallel()
 
@@ -167,6 +168,7 @@ func TestConsentFormMalformed(t *testing.T) {
 		{name: "no request", target: consentPath, form: url.Values{"decision": {"allow"}}},
 		{name: "no decision", target: consentPath + "?" + authorizationParams().Encode()},
 		{name: "unknown decision", target: consentPath + "?" + authorizationParams().Encode(), form: url.Values{"decision": {"maybe"}}},
+		{name: "too large a form", target: consentPath + "?" + authorizationParams().Encode(), form: url.Values{"decision": {"allow"}, "end_user": {strings.Repeat("a", 64<<10)}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -198,9 +200,9 @@ func TestConsentDecisionBoundToEndUser(t *testing.T) {
 	}
 }
 
-// REQ-CORE-16, REQ-CORE-28: a decision on the consent page counts for 10
-// minutes. Past that, the request it was made for, sent again with
-// prompt=consent, shows the page again.
+// REQ-CORE-16, REQ-CORE-28: an answer of allow on the consent page counts
+// for 10 minutes. Until then, it answers the request it was given for; past
+// that, the request, sent again with prompt=consent, shows the page again.
 func TestConsentDecisionExpires(t *testing.T) {
 	t.Parallel()
 
@@ -211,6 +213,11 @@ func TestConsentDecisionExpires(t *testing.T) {
 
 		params := requestWith(url.Values{"prompt": {"consent"}})
 		page := parseConsentPage(t, b.authorize(http.MethodGet, params))
+		b.submitConsent(page, url.Values{"decision": {"allow"}}, nil)
+		time.Sleep(10*time.Minute - 2*time.Second) // the answer's time is in whole seconds
+		wantCode(t, b.authorize(http.MethodGet, params), "request allowed just under 10 minutes ago")
+
+		page = parseConsentPage(t, b.authorize(http.MethodGet, params))
 		b.submitConsent(page, url.Values{"decision": {"allow"}}, nil)
 		time.Sleep(10 * time.Minute)
 		parseConsentPage(t, b.authorize(http.MethodGet, params))
