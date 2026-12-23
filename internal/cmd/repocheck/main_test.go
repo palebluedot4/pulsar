@@ -2,6 +2,8 @@ package main
 
 import (
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"testing/fstest"
@@ -130,7 +132,7 @@ func TestCheck(t *testing.T) {
 				"docs/a.md": file("[b](b.md), [up](../README.md), [dir](sub/), [root](..), ![pic](pic.png),\n" +
 					"[gone](gone.md), [wrapped\ntext](gone2.md) and [angled](<gone3.md>).\n" +
 					"[web](https://example.com/gone.md), [mail](mailto:a@example.com).\n" +
-					"`[code](gone.md)`\n\n~~~md\n[fence](gone.md)\n~~~\n\n[ref]: gone4.md\n"),
+					"`[code](gone.md)`\n\n~~~md\n[fence](gone.md)\n~~~\n\n[ref]: gone4.md\n[^1]: Note.\n"),
 				"docs/b.md":     file(""),
 				"docs/pic.png":  file(""),
 				"docs/sub/c.md": file(""),
@@ -212,6 +214,30 @@ func TestCheckDeletedFile(t *testing.T) {
 		t.Fatalf("check() error = %v", err)
 	}
 	if diff := cmp.Diff([]string{"README.md:1: link to a.md: a.md does not exist"}, got); diff != "" {
+		t.Errorf("check() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// Git lists another repository in the working tree, a clone or a worktree, as
+// one directory. Its files are not this repository's. The directory is a real
+// one, since os.DirFS refuses a trailing slash and fstest.MapFS only does not
+// find it.
+func TestCheckNestedRepository(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "nested"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("[a](nested/)\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := check(os.DirFS(dir), []string{"README.md", "nested/"})
+	if err != nil {
+		t.Fatalf("check() error = %v", err)
+	}
+	want := []string{"README.md:1: link to nested/: nested does not exist"}
+	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("check() mismatch (-want +got):\n%s", diff)
 	}
 }
