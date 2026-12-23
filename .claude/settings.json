@@ -12,12 +12,18 @@
     "deny": [
       "Read(**/.env)",
       "Read(**/.env.*)",
+      "Edit(/bin/**)",
+      "Edit(/node_modules/**)",
       "Bash(git push --force *)",
-      "Bash(git commit --no-verify *)"
+      "Bash(git commit --no-verify *)",
+      "Bash(git commit *--no-v*)",
+      "Bash(git commit -n*)",
+      "Bash(git commit * -n*)"
     ]
   },
   "sandbox": {
     "enabled": true,
+    "failIfUnavailable": true,
     "autoAllowBashIfSandboxed": true,
     "allowUnsandboxedCommands": false,
     "enableWeakerNetworkIsolation": true,
@@ -29,7 +35,8 @@
         "~/Library/Caches/golangci-lint",
         "~/.cache/go-build",
         "~/.cache/golangci-lint"
-      ]
+      ],
+      "denyWrite": ["./bin", "./node_modules"]
     },
     "network": {
       "allowLocalBinding": true,
