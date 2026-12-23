@@ -163,6 +163,19 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
+			name: "fences in lists",
+			files: fstest.MapFS{
+				"a.md": file("- ```sh\n  [no](gone.md)\n  ```\n\n[1](gone1.md), [later](#later)\n\n" +
+					"> 1. ~~~\n>    [no](gone.md)\n>    ~~~\n\n[2](gone2.md)\n\n" +
+					"```md\n- ```\n[no](gone.md)\n```\n\n## Later\n\n[3](gone3.md)\n"),
+			},
+			want: []string{
+				"a.md:11: link to gone2.md: gone2.md does not exist",
+				"a.md:20: link to gone3.md: gone3.md does not exist",
+				"a.md:5: link to gone1.md: gone1.md does not exist",
+			},
+		},
+		{
 			name: "links to headings",
 			files: fstest.MapFS{
 				"a.md": file("[1](b.md#one), [2](b.md#one-1), [3](b.md#use-gofmt--fast), [4](b.md#a_b-é), [5](b.md#a-link),\n" +
