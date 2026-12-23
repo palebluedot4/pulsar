@@ -1,447 +1,331 @@
-# Review loop: repeating the bundled review, and where the procedure lives
+# Review loop: how many reviews, at what level, and where the procedure lives
 
-Surveyed 2026-12-03 for a procedure the maintainer wants after each issue's
-work: `mattpocock-skills:code-review` and `/security-review`, then the
-bundled `/code-review high`, fixes, `/code-review medium`, fixes, then
-`/code-review low` and fixes at most three times, stopping at the first
-review that reports nothing and handing the decision to the maintainer if
-the third `low` still finds something. It answers four questions. What
-changed in the bundled `/code-review` between Claude Code 2.1.319
-(2026-11-06, the version `docs/research/code-review-tools.md` read) and
-now, and what do Anthropic and OpenAI say about re-running a review after
-fixes, lowering effort, and stopping? Does `/security-review` share its
-prompt with the `anthropics/claude-code-security-review` action, which
-`docs/research/evals.md` and `docs/harness.md` leave unverified? Where
-should a repository put a mandatory per-change procedure for coding
-agents? Should the same procedure be written in both `AGENTS.md` and
-`docs/harness.md`, or once and linked?
+Surveyed 2026-12-03 for the procedure in "Before a pull request" in
+`AGENTS.md`: a review against the spec, `/security-review`, then the bundled
+`/code-review` at `high`, `medium`, and `low` up to three times. Rechecked on
+2026-12-23. It answers four questions. What does each bundled review do
+today? What do the vendors and published measurements say about repeating a
+review, capping the rounds, lowering the level and adding reviewers? Where
+does a mandatory per-change procedure go? And is pulsar's procedure still the
+best supported one for a repository with one maintainer? Which tools exist,
+their versions and how they update is `docs/research/code-review-tools.md`.
 
-Sources, all read on 2026-12-03: Claude Code's documentation at
-code.claude.com/docs (`.md` versions) and its changelog (latest entry
-2.1.335, 2026-12-03); the Claude Code 2.1.334 binary on the maintainer's
-machine (the Homebrew cask `claude-code@latest`, `claude --version`), whose
-embedded prompts were read as text; `anthropics/claude-code-security-review`
-at `main`, commit `0c6a49f` (2026-02-11); OpenAI's Codex documentation at
-learn.chatgpt.com, the Codex Security plugin changelog and the OpenAI
-cookbook; agents.md; Google's Antigravity documentation at
-antigravity.google/docs; and AWS's Kiro documentation at kiro.dev/docs. The
-documentation pages print no dates unless one is given below. This survey
-records only what the earlier surveys do not already establish, or
-corrects them. Anything not confirmed is marked **UNVERIFIED**, and an
-absence that could not be confirmed is marked "(UNVERIFIED absence)".
+Sources, read on 2026-12-23: Claude Code's documentation at
+code.claude.com/docs, its changelog (latest entry 2.1.357, 2026-12-23) and
+the prompts embedded in the 2.1.356 binary; Anthropic's posts at claude.dev;
+`anthropics/claude-code-security-review` at `a0362462011c` (2026-12-22);
+OpenAI's Codex documentation and cookbook; GitHub's Copilot documentation and
+blog; Kiro's and Antigravity's documentation; agents.md; four arXiv papers;
+and the "Reviews" sections of pulsar's own pull requests. Anything not
+confirmed is marked **UNVERIFIED**, and an absence that could not be
+confirmed is marked "(UNVERIFIED absence)".
 
-## The bundled `/code-review` since 2.1.319
+## What the levels of `/code-review` do in 2.1.356
 
-### Changelog
+The documentation says only that `low` reports the findings the review is
+"most confident in" and that "From `medium` through `max`, the review
+broadens coverage". The binary says more:
 
-| Version, date       | Change, from the changelog                                                                                                                                                                                                                                                                                                    |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2.1.328, 2026-11-19 | "Changed `/code-review` on most models to report only bugs and CLAUDE.md violations; run `/simplify` for reuse, simplification and efficiency cleanups"                                                                                                                                                                       |
-| 2.1.328, 2026-11-19 | "Changed `/code-review` to mark each finding Important, Pre-existing or Nit on most models, and to end each summary with a suggested fix; a clean review's list now reads "Code review found no issues.""                                                                                                                     |
-| 2.1.329, 2026-11-19 | "Changed `/code-review` with no target on most models to review the whole branch against the default branch, and fixed it losing the diff on multi-commit branches"                                                                                                                                                           |
-| 2.1.329, 2026-11-19 | "Fixed `/code-review <pr number>` sometimes reviewing the checked-out branch instead of the pull request without saying so: it now reads the pull request with `gh pr diff`, or says when it can't"; `--fix` on a pull request number, and a pull request URL, "stop without reviewing when `gh pr diff` is refused or fails" |
-| 2.1.329, 2026-11-19 | "Fixed the `/code-review` findings card often showing "high" for a review that ran at medium, on most models"                                                                                                                                                                                                                 |
-| 2.1.333, 2026-11-30 | "Added REVIEW.md support to `/code-review`: local reviews now follow the root REVIEW.md on your repository's default branch"                                                                                                                                                                                                  |
-| 2.1.334, 2026-12-01 | "Added folder-level REVIEW.md support to `/code-review`: local reviews also follow REVIEW.md files in folders above a committed change"                                                                                                                                                                                       |
+| Level    | What the prompt asks for                                                                                                                                                                                                       |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `low`    | "1 diff pass (bugs) → no verify". One tool call reads the diff; test and fixture hunks are skipped, "test-file changes are not reviewed at this level"; "No subagents, no full-file reads"; bugs "visible from the hunk alone" |
+| `medium` | No recipe of its own was found in 2.1.356. In 2.1.334 it was `high`'s recipe at a lower model effort; that this still holds is **UNVERIFIED**                                                                                  |
+| `high`   | "4 inline angles (bugs + conventions) → dedup (no verify)": three angles for bugs and one for `CLAUDE.md`, in the reviewer's own context                                                                                       |
+| `xhigh`  | Six inline angles, then a sweep for what they missed                                                                                                                                                                           |
+| `max`    | The six angles as independent finders, a verification vote on each candidate, then the sweep; run it only when asked                                                                                                           |
 
-Also since 2.1.319: `/ship` and `/steward` (the ship page requires
-2.1.330), which run `/code-review` once and then watch the pull request
-(below). 2.1.335, released on the day of this survey, fixes a "REVIEW.md wasn't
-followed" message printed where only folders the change does not touch have
-one; the local binary is one release behind it.
+These are undocumented internals of one release, and that Opus 5.6 gets
+these default recipes is inferred, not read. What the documentation and the
+binary agree on is enough: a `low` run is a narrower review, not a cheaper
+repeat of `high`. It cannot tell whether a fix is right in the code around
+it, and it does not read a changed test.
 
-### What it does in 2.1.334
+Two changes since the survey alter what a run reports. On Opus 5.5 or later,
+nits and pre-existing bugs are hidden below `max` (2.1.348 in the terminal,
+2.1.352 in VS Code), and a finding with no label is an important one
+(2.1.347). So "a review reports no Important finding" now means, by default,
+that it lists nothing unlabeled, and usually that it lists nothing.
 
-The documentation and the prompts in the binary disagree in places; where
-they do, the binary is what ran.
+Sources: <https://code.claude.com/docs/en/code-review-local>,
+<https://code.claude.com/docs/en/changelog>.
 
-| Question                   | Documentation (`code-review-local`, `commands`)                                                                                                                                                                                                         | The prompt in the 2.1.334 binary                                                                                                                                                                                                                                                                                                    |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| What no target reviews     | "your branch's commits ahead of its upstream branch plus your uncommitted changes. If the branch has no upstream, Claude compares against `main`, or against the previous commit"                                                                       | On the default recipes, "run `git diff origin/HEAD...HEAD` … the whole branch against the default branch", and "If there are uncommitted changes, or the range diff is empty, also run `git diff HEAD` and include the working-tree changes in scope — the review often runs before the commit". This matches the 2.1.329 changelog |
-| A pull request number      | "`/code-review 1234`"                                                                                                                                                                                                                                   | Read with `gh pr diff` (2.1.329), so only what has been pushed is reviewed                                                                                                                                                                                                                                                          |
-| REVIEW.md                  | "It doesn't read `REVIEW.md`"; `code-review-customize` repeats that "The `/code-review` command … reads your `CLAUDE.md` files and not `REVIEW.md`"                                                                                                     | Followed since 2.1.333, by the changelog. The documentation has not caught up. pulsar has no `REVIEW.md`, so this changes nothing here                                                                                                                                                                                              |
-| Effort levels              | "At `low`, the review reports the findings it's most confident in, so you see fewer false positives. From `medium` through `max`, the review broadens coverage." The command's description: "from few high-confidence findings to many, some uncertain" | Each model has a table of recipes by level; see below                                                                                                                                                                                                                                                                               |
-| Default number of findings | "reports up to `n` findings … in place of the review's usual limit. Where the review reports through the findings tool, the limit is 32." The usual limit is not documented                                                                             | At most 4 at `low` and 10 at `medium` and `high` on the default recipes (below); 32 where findings go through the findings tool                                                                                                                                                                                                     |
-| `--comment`                | "posts the findings on a GitHub pull request as inline comments"                                                                                                                                                                                        | "post each finding as an inline PR comment via `mcp__github_inline_comment__create_inline_comment` … If that tool is not available in this session, fall back to `gh api` (repos/{owner}/{repo}/pulls/{pr}/comments) or print the findings instead"                                                                                 |
-| `--fix`                    | "also asks Claude to apply the findings to your working tree after the review. Its edits go through your permission mode." A background review's edits fall "outside your session's checkpoints", so `/rewind` does not undo them                       | —                                                                                                                                                                                                                                                                                                                                   |
-| Level with none typed      | Reuses "the last level from `low` through `max` you typed, even in an earlier session"; with none ever typed, "the session's current effort"                                                                                                            | Falls back to `medium` when neither exists                                                                                                                                                                                                                                                                                          |
+## Repeating a review
 
-**The recipes behind the levels.** The binary holds a table of recipes for
-`claude-sonnet-5`, `claude-opus-4-8`, `claude-opus-5` and a `default` for
-every other model. Opus 5.5 has no entry of its own, so it takes the
-default, consistent with the 2.1.290 changelog's "models without tuned
-review settings, including Opus 5.5 and Sonnet 5.5"; how the lookup
-normalizes a model ID was not read, so this is **UNVERIFIED** beyond that
-consistency. The default recipes:
+### What the vendors say
 
-| Level               | Recipe                      | What the prompt asks for                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `low`               | `bugs-low-v1`               | "low effort → 1 diff pass (bugs) → no verify → ≤4 findings". One tool call reads the diff; test and fixture hunks are skipped ("test-file changes are not reviewed at this level"); "No subagents, no full-file reads"; only "runtime-correctness bugs visible from the hunk alone"; no CLAUDE.md conventions angle                                                                           |
-| `medium` and `high` | `bugs-conventions-v1`       | The same recipe at both levels: "4 inline angles (bugs + conventions) → dedup (no verify) → ≤10 findings", run in the reviewer's own context ("do NOT spawn subagents for them"), "up to 6" candidates per angle, "reviewing for **recall** … Err on the side of surfacing". The level is passed to the model as its effort, so `medium` and `high` differ only in how hard the model reasons |
-| `xhigh`             | `bugs-conventions-xhigh-v1` | Not read in detail                                                                                                                                                                                                                                                                                                                                                                            |
-| `max`               | `bugs-conventions-max-v1`   | Not read in detail; the command's own guidance: "Use the max or ultra level only when the user, or instructions such as CLAUDE.md or a skill, explicitly ask for one … they are the costliest reviews and start many reviewer subagents"                                                                                                                                                      |
+| Source                                                                       | Rounds and stopping                                                                                                                                                                                                         | Scope or level of a later round                                                                                                                                             |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Anthropic, "How the Claude Code team does code review" (2026-10-15)          | "Review has to converge." "A round cap. After three rounds, the reviewer asks the author to step back and reconsider the approach." Several rounds by default "can be worthwhile on a risky change, but not on every PR"    | "Diff-only re-review after the first few passes"; "No repeats of findings already posted". To others: "Cap review rounds; after the first few, re-review only the new diff" |
+| Anthropic, "How the Claude Code team thinks about verification" (2026-11-16) | "If a check is still failing after three rounds, Claude stops and brings in a human."                                                                                                                                       | "We point each pass at context from earlier rounds and past failures rather than re-checking everything from scratch. It's cheaper and finds more."                         |
+| Anthropic, "Our PRs doubled every 45 days" (2026-12-08)                      | Works to lower the number of rounds, and counts it                                                                                                                                                                          | "later rounds focus on the new changes, without reopening findings that were already closed"; Important findings "rather than nits or pre-existing issues"                  |
+| Anthropic, Code Review (documentation)                                       | After a push that changes no line, skips the review when "no Important finding from the earlier review is still open"                                                                                                       | A review after a push "focuses on what changed since the last review and posts fewer nits and pre-existing findings"                                                        |
+| Anthropic, "Unhobbling agent harnesses" (Lance Martin, 2026-12-08)           | "Run checks on finished work against clear completion criteria." "Send specific verification failures back to Claude, and limit retries." "Avoid redundant verification instructions or intermediate quality review steps." | —                                                                                                                                                                           |
+| Anthropic, `/ship`                                                           | One review, `high` by default, then a watch that fixes what comes in; no second review of its fixes is described (UNVERIFIED absence)                                                                                       | —                                                                                                                                                                           |
+| OpenAI, "Build iterative repair loops with Codex" (cookbook, undated)        | A loop stops when "validation passes, the loop reaches a maximum number of attempts, the remaining delta stops changing, or the next decision needs human review"                                                           | None found (UNVERIFIED absence). Codex on GitHub "flags only P0 and P1 issues"                                                                                              |
+| GitHub, Copilot code review                                                  | Reviews once unless set to review new pushes; a re-review "may repeat the same comments again"                                                                                                                              | Lite "for frequent review while you're iterating", then Balanced and Max "as you get closer to final"; the level can also follow the change's risk                          |
+| AWS, Kiro reviewer (Preview, 2026-12-01)                                     | "Fix until clean: Kiro fixes the findings and reviews again until nothing blocks", up to 20 iterations a review                                                                                                             | None found (UNVERIFIED absence)                                                                                                                                             |
+| Google                                                                       | No guidance on repeated agent reviews found (UNVERIFIED absence)                                                                                                                                                            | —                                                                                                                                                                           |
 
-These recipes are undocumented internals of one release; the 2.1.328 and
-2.1.329 entries show them changing within weeks, so nothing in pulsar
-should depend on them beyond the release they were read in.
+Three things follow:
 
-Severity, as the prompt defines it: "`important`: a bug that should be
-fixed before merging because this change adds it or makes it worse";
-"`nit`: a minor issue, worth fixing but not blocking: a broken CLAUDE.md
-rule, or a bug that harms nobody"; "`pre_existing`: a bug that exists in
-the codebase but that this change did not introduce". "A severity only
-labels and orders a finding: never drop one for its severity."
+- **Reviewing again after fixes is common practice, and three rounds is the
+  published cap.** Anthropic gives it twice.
+- **Later rounds narrow in scope, not in level.** Anthropic reviews the new
+  diff. No vendor source found lowers the effort from round to round
+  (UNVERIFIED absence), and GitHub orders its tiers the other way: light
+  while the change is moving, thorough before the merge.
+- **The stop is a blocking finding**, not any finding.
 
-Sources: <https://code.claude.com/docs/en/changelog>,
-<https://code.claude.com/docs/en/code-review-local>,
-<https://code.claude.com/docs/en/commands>,
-<https://code.claude.com/docs/en/code-review-customize>,
-<https://code.claude.com/docs/en/model-config>.
+Why the scope matters: one of Anthropic's pull requests "went through more
+than fifty rounds of review and fixes overnight", and "about 59%" of what the
+reviewer kept flagging "was code that had been there since the reviewer's
+first pass. The reviewer was rarely finding new bugs, it was finding a few
+more old ones each round."
 
-### Corrections to code-review-tools.md
+### What has been measured
 
-- Its history table ends at 2.1.311; the entries above follow it. Its
-  2.1.290 row ("Medium effort also reports cleanup and CLAUDE.md
-  conventions findings") is superseded by 2.1.328: on most models the
-  review now reports bugs and CLAUDE.md violations only, and `/simplify`
-  is a separate bundled skill for cleanups ("The review doesn't look for
-  correctness bugs").
-- Its "Target: The branch" was, before 2.1.329, the commits ahead of the
-  upstream branch. On a branch already pushed, a review with no target saw
-  only unpushed commits and uncommitted changes. Since 2.1.329 it is the
-  whole branch against the default branch.
-- "It … doesn't read `REVIEW.md`" was true as read on 2026-11-09 and is no
-  longer true of the binary from 2.1.333, though the documentation still
-  says it.
+| Measurement                                                     | Result                                                                                                                                                                                         | What it does not show                                                                  |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| GitHub, ReviewBench (2026-11-30)                                | Repeated independent runs of one reviewer show "diminishing returns after the third run". Mixing two vendors' models at \$3 a pull request finds 66.2% of critical bugs, against 61.3% for one | Runs over one state of the code, merged into one review; not rounds with fixes between |
+| SWR-Bench, 1,000 pull requests (arXiv 2509.01494v2, 2026-06-05) | Merging ten runs of one model raises F1 by 43.67% and recall by 118.83%                                                                                                                        | The same; and F1 is still 21.91%, on Gemini 2.5 Flash                                  |
+| "Is Three the Magic Number?" (arXiv 2607.05197, 2026-07-06)     | "the first three to four repair iterations account for most achievable gains"                                                                                                                  | Repair from compiler errors and test failures, on low-cost models; not from review     |
+| SWE-Review (arXiv 2607.06065, 2026-07-07)                       | Up to four rounds of review and revision raise the share of issues resolved from 22.9% to 38.4%                                                                                                | Small open models, whose first attempts fail far more often                            |
+| Adversarial Review (arXiv 2608.18167, 2026-08-16)               | A reviewer and a critic that must disagree on evidence beat a five-agent team                                                                                                                  | A workshop paper on benchmarks                                                         |
+| "Unhobbling agent harnesses" (2026-12-08)                       | A reviewer of every tool call "raised cost per ticket by ~89% and didn't improve accuracy"                                                                                                     | A toy support-desk benchmark; says nothing of reviewing a finished pull request        |
 
-### Re-running after fixes, lowering effort, and stopping
+No source found measures successive rounds of review and fixes on pull
+requests at falling effort, or what a second kind of reviewer adds to a
+first (UNVERIFIED absence).
 
-**Anthropic.** No Anthropic source found prescribes a sequence of local
-reviews at falling effort, or a number of passes (UNVERIFIED absence). The
-nearest statements:
-
-| Source                                       | What it says                                                                                                                                                                                                                                                                                                  |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Code Review, the managed service: re-reviews | "A later review that starts on its own, such as after a push, focuses on what changed since the last review and posts fewer nits and pre-existing findings." "The next review of the pull request resolves its earlier thread when it judges the issue fixed"                                                 |
-| Code Review: when not to re-review           | After a push, the check run may read "**Code review skipped — no new changes**: no Important finding from the earlier review is still open, so you don't need a new review", or "**Code review not repeated — earlier findings still open**: to start a new review, push a fix for an open Important finding" |
-| Code Review: gating a merge                  | "`normal` is above zero: fail the job if you want to gate the merge. The `normal` key holds the count of Important findings, so Claude found at least one bug worth fixing before merge." A missing severity line is "no verdict rather than … zero findings"                                                 |
-| Best practices: fixing every finding         | "A reviewer that's asked to find problems will always find _something_. If you fix every finding, you end up with extra abstraction layers and tests for cases that can't happen."                                                                                                                            |
-| Best practices: where review sits            | `/code-review` is listed with "A request for evidence, `/goal`" as the non-deterministic way to decide "When it's done", against "Tests, typecheck, a `Stop` hook, CI" as the deterministic one                                                                                                               |
-| `/code-review` in a host app                 | "When Claude fixes reported findings later in the session, it reports them again. Claude Code then marks each finding in the updated findings list as fixed, skipped, or no change needed." This is the findings tool of hosts such as the desktop app, not the terminal                                      |
-| `/ship`                                      | One review, then a watch: "Claude reviews your change with `/code-review`", default level "`high`"; during the watch Claude "Works on the review findings that it judges to be problems". The page describes no second review of Claude's own fixes (UNVERIFIED absence)                                      |
-
-On lowering effort, the only Anthropic text found is about the session,
-not the review: "Lower it with `/effort low` when you're going back and
-forth quickly and reviewing each result anyway" (best practices). The
-review's own documentation says `low` trades coverage for confidence, and
-the recipe table above shows what that means on Opus 5.5: a `low` pass is
-narrower than `medium`, not a cheaper repeat of it.
-
-**OpenAI.** No Codex documentation found re-runs `/review` after fixes or
-lowers effort on later passes (UNVERIFIED absence); the Codex review page
-describes one review, which "reports prioritized, actionable findings
-without changing your working tree". What OpenAI does say about loops:
-
-- The cookbook's "Build iterative repair loops with Codex" (no date or
-  author printed): "The review phase reads the artifact and returns
-  structured findings. It does not run validation and it does not edit
-  files." "A production loop should decide when to stop on its own. A good
-  loop usually stops for one of four reasons: validation passes, the loop
-  reaches a maximum number of attempts, the remaining delta stops
-  changing, or the next decision needs human review." "The loop converges,
-  or it produces a clear handoff for a human reviewer." Its example runs
-  three passes, "useful for teaching the pattern".
-- The Codex Security plugin changelog, 0.1.20 (2026-08-17): deep scans
-  "stop after four consecutive completed scans add no new findings, and
-  limit a deep scan to 40 worker runs". 0.1.22 (2026-08-25) adds "a review
-  after patching to the finding-remediation workflow".
-- Already in `docs/research/ai-development.md`: the harness engineering
-  post's loops ran "until all agent reviewers are satisfied" with no hard
-  cap, and Codex's GitHub review flags only P0 and P1 issues.
-
-Sources: <https://code.claude.com/docs/en/code-review-pull-requests>,
-<https://code.claude.com/docs/en/best-practices>,
+Sources: <https://claude.dev/blog/solving-code-review-at-anthropic/>,
+<https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/>,
+<https://claude.dev/blog/our-prs-doubled-every-45-days/>,
+<https://claude.dev/blog/unhobbling-agent-harnesses/>,
+<https://code.claude.com/docs/en/code-review-pull-requests>,
 <https://code.claude.com/docs/en/ship-command>,
-<https://learn.chatgpt.com/docs/code-review>,
 <https://developers.openai.com/cookbook/examples/codex/build_iterative_repair_loops_with_codex>,
-<https://learn.chatgpt.com/docs/security/plugin/changelog>.
+<https://learn.chatgpt.com/docs/third-party/github>,
+<https://github.blog/ai-and-ml/github-copilot/more-agents-fewer-blind-spots-inside-github-copilot-code-review/>,
+<https://docs.github.com/en/copilot/how-tos/use-copilot-agents/request-a-code-review/use-code-review>,
+<https://kiro.dev/changelog/page/4/>, <https://arxiv.org/abs/2509.01494>,
+<https://arxiv.org/abs/2607.05197>, <https://arxiv.org/abs/2607.06065>,
+<https://arxiv.org/abs/2608.18167>.
+
+## One reviewer or several
+
+Anthropic argues against a second reviewer for the same job: "Adding a
+second, more expensive, reviewer on top of the primary one is often a worse
+approach than tuning the primary. Instead, we have a `REVIEW.md`". It does
+separate jobs: before a pull request its team runs skills where "one hunts
+for bugs, one simplifies the diff, and one checks the behavior end to end",
+and "Security gets its own automated review too". Its best practices describe
+a review "against your spec" as a different request from a hunt for bugs, and
+warn that "A reviewer that's asked to find problems will always find
+_something_. If you fix every finding, you end up with extra abstraction
+layers and tests for cases that can't happen." GitHub's measurement favors
+several independent reviewers, but merged into one review, and the gain it
+reports is from mixing two vendors' models, which `AGENTS.md` leaves until
+calibration shows a blind spot.
+
+pulsar's three reviews have three jobs: the spec and the documented rules,
+vulnerabilities, and bugs. They overlapped in one place, breaches of
+`AGENTS.md`, but the bundled review grades those as nits and now hides them,
+so step 1 is where they are found.
+
+### What pulsar's own reviews found
+
+From the "Reviews" sections of the pull requests from #66 (2026-11-09) to
+#113 (2026-12-04), as their authors, agents, counted them:
+
+| Review                          | Pull requests | Reported | Fixed | Note                                                                                 |
+| ------------------------------- | ------------: | -------: | ----: | ------------------------------------------------------------------------------------ |
+| `mattpocock-skills:code-review` |            22 |      309 |   209 | Both axes; a few findings are counted on both                                        |
+| `/security-review`              |            21 |        0 |     0 | One run suggested an optional hardening, which was applied (#96)                     |
+| `/code-review high`             |            21 |      154 |   126 | All before nits were hidden                                                          |
+| `/code-review medium`           |             1 |        3 |     2 | #113, the only pull request reviewed since the loop was adopted; all three were Nits |
+| `/code-review low`              |             0 |        — |     — | Never run                                                                            |
+
+"Fixed" says that someone acted, not that the finding mattered. Three things
+can still be read from it:
+
+- **Both of the reviews that report anything earn their place.**
+- **`/security-review` has found nothing in 21 runs.** That is what its
+  prompt aims at, findings it is more than 80% confident are exploitable, and
+  several of the diffs were documentation, which it excludes. It is not
+  evidence that there was nothing to find: `/code-review high` found that a
+  POSTed `id_token_hint` reached a URL (#80), where `/security-review` had
+  reported nothing.
+- **The loop beyond `high` is untested.** Its one second round found only
+  nits, which the review no longer shows.
 
 ## `/security-review`
 
-### Documentation and changes
+It reviews `git diff origin/HEAD...`, the commits on the branch: uncommitted
+changes are not in it, so it runs after committing, and it stops with an
+error if `origin/HEAD` is missing. Claude asks before running it (2.1.323).
 
-The commands page: "Analyze the changes on your current branch for
-security vulnerabilities. Reviews the diff between your branch and origin's
-default branch … Needs an `origin` remote". The errors page: it "builds its
-review context by diffing your branch against `origin/HEAD`", and stops
-before it starts when that ref is missing; in the maintainer's
-clone `origin/HEAD` points to `origin/main`. The changelog since 2.1.319:
+**Verified for 2.1.356, as it was for 2.1.334:** the bundled prompt is the
+`claude-code-security-review` repository's
+`.claude/commands/security-review.md` with three changes: how the allowed
+tools are written, `git diff origin/HEAD...` in place of `git diff
+--merge-base origin/HEAD`, and a final line that is no longer in the text.
+Every other line of the prompt is the same.
 
-- 2.1.323 (2026-11-12): "Changed `/security-review` to ask before Claude
-  runs it, and skills' inline git commands to stop in bare-repository
-  worktrees and similar folders until you allow them, outside auto mode and
-  bypass".
-- 2.1.325 (2026-11-13): "Fixed `/security-review` and skills' inline git
-  commands stopping with an error in worktrees of bare repositories,
-  `--separate-git-dir` checkouts and Android `repo` checkouts".
+The repository's GitHub action is a different program. It builds its own
+prompt in `claudecode/prompts.py`, filters findings by regular expression,
+and sends each to a separate Claude call. Much of the wording is shared, but
+the two catches Anthropic published (`docs/research/evals.md`) were the
+action's, so they are evidence for a sibling of the command, not for it. The
+action's default model became Opus 5.6 on 2026-12-22; the command uses the
+session's.
 
-### Whether it shares the action's prompt
+The command also skips findings in documentation, denial of service and rate
+limiting, so a clean run on a Markdown-only change says nothing.
 
-**Verified for 2.1.334: the bundled command is the repository's
-`.claude/commands/security-review.md`, with three changes; the GitHub
-action does not run that file.**
-
-The repository's README says: "By default, Claude Code ships a
-`/security-review` slash command that provides the same security analysis
-capabilities as the GitHub Action workflow", and to customize it, "Copy the
-`security-review.md` file from this repository to your project's
-`.claude/commands/` folder". That file has one commit, `c19afa7` "Initial
-release" (2025-08-06).
-
-The prompt embedded in the 2.1.334 binary, compared line by line with that
-file:
-
-| Line                | Repository file                                                                                       | Bundled in 2.1.334                                                                                                   |
-| ------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `allowed-tools`     | `Bash(git diff:*), Bash(git status:*), Bash(git log:*), Bash(git show:*), Bash(git remote show:*)`, … | The same five commands as `Bash(git diff *)`-style rules, each also as a `PowerShell(…)` rule                        |
-| The diff it reviews | `` !`git diff --merge-base origin/HEAD` ``, the merge base against the working tree                   | `` !`git diff origin/HEAD...` ``, the merge base against `HEAD`: committed changes only                              |
-| The final line      | "Your final reply must contain the markdown report and nothing else."                                 | Appended by code rather than kept in the text, or replaced by a variant that adds two closing lines in some sessions |
-
-Apart from trailing whitespace, every other line is identical, including
-the description, which is also
-the one Claude Code lists for the skill: "Complete a security review of
-the pending changes on the current branch". Whether 2.1.319 bundled the
-same text was not checked; only 2.1.334 is installed (**UNVERIFIED** for
-earlier releases).
-
-The action is a Python program, not that command. `claudecode/prompts.py`
-builds an audit prompt around the pull request's number, title, metadata
-and diff from the GitHub API, and asks for JSON; `findings_filter.py`
-drops findings by regular expression; `claude_api_client.py` sends each
-remaining finding to a separate Claude call with a list of "HARD
-EXCLUSIONS". The command instead asks the model itself to run one finder
-sub-task and then one false-positive sub-task per finding, "as parallel
-sub-tasks", dropping those "where the sub-task reported a confidence less
-than 8", and to answer in Markdown. The wording overlaps heavily: of the
-command's 108 lines longer than 30 characters, 53 appear verbatim in
-`prompts.py`, among them "You are a senior security engineer conducting a
-focused security review" and "MINIMIZE FALSE POSITIVES: Only flag issues
-where you're >80% confident of actual exploitability". The two exclusion
-lists overlap but differ: the command's also excludes, for example,
-"Insecure documentation. Do not report any findings in documentation files
-such as markdown files", and the action's excludes issues "that cause the
-code to crash, but are not actually a vulnerability".
-
-So the two catches Anthropic published, by the action
-(`docs/research/evals.md`), are evidence for a sibling of the command, not
-for the command itself.
-
-Two consequences for the procedure follow from the bundled text:
-
-- Uncommitted changes are not in the diff `/security-review` reviews; only
-  `git status` lists them. Run it after committing.
-- It reports only findings above its confidence threshold and skips
-  documentation files, so a run that finds nothing on a docs-only change
-  says little.
+Anthropic now offers two plugins as well: `security-guidance`, which reviews
+each turn and each commit Claude makes, and `claude-security`, which scans a
+whole codebase. Both add reviewers; nothing recorded in pulsar calls for one.
 
 Sources: <https://code.claude.com/docs/en/commands>,
 <https://code.claude.com/docs/en/errors>,
-<https://github.com/anthropics/claude-code-security-review/blob/main/README.md>,
-<https://github.com/anthropics/claude-code-security-review/blob/main/.claude/commands/security-review.md>,
-<https://github.com/anthropics/claude-code-security-review/tree/main/claudecode>.
+<https://github.com/anthropics/claude-code-security-review/blob/a0362462011c/.claude/commands/security-review.md>,
+<https://github.com/anthropics/claude-code-security-review/tree/a0362462011c/claudecode>,
+<https://code.claude.com/docs/en/security-guidance>,
+<https://code.claude.com/docs/en/claude-security>.
 
 ## Where a mandatory per-change procedure goes
 
-### What each vendor says
+| Vendor    | Always-loaded file                                                                                                                                                                                              | Procedure on demand                                                                                        | Enforced                                                                                                                                                                                       |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Anthropic | `CLAUDE.md` or `AGENTS.md`: "facts Claude should hold in every session". "If an entry is a multi-step procedure or only matters for one part of the codebase, move it to a skill or a path-scoped rule instead" | "You paste the same playbook or multi-step procedure into chat for the third time → Capture it as a skill" | "For a rule you don't want left to Claude's judgment, use a hook, a deny rule, or a managed setting. `CLAUDE.md` is for guidelines, and Claude is allowed to decide a guideline doesn't apply" |
+| OpenAI    | `AGENTS.md` "is the best place to encode how you and your team want Codex to work in a repository", including "What done means and how to verify work"                                                          | "if you keep reusing the same prompt or correcting the same workflow, it should probably become a skill"   | Review rules "don't replace tests, branch protections, or required approvals"                                                                                                                  |
+| agents.md | "Commit messages or pull request guidelines, security gotchas …: anything you'd tell a new teammate belongs here too"                                                                                           | —                                                                                                          | —                                                                                                                                                                                              |
+| Google    | Antigravity: "Write a rule for constraints and invariants"                                                                                                                                                      | "Write a skill for multi-step workflows"                                                                   | Hooks "enforce rules, execute linters"                                                                                                                                                         |
+| AWS       | Kiro steering, always included: "Workspace-wide standards, technology preferences, security policies, and coding conventions"                                                                                   | Manual steering files, which "also appear as slash commands"                                               | An Agent Stop hook                                                                                                                                                                             |
 
-| Vendor    | Always-loaded file                                                                                                                                                                                                                                                                                         | Procedure on demand                                                                                                                                                                                                                                                                                           | Enforced                                                                                                                                                                             |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Anthropic | `CLAUDE.md` (or `AGENTS.md`): "Keep it to facts Claude should hold in every session: build commands, conventions, project layout, "always do X" rules. If an entry is a multi-step procedure or only matters for one part of the codebase, move it to a skill or a path-scoped rule instead"               | Best practices, "Put team procedures in skills": "how _your_ team does a release … goes in a skill"; "For a workflow with side effects … add `disable-model-invocation: true`". The trigger table: "You paste the same playbook or multi-step procedure into chat for the third time → Capture it as a skill" | "If something has to happen every time, make it a hook, a deny rule, or a managed setting. `CLAUDE.md` is for guidelines, and Claude is allowed to decide a guideline doesn't apply" |
-| OpenAI    | `AGENTS.md` "is the best place to encode how you and your team want Codex to work in a repository"; a good one covers "Engineering conventions and PR expectations" and "What done means and how to verify work". The review-and-test loop: "That guidance can come from either the prompt or `AGENTS.md`" | "if you keep reusing the same prompt or correcting the same workflow, it should probably become a skill"; skills suit "PR review against a checklist"                                                                                                                                                         | Review rules "don't replace tests, branch protections, or required approvals"                                                                                                        |
-| agents.md | "Commit messages or pull request guidelines, security gotchas, large datasets, deployment steps: anything you'd tell a new teammate belongs here too." Its example has a "PR instructions" section                                                                                                         | —                                                                                                                                                                                                                                                                                                             | —                                                                                                                                                                                    |
-| Google    | Antigravity, into which Gemini CLI was folded (`docs/research/ai-development.md`), loads `AGENTS.md` and `GEMINI.md` as always-on rules. "Write a **rule** for _constraints and invariants_ … Write a **skill** for _multi-step workflows_"                                                                | A `manual` rule loads only when mentioned, "ideal for release checklists or audit rubrics"; skills "Package multi-step procedures that load on demand"                                                                                                                                                        | Hooks "enforce rules, execute linters, or capture diagnostics", including at `Stop`                                                                                                  |
-| AWS       | Kiro steering with `inclusion: always`: "Workspace-wide standards, technology preferences, security policies, and coding conventions"; `AGENTS.md` "always included"                                                                                                                                       | `inclusion: manual`, which also appears as a slash command: "Specialized workflows, troubleshooting guides, migration procedures"                                                                                                                                                                             | An Agent Stop hook to "Review changes made by agent and provide additional instructions"                                                                                             |
+The vendors agree on a split: what must always hold goes in the always-loaded
+file, a long procedure used now and then in a skill, and what must happen
+without exception in a hook or a gate. This procedure is several steps, but
+it is pulsar's definition of done for every change and it is short, so it
+stays in `AGENTS.md`:
 
-Jules, which `docs/research/ai-development.md` records as read-only from
-2026-11-11, was not consulted. `CONTRIBUTING.md` is for people: agents.md
-separates "README.md files are for humans … contribution guidelines" from
-`AGENTS.md`'s "extra, sometimes detailed context coding agents need", and
-no vendor source found tells an agent to read `CONTRIBUTING.md`
-(UNVERIFIED absence); pulsar has none.
-
-Anthropic also defines one repository file for pull request work:
-`.claude/skills/steward/SKILL.md`, which `/ship`'s watch and PR Steward
-"follow … as instructions, for example on which checks matter and how to
-run the tests". It governs the watch after a pull request opens, not the
-reviews before, and "Anyone who can merge to the repository can write that
-file".
-
-### Against pulsar's own rules
-
-The vendors agree on a split: a short rule that must always hold goes in
-the always-loaded file; a long procedure used now and then goes in a skill;
-what must happen without exception goes in a hook or a gate. This
-procedure sits between the first two. It is several steps, which points to
-a skill, but it is pulsar's definition of done for every change, which
-OpenAI and agents.md place in `AGENTS.md`, and it is short enough
-(the four steps of "Before a pull request" become five) that the
-context argument for a skill, "A long release procedure sitting in a skill
-doesn't weigh on your unrelated bug fix", has little to save.
-
-pulsar's rules decide the rest:
-
-- **A skill** waits until "A recorded failure calls for one, and an eval
-  … checks it" (`AGENTS.md`, "Deliberately not doing"), and the trigger in
-  `docs/harness.md` is "The same procedure prompted repeatedly". Neither
-  exists: the procedure is the maintainer's decision, not the answer to a
-  failure. A skill would also be written under `.claude/skills/`, which the
-  sandbox of agent sessions does not let them write.
-- **A hook** cannot run the reviews: they are skills the model runs, and
-  Anthropic's `prompt` and `agent` hooks ask "_another model_ to decide, so it isn't deterministic either". A
-  command hook could only check that a record exists. The `main` ruleset
-  already enforces the part that can be enforced, that every review thread
-  is resolved.
-- **A slash command** is now a skill in Claude Code, so the same rule
-  applies.
-- **`docs/harness.md`** is not loaded into an agent's context; `AGENTS.md`
-  links it but does not import it. A procedure written only there would not
-  reach the agent.
-
-So the procedure goes in `AGENTS.md`, "Before a pull request", which is
-where the current steps already are and where the existing `docs/harness.md`
-rows point. If an agent skips or misorders the loop twice, that is the
-trigger for a stronger control: an incident under "Incidents awaiting a
-trigger", then a skill with its eval.
+- **A skill** waits until "A recorded failure calls for one, and an eval …
+  checks it" (`AGENTS.md`), and there is none.
+- **A hook** cannot run the reviews. Anthropic's team has "a commit gate that
+  can block a commit if the session did not contain `/code-review` or
+  `/verify`", which checks that a review ran. If an agent skips or misorders
+  the steps twice, that is the control to copy. The `main` ruleset already
+  requires every thread resolved.
+- **`docs/harness.md`** is not loaded into an agent's context, so it records
+  why each review exists and points to its step. No vendor source found
+  recommends writing one procedure in two files (UNVERIFIED absence);
+  OpenAI's advice for a long `AGENTS.md` is to "keep the main file concise
+  and reference task-specific markdown files".
 
 Sources: <https://code.claude.com/docs/en/memory>,
 <https://code.claude.com/docs/en/best-practices>,
 <https://code.claude.com/docs/en/features-overview>,
-<https://code.claude.com/docs/en/ship-command>,
-<https://learn.chatgpt.com/guides/best-practices>,
-<https://learn.chatgpt.com/docs/third-party/github>, <https://agents.md/>,
+<https://learn.chatgpt.com/guides/best-practices>, <https://agents.md/>,
 <https://antigravity.google/docs/rules>,
-<https://antigravity.google/docs/skills>,
 <https://antigravity.google/docs/hooks>, <https://kiro.dev/docs/steering/>,
 <https://kiro.dev/docs/hooks/types/>.
 
-### Correction to harness.md's trigger table
-
-"How controls are added" cites Anthropic for "The same procedure prompted
-repeatedly → A skill". The features overview, as read on 2026-12-03, has
-two rows for it: "You keep typing the same prompt to start a task → Save it
-as a user-invocable skill" and "You paste the same playbook or multi-step
-procedure into chat for the third time → Capture it as a skill". It also
-says "A repeated mistake or a recurring review comment is a CLAUDE.md edit".
-The table's meaning holds; only its wording is behind.
-
-## Once, or in two files
-
-No vendor source found recommends writing the same procedure in two
-instruction files (UNVERIFIED absence). What they say points to one place
-and links:
-
-- Anthropic: "if two instructions contradict each other, Claude may pick
-  one arbitrarily. Review your CLAUDE.md files … periodically to remove
-  outdated or conflicting instructions." Imports "help you organize a long
-  file but don't reduce its context cost". For the managed review's two
-  files: "Put guidance you want applied in both places in `CLAUDE.md`, and
-  keep `REVIEW.md` for rules specific to pull request review."
-- OpenAI: "If `AGENTS.md` starts getting too large, keep the main file
-  concise and reference task-specific markdown files for things like
-  planning, code review, or architecture." The harness engineering post's
-  `AGENTS.md` is a map into `docs/` (`docs/research/ai-development.md`).
-- AWS: steering files "Link to live workspace files to keep Steering
-  current" with `#[[file:…]]`. Google's rules take `@` references to files.
-- agents.md: `AGENTS.md` should "complement existing README and docs".
-
-pulsar already works this way: `AGENTS.md` says "This file is a map. Detail
-lives where it is linked", and each review row in `docs/harness.md` cites
-"step N in `AGENTS.md`" and gives the why and the evidence, which
-`AGENTS.md` does not. The procedure belongs in `AGENTS.md` alone; the
-`docs/harness.md` rows describe each control and point to its step.
-
-Sources: <https://code.claude.com/docs/en/memory>,
-<https://code.claude.com/docs/en/code-review-customize>,
-<https://learn.chatgpt.com/guides/best-practices>,
-<https://kiro.dev/docs/steering/>, <https://antigravity.google/docs/rules>,
-<https://agents.md/>.
-
 ## What pulsar takes from this
 
-Proposals for the maintainer to decide.
+**Decided on 2026-12-03** (`docs/harness.md`, Changelog): "Before a pull
+request" repeats the bundled `/code-review` after fixes, at `high`, then
+`medium`, then `low` up to three times, stopping at the first run that
+reports no Important finding, and asks the maintainer if the third `low` run
+still reports one. `/security-review` runs after committing. The procedure is
+written in `AGENTS.md` alone. The falling levels were the maintainer's
+choice; this survey found no source for them.
 
-**1. `AGENTS.md`, "Before a pull request", replaced by:**
+### The evidence for and against each step
+
+| Step today                        | For                                                                                                            | Against                                                                                                                                                            | Judgment                                  |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| 1. Spec review, before committing | A different job from bug hunting, by a fresh context; the highest yield here                                   | The installed version reads only commits, so before the commit it sees nothing or part of the change (`docs/research/code-review-tools.md`)                        | Keep, after the commit                    |
+| 2. `/security-review`             | Anthropic runs a separate security review and recommends the command; pulsar is an authorization server        | Nothing in 21 runs; cannot report on documentation                                                                                                                 | Keep for changes to code or configuration |
+| 3. `/code-review high` on the PR  | Vendor practice; 126 of 154 findings acted on; `high` is `/ship`'s default                                     | —                                                                                                                                                                  | Keep                                      |
+| 4. Again after fixes              | Anthropic, OpenAI and Kiro all describe checking again after a fix; a fix is new code that nobody has reviewed | "not on every PR"                                                                                                                                                  | Keep, only after an Important finding     |
+| 4. At `medium`, then `low`        | Cheaper; fewer false positives at `low`                                                                        | No source lowers the level; GitHub raises it toward the merge; `low` skips tests and the code around a hunk, so it is less likely to catch a wrong fix (inference) | Replace: same level, only what is new     |
+| 4. Up to four further rounds      | A cap exists, and then a person decides                                                                        | `high`, `medium` and three `low` runs are five rounds; the published cap is three, and measured gains fall off after about three                                   | Three rounds in all                       |
+| 5. The "Reviews" section          | The only measurement pulsar has of what each review yields                                                     | —                                                                                                                                                                  | Keep                                      |
+
+### Recommended procedure
+
+For the maintainer to decide; it is a smaller procedure than today's:
 
 ```markdown
 ## Before a pull request
 
-1. Review the diff against its spec with `/mattpocock-skills:code-review`.
-2. Commit, then run `/security-review`; it reviews committed changes only.
+1. Commit.
+2. Review the commits against their spec with
+   `/mattpocock-skills:code-review`. If they change code or configuration,
+   also run `/security-review`. Fix, and commit.
 3. Open the pull request, then review it with the review bundled with
    Claude Code: `/code-review high --comment <number>`. Fix each finding or
    reply why not, push, and resolve its thread.
-4. If it reported anything, do the same with `/code-review medium`, then
-   with `/code-review low` until a review reports nothing, at most three
-   times. If the third `low` still reports something, stop and ask the
-   maintainer.
-5. Keep a "Reviews" section in the pull request's description: for each
-   review run, how many findings it reported, how many were fixed and how
-   many were not changed, and why. Update it after each run. The maintainer
-   adds the time they spent reviewing before merging.
+4. If it reported an Important finding (one not labeled Nit or
+   Pre-existing), review only the commits made since:
+   `/code-review high <last reviewed commit>..HEAD`. Do this at most twice.
+   If the second still reports one, stop and ask the maintainer.
+5. Keep a "Reviews" section in the pull request's description, as today.
 ```
 
-Every bundled run names its level, so none depends on the level typed last,
-and every run reviews the pull request, which it reads with `gh pr diff`:
-fixes must be pushed before the next run sees them. `--comment` keeps each
-finding as a thread, which the ruleset requires resolved and the "Reviews"
-section counts.
+- **Cost.** At most three bundled runs instead of five, the later ones over a
+  few commits instead of the whole pull request.
+- **What it gives up.** A range is not a pull request, so `--comment` is
+  ignored and step 4's findings go in the "Reviews" section, not in threads
+  the ruleset holds open. If the threads matter more, repeat step 3's command
+  instead: it posts them, at the price of reading the whole change again.
+- **Small changes.** The maintainer has skipped steps 2 and 3 for a
+  documentation change (#71) and every review for version bumps (#114, #115).
+  Matching the review to the risk is Anthropic's and GitHub's advice too;
+  writing the exception into `AGENTS.md` would make the rule literally true.
+- **`REVIEW.md`: not yet.** It is the vendors' answer to a reviewer that
+  misses or wrongly raises the same thing. None is recorded. When one is,
+  write the rule there before adding a reviewer or a round.
+- **Measuring it.** `/eval-builder` now automates the replay that
+  `docs/harness.md` calls too expensive, but asks for at least 20 pull
+  requests that introduced a known bug, which pulsar does not have. The
+  "Reviews" sections remain the measurement. After about ten more pull
+  requests, drop step 4 if its runs have found nothing Important.
 
-**2. A decision the wording leaves to the maintainer: what "reports
-nothing" means.** As proposed, any finding, including a Nit or a
-Pre-existing one, continues the loop. Anthropic's managed review stops on a
-narrower test: it skips a new review when "no Important finding from the
-earlier review is still open", and its merge gate counts Important findings
-only, after warning that "A reviewer that's asked to find problems will
-always find _something_". If the maintainer prefers that test, step 4
-becomes "If it reported an Important finding, …" and "until a review reports
-no Important finding".
+`docs/harness.md` would change with it: its control for the repeated review
+cites vendor practice for a cap of three rounds, but three `low` runs after
+`high` and `medium` make five.
 
-**3. What the levels do on Opus 5.5, for the maintainer's information.** In
-2.1.334, `medium` runs the same recipe as `high` at lower model effort, and
-`low` reads only the diff's hunks, skips test files and CLAUDE.md
-conventions, and reports at most four findings. So the falling levels
-narrow each pass: a clean `low` run means no correctness bug visible in a
-non-test hunk, not that a `high` run would find nothing. These are internals
-of one release and may change; the proposal does not depend on them.
+## Rechecked 2026-12-23
 
-**4. `docs/harness.md`.** Replace the bundled review's row and update two
-others:
+Changed, old -> new:
 
-| Control                                                | Kind                | Why                                                                                                                                                                                                                                                                        | Evidence                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------------------------------------ | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/code-review --comment` (bundled) on PRs, repeated    | Sensor, inferential | Correctness review of the pull request, findings posted as inline comments: at `high`, then while each run finds something at `medium` and at `low` up to three times, the maintainer deciding after that; steps 3 and 4 in `AGENTS.md`, run locally until CI runs it (#1) | Maintainer's decision for the levels, their order and the cap. Vendor practice for reviewing again after fixes and for a capped loop that hands off to a person: Anthropic's Code Review re-reviews after a push and skips when no Important finding is open; OpenAI's repair loops stop at a maximum number of attempts or hand off to a human reviewer (`docs/research/review-loop.md`) |
-| `/security-review` before a PR                         | Sensor, inferential | Anthropic runs it on its own pull requests; step 2 in `AGENTS.md`                                                                                                                                                                                                          | Vendor practice: Anthropic runs it on its own pull requests. The bundled command is `claude-code-security-review`'s own `security-review.md` with three changes; the two catches Anthropic published were by that repository's GitHub action, which runs a different prompt with much of the same wording (`docs/research/review-loop.md`)                                                |
-| A "Reviews" section in each pull request's description | Record              | What each review run found, fixed and left unchanged, and the maintainer's review time; step 5 of "Before a pull request" in `AGENTS.md` (#4)                                                                                                                              | Unchanged                                                                                                                                                                                                                                                                                                                                                                                 |
+- The falling levels, "the proposal does not depend on them" -> advised
+  against, because no source supports them and later rounds should narrow in
+  scope instead (Anthropic's posts of 2026-10-15, 2026-11-16 and 2026-12-08;
+  GitHub, 2026-11-30).
+- The round cap, no number from a vendor in this survey -> three, from two
+  Anthropic posts that `docs/harness.md` already cites for it; pulsar's loop
+  allows five bundled runs.
+- What a run reports: Important, Nit and Pre-existing -> only important
+  findings by default on Opus 5.5 or later (2.1.347, 2.1.348, 2.1.352).
+- `/code-review` with no target compared with the upstream branch in the
+  documentation -> the documentation now says `origin`'s default branch, as
+  the binary already did; it also now says the review follows `REVIEW.md`.
+- `claude-code-security-review` at `0c6a49f` -> `a0362462011c`, which changes
+  the action's default model; the command's file is unchanged.
+- Anthropic's "make it a hook, a deny rule, or a managed setting" -> "For a
+  rule you don't want left to Claude's judgment, use a hook, a deny rule, or
+  a managed setting" (best practices).
+- New: published measurements, the yields recorded in pulsar's pull requests,
+  and vendor guidance from GitHub and Kiro.
+- Cut: the changelog table from 2.1.328 to 2.1.334, corrections since applied
+  to other surveys, the proposed `docs/harness.md` rows, since adopted, and
+  detail on prompts that no longer informs a decision. Git history has them.
 
-The `mattpocock-skills:code-review` row keeps "step 1". The paragraph after
-the table, "Running three reviews, in this order, is the maintainer's
-decision", becomes "Running these reviews, in this order and at these
-levels, is the maintainer's decision", and the rest of it still holds.
+Confirmed unchanged: the bundled `/security-review` prompt; the `low` and
+`high` recipes, by their wording in 2.1.356; the three severities; OpenAI's
+repair loop; and where the vendors put a per-change procedure.
 
-**5. A changelog entry in `docs/harness.md`:**
-
-```markdown
-- Maintainer's decision, 2026-12-03: "Before a pull request" repeats the
-  bundled `/code-review` after fixes, at `high`, then `medium`, then `low`
-  up to three times, stopping at the first run that reports nothing and
-  asking the maintainer if the third `low` run still reports something.
-  `/security-review` runs after committing, since it reviews committed
-  changes only. The survey is `docs/research/review-loop.md`, which also
-  establishes that the bundled `/security-review` is the
-  `claude-code-security-review` repository's command with three changes.
-```
-
-**6. Not proposed:** a skill, a subagent or a hook for the loop, for the
-reasons under "Against pulsar's own rules"; and a second copy of the steps
-in `docs/harness.md`. The UNVERIFIED sentence about `/security-review` in
-`docs/research/evals.md` ("Third-party skills and plugins") can point here.
+Not checked: how `medium` differs from `high` in 2.1.356, and which recipe
+Opus 5.6 is given. No review was run for this recheck.
