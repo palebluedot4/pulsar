@@ -126,3 +126,40 @@ func TestReady(t *testing.T) {
 		})
 	}
 }
+
+// Every response, whatever its status and body, tells the browser to take
+// its Content-Type as given: pages, JSON, redirects, and the errors of the
+// protocol endpoints and of the mux.
+func TestContentTypeNotGuessed(t *testing.T) {
+	t.Parallel()
+
+	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
+	tests := []struct {
+		name   string
+		method string
+		target string
+		want   int // status
+	}{
+		{name: "page", method: http.MethodGet, target: loginPath, want: http.StatusOK},
+		{name: "error page", method: http.MethodGet, target: authorizationPath, want: http.StatusBadRequest},
+		{name: "redirect", method: http.MethodGet, target: authorizationPath + "?" + authorizationParams().Encode(), want: http.StatusSeeOther},
+		{name: "JSON", method: http.MethodGet, target: oidc.DiscoveryPath(mustParse(t, loginIssuer)), want: http.StatusOK},
+		{name: "JSON error", method: http.MethodPost, target: tokenPath, want: http.StatusBadRequest},
+		{name: "no body", method: http.MethodGet, target: "/livez", want: http.StatusOK},
+		{name: "not found", method: http.MethodGet, target: "/", want: http.StatusNotFound},
+		{name: "method not allowed", method: http.MethodDelete, target: loginPath, want: http.StatusMethodNotAllowed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tt.method, "https://op.example"+tt.target, http.NoBody))
+			if rec.Code != tt.want {
+				t.Errorf("%s %s status = %d, want %d", tt.method, tt.target, rec.Code, tt.want)
+			}
+			if got, want := rec.Header().Get("X-Content-Type-Options"), "nosniff"; got != want {
+				t.Errorf("%s %s X-Content-Type-Options = %q, want %q", tt.method, tt.target, got, want)
+			}
+		})
+	}
+}

@@ -142,6 +142,8 @@ func userInfoClaims(t *testing.T, resp response) map[string]any {
 // POST, with the access token in the Authorization header or the body,
 // alice's sub and exactly the claims of the scopes granted, as JSON that
 // no cache may keep.
+//
+// REQ-AT-21: the access token's scope decides which claims are returned.
 func TestUserInfo(t *testing.T) {
 	t.Parallel()
 
@@ -232,6 +234,9 @@ func forge(t *testing.T, keys *signing.KeySet, typ string, claims map[string]any
 // the issuer, whose aud does not hold the issuer, or that has expired, or
 // that has no current record, is refused with 401 and invalid_token. A
 // token that passes every check, however it was made, is accepted.
+//
+// REQ-OAUTH-63, REQ-AT-17: so no one without the OP's key can make or
+// change an access token that UserInfo accepts.
 func TestUserInfoInvalidToken(t *testing.T) {
 	t.Parallel()
 

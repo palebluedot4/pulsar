@@ -31,6 +31,9 @@ func asLoopback(redirectURI string) func(url.Values) {
 // as one listening on a port the operating system chose does. The response
 // is redirected to the URI as requested, port included, and the code is
 // redeemed for that URI alone.
+//
+// REQ-OAUTH-56, REQ-BCP-18: the response goes to an http URI, on a
+// loopback host, with no warning, which is the departure.
 func TestLoopbackRedirectURIAnyPort(t *testing.T) {
 	t.Parallel()
 

@@ -70,6 +70,22 @@ other RPs has no one to notify, and `sid` is neither issued nor read.
 
   The other mechanism is the registry (REQ-LOGOUT-10).
 
+- REQ-LOGOUT-14 (§2, `post_logout_redirect_uri`): "This URI SHOULD use the
+  https scheme and MAY contain port, path, and query parameter components;
+  however, it MAY use the http scheme, provided that the Client Type is
+  confidential, as defined in Section 2.1 of OAuth 2.0 [...], and provided
+  the OP allows the use of http RP URIs. The URI MAY use an alternate scheme,
+  such as one that is intended to identify a callback into a native
+  application."
+
+  The registry's rule is the one for redirect URIs: `https`, `http` on a
+  loopback host, or a private-use scheme with a period in its name
+  (REQ-BCP-18, REQ-NATIVE-2).
+
+  Departure: a public Client too may register `http` on a loopback host, as
+  it may for its redirect URI. The redirect carries `state` alone, and never
+  leaves the End-User's device.
+
 - REQ-LOGOUT-6 (§2, `state`): "If included in the logout request, the OP
   passes this value back to the RP using the state parameter when
   redirecting the User Agent back to the RP."
@@ -115,8 +131,9 @@ other RPs has no one to notify, and `sid` is neither issued nor read.
   Agent be redirected using the post_logout_redirect_uri parameter after a
   logout has been performed."
 
-  The registry checks each as it does a redirect URI (REQ-OAUTH-1): an
-  absolute URI without a fragment. Each is listed once per Client.
+  The registry checks each as it does a redirect URI: an absolute URI
+  without a fragment (REQ-OAUTH-1), of the schemes REQ-LOGOUT-14 gives. Each
+  is listed once per Client.
 
 ## Validation and errors (§4)
 
@@ -152,3 +169,9 @@ other RPs has no one to notify, and `sid` is neither issued nor read.
   they are asked instead. A page shown for a Client's cross-site POST,
   which carries no cookie, names no one, and ends the Login Session of
   whoever is signed in when it is answered.
+
+## Not listed
+
+Every statement of RP-Initiated Logout 1.0 with a BCP 14 keyword was read
+against this list. Those without an ID are the RP's; about `sid` (§2),
+which pulsar does not issue; or about TLS (§5), as for RFC 6749.

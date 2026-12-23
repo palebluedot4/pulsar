@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -33,10 +34,13 @@ var supportedScopes = []login.Scope{
 
 // offlineAccessScope asks for a refresh token (OpenID Connect Core 1.0
 // §11). It is granted only with prompt=consent, and never from a Consent
-// (see login.OfflineAccess). Discovery lists it after supportedScopes.
+// (see login.OfflineAccess). Discovery lists it after supportedScopes. Its
+// description says how long the access lasts (RFC 6749 §10.2): the lifetime
+// of the Refresh Token Family it starts.
 var offlineAccessScope = login.Scope{
-	Value:       login.OfflineAccess,
-	Description: "access while you are away, so that the client can keep acting for you when you are not signed in",
+	Value: login.OfflineAccess,
+	Description: fmt.Sprintf("access while you are away, for up to %d days, so that the client can keep acting for you when you are not signed in",
+		familyLifetime/(24*time.Hour)),
 }
 
 // scopeValues returns the values of scopes.
@@ -102,6 +106,10 @@ const (
 	errInvalidTarget = "invalid_target"
 )
 
+// errorPageTemplate is the page for a request that cannot be answered to
+// the Client. The End-User who sees it did not make the request, so it says
+// what they can do before it says what is wrong, which only the Client's
+// developer can put right.
 var errorPageTemplate = template.Must(template.New("error").Parse(`<!doctype html>
 <html lang="en">
 <head>
@@ -112,7 +120,8 @@ var errorPageTemplate = template.Must(template.New("error").Parse(`<!doctype htm
 <body>
 <main>
 <h1>Invalid request</h1>
-<p>{{.}}</p>
+<p>Go back to the application that sent you here, and try again. If this happens again, tell the people who run that application.</p>
+<p>What to tell them: {{.}}</p>
 </main>
 </body>
 </html>
@@ -281,7 +290,10 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request, paths pageP
 					ClientID: req.client.ID,
 					Subject:  subject,
 					Username: auth.EndUser.Username,
-					Action:   paths.consent + "?" + query,
+					// Only a confidential Client's Consent is kept (see
+					// below).
+					Remembered: !req.client.Public(),
+					Action:     paths.consent + "?" + query,
 				}
 				// consentScopes holds supported scopes, and the Resource
 				// Server's, only.

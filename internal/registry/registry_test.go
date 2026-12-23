@@ -193,9 +193,7 @@ func TestAllowsRedirectURI(t *testing.T) {
 		{"client_id": "no-path", "token_endpoint_auth_method": "none", "redirect_uris": ["http://127.0.0.1:3000"]},
 		{"client_id": "ipv6", "token_endpoint_auth_method": "none", "redirect_uris": ["http://[::1]:3000/callback"]},
 		{"client_id": "https", "token_endpoint_auth_method": "none", "redirect_uris": ["https://127.0.0.1:3000/callback"]},
-		{"client_id": "lan", "token_endpoint_auth_method": "none", "redirect_uris": ["http://192.0.2.1:3000/callback"]},
-		{"client_id": "localhost", "token_endpoint_auth_method": "none", "redirect_uris": ["http://localhost:3000/callback"]},
-		{"client_id": "zone", "token_endpoint_auth_method": "none", "redirect_uris": ["http://[::1%25lo0]:3000/callback"]}
+		{"client_id": "localhost", "token_endpoint_auth_method": "none", "redirect_uris": ["http://localhost:3000/callback"]}
 	]}`))
 	if err != nil {
 		t.Fatalf("Parse() error = %v", err)
@@ -213,9 +211,9 @@ func TestAllowsRedirectURI(t *testing.T) {
 		{clientID: "no-path", requested: "http://127.0.0.1:49152", want: true},
 		{clientID: "ipv6", requested: "http://[::1]:49152/callback", want: true},
 		{clientID: "https", requested: "https://127.0.0.1:49152/callback", want: false},
-		{clientID: "lan", requested: "http://192.0.2.1:49152/callback", want: false},
+		{clientID: "native", requested: "http://192.0.2.1:49152/callback", want: false},
 		{clientID: "localhost", requested: "http://localhost:49152/callback", want: false},
-		{clientID: "zone", requested: "http://[::1%25lo0]:49152/callback", want: false},
+		{clientID: "ipv6", requested: "http://[::1%25lo0]:49152/callback", want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.clientID+" "+tt.requested, func(t *testing.T) {

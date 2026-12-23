@@ -86,6 +86,10 @@ type ConsentPage struct {
 	// scopes of it the Client asks for, at least one.
 	ResourceServer string
 	ResourceScopes []Scope
+	// Remembered reports whether an answer of allow is kept as a Consent,
+	// as it is for a confidential Client (see [Consents.Allow]), so that the
+	// page can say so.
+	Remembered bool
 	// Action is where the form is submitted: the consent form's path, with
 	// the authorization request's parameters as its query.
 	Action string
@@ -106,6 +110,9 @@ const (
 // and the form's names and values, from their one definition here.
 type consentPageData struct {
 	ConsentPage
+	// AsksOffline reports whether Scopes hold OfflineAccess, which is never
+	// remembered.
+	AsksOffline  bool
 	EndUserField string
 	Allow, Deny  string
 }
@@ -142,6 +149,10 @@ var consentTemplate = template.Must(template.New("consent").Parse(`<!doctype htm
 {{- end}}
 </ul>
 {{- end}}
+{{- if .Remembered}}
+<p id="remembered">If you allow this, it is remembered, and you may not be asked again when this client asks for the same access.
+{{- if .AsksOffline}} You are always asked about access while you are away.{{end}}</p>
+{{- end}}
 <form method="post" action="{{.Action}}">
 <input type="hidden" name="{{.EndUserField}}" value="{{.Subject}}">
 <p><button type="submit" name="decision" value="{{.Allow}}">Allow</button>
@@ -157,6 +168,7 @@ var consentTemplate = template.Must(template.New("consent").Parse(`<!doctype htm
 func WriteConsentPage(w http.ResponseWriter, p ConsentPage) error {
 	data := consentPageData{
 		ConsentPage:  p,
+		AsksOffline:  slices.ContainsFunc(p.Scopes, func(s Scope) bool { return s.Value == OfflineAccess }),
 		EndUserField: endUserField,
 		Allow:        allowValue,
 		Deny:         denyValue,

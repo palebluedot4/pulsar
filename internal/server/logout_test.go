@@ -76,7 +76,8 @@ var pageHeaders = map[string]string{
 	"Content-Type":            "text/html; charset=utf-8",
 	"Cache-Control":           "no-store",
 	"X-Frame-Options":         "DENY",
-	"Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+	"Content-Security-Policy": "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+	"Referrer-Policy":         "strict-origin-when-cross-origin",
 }
 
 // logoutPage is a logout confirmation page: the Client it names, if any,
@@ -383,6 +384,8 @@ func TestLogoutClientIDDisagreesWithHint(t *testing.T) {
 // Client registered. Otherwise it asks the End-User to confirm all the
 // same, naming the Client only if it is identified, and then shows that
 // they are signed out. logout_hint and ui_locales change nothing.
+//
+// REQ-BCP-19: so the logout endpoint is no open redirector.
 func TestLogoutRedirectOnlyToRegisteredURI(t *testing.T) {
 	t.Parallel()
 
@@ -765,6 +768,9 @@ func TestLogoutExpiredHint(t *testing.T) {
 // token a confidential or a public Client holds for offline access still
 // refreshes, and the access token issued with it is still accepted at
 // UserInfo until it expires.
+//
+// REQ-BROWSER-2: that a refresh token outlives the Login Session is the
+// departure.
 func TestLogoutKeepsTokens(t *testing.T) {
 	t.Parallel()
 

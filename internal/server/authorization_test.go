@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -404,6 +405,15 @@ func verify(t *testing.T, handler http.Handler, token string) jwt {
 // the signed-in browser skips the login page. No cache may keep the
 // redirect to the login page, which carries the request's parameters, nor
 // the response, which carries the code.
+//
+// REQ-OAUTH-53, REQ-OAUTH-57, REQ-OAUTH-59, REQ-OAUTH-60, REQ-ISS-3,
+// REQ-ISS-5, REQ-AT-16, REQ-AT-17, REQ-AT-18, REQ-BCP-20, REQ-CORE-68:
+// the End-User signs in before anything goes to the Client. The code has
+// the size docs/behavior.md gives. The token response has every member
+// RFC 6749 §5.1 asks for, scope among them, since the scope granted
+// leaves out one requested. The access token is signed with RS256, names
+// alice in sub, lives ten minutes, and is a bearer token, bound to no
+// sender.
 func TestAuthorizationCodeFlow(t *testing.T) {
 	t.Parallel()
 
@@ -449,6 +459,9 @@ func TestAuthorizationCodeFlow(t *testing.T) {
 				// At least 160 bits, so that guessing a code is as unlikely
 				// as RFC 6749 §10.10 recommends.
 				wantAtLeast160Bits(t, "authorization response code", code)
+				if len(code) != documentedSize {
+					t.Errorf("authorization response code = %q, of %d characters, want %d", code, len(code), documentedSize)
+				}
 
 				resp = tokenRequest(t, handler, "rp", rpSecret, codeForm(code))
 				if resp.status != http.StatusOK {
@@ -595,6 +608,9 @@ func TestAuthorizationPOSTWithoutLoginSessionCookie(t *testing.T) {
 // never redirected. The one exception is the port of a public Client's
 // loopback IP redirect URI (TestLoopbackRedirectURIAnyPort); a URI that
 // differs from one in anything else, or names localhost, gets the page.
+//
+// REQ-BCP-19, REQ-BCP-26, REQ-NATIVE-3, REQ-OAUTH-65, REQ-BCP-29: so
+// pulsar is no open redirector. The page tells the End-User what to do.
 func TestAuthorizationErrorPage(t *testing.T) {
 	t.Parallel()
 
@@ -658,16 +674,25 @@ func TestAuthorizationErrorPage(t *testing.T) {
 					"Content-Type":            "text/html; charset=utf-8",
 					"Cache-Control":           "no-store",
 					"X-Frame-Options":         "DENY",
-					"Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+					"Content-Security-Policy": "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+					"Referrer-Policy":         "strict-origin-when-cross-origin",
 				}
 				gotHeader := headers(resp.header, wantHeader)
 				if diff := cmp.Diff(wantHeader, gotHeader); diff != "" {
 					t.Errorf("%s %s headers mismatch (-want +got):\n%s", method, authorizationPath, diff)
 				}
+				// What the End-User, who did not make the request, can do.
+				if want := "Go back to the application that sent you here, and try again."; !strings.Contains(resp.body, want) {
+					t.Errorf("%s %s body = %q, want it to contain %q", method, authorizationPath, resp.body, want)
+				}
 			})
 		}
 	}
 }
+
+// errorText matches the characters RFC 6749 §4.1.2.1 and §5.2 allow in
+// error and error_description.
+var errorText = regexp.MustCompile(`^[\x20-\x21\x23-\x5B\x5D-\x7E]*$`)
 
 // REQ-OAUTH-5, REQ-OAUTH-9, REQ-OAUTH-17, REQ-OAUTH-18, REQ-ISS-2,
 // REQ-CORE-6, REQ-CORE-8, REQ-CORE-9, REQ-PKCE-1, REQ-PKCE-2, REQ-PKCE-3,
@@ -677,6 +702,12 @@ func TestAuthorizationErrorPage(t *testing.T) {
 // public Client must send a code_challenge; any Client that sends one must
 // name S256 and send it in the form RFC 7636 §4.2 gives, and one that
 // names a method must send it.
+//
+// REQ-OAUTH-54, REQ-OAUTH-55, REQ-OAUTH-58, REQ-PKCE-10, REQ-PKCE-13,
+// REQ-BCP-25: a response_type missing or unknown is an error; the
+// description holds only the characters RFC 6749 §4.1.2.1 allows, and
+// names the PKCE parameter at fault. That the redirect comes before any
+// login is REQ-BCP-25's departure.
 func TestAuthorizationErrorRedirect(t *testing.T) {
 	t.Parallel()
 
@@ -686,6 +717,7 @@ func TestAuthorizationErrorRedirect(t *testing.T) {
 		edit        func(url.Values)
 		redirectURI string // default rpRedirectURI
 		want        url.Values
+		describes   string // what error_description must contain, if not ""
 	}{
 		{
 			name: "no response_type",
@@ -783,12 +815,14 @@ func TestAuthorizationErrorRedirect(t *testing.T) {
 			edit:        asPublic,
 			redirectURI: publicRedirectURI,
 			want:        url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
+			describes:   "must send code_challenge",
 		},
 		{
 			name:        "public Client with code_challenge_method plain",
 			edit:        func(v url.Values) { asPublic(v); withPKCE(v); v.Set("code_challenge_method", "plain") },
 			redirectURI: publicRedirectURI,
 			want:        url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
+			describes:   "Only the code_challenge_method S256 is supported",
 		},
 		{
 			name:        "public Client with code_challenge and no code_challenge_method",
@@ -812,9 +846,10 @@ func TestAuthorizationErrorRedirect(t *testing.T) {
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "code_challenge_method unknown",
-			edit: func(v url.Values) { withPKCE(v); v.Set("code_challenge_method", "S512") },
-			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
+			name:      "code_challenge_method unknown",
+			edit:      func(v url.Values) { withPKCE(v); v.Set("code_challenge_method", "S512") },
+			want:      url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
+			describes: "Only the code_challenge_method S256 is supported",
 		},
 		{
 			name: "code_challenge_method and no code_challenge",
@@ -858,8 +893,11 @@ func TestAuthorizationErrorRedirect(t *testing.T) {
 					t.Fatalf("%s %s redirected to %q, want a URL that starts with %q", method, authorizationPath, got, redirectURI)
 				}
 				got := u.Query()
-				if got.Get("error_description") == "" {
-					t.Errorf("%s %s error response has no error_description", method, authorizationPath)
+				if desc := got.Get("error_description"); desc == "" || !strings.Contains(desc, tt.describes) || !errorText.MatchString(desc) {
+					t.Errorf("%s %s error_description = %q, want printable ASCII without quotes or backslashes that contains %q", method, authorizationPath, desc, tt.describes)
+				}
+				if code := got.Get("error"); !errorText.MatchString(code) {
+					t.Errorf("%s %s error = %q, want printable ASCII without quotes or backslashes", method, authorizationPath, code)
 				}
 				got.Del("error_description")
 				want := url.Values{"iss": {loginIssuer}}
@@ -900,6 +938,10 @@ func TestAuthorizationEmptyParameters(t *testing.T) {
 // authenticate by its registered method, or the code is unknown, used,
 // issued to another Client or for another redirect URI, or the grant type
 // is neither authorization_code nor refresh_token.
+//
+// REQ-BCP-23, REQ-OAUTH-58: the password grant is not supported, and the
+// error and its description hold only the characters RFC 6749 §5.2
+// allows.
 func TestTokenErrors(t *testing.T) {
 	t.Parallel()
 
@@ -992,13 +1034,17 @@ func TestTokenErrors(t *testing.T) {
 				t.Errorf("POST %s status = %d, want %d", tokenPath, resp.status, tt.wantStatus)
 			}
 			var body struct {
-				Error string `json:"error"`
+				Error       string `json:"error"`
+				Description string `json:"error_description"`
 			}
 			if err := json.Unmarshal([]byte(resp.body), &body); err != nil {
 				t.Fatalf("POST %s body %q is not JSON: %v", tokenPath, resp.body, err)
 			}
 			if body.Error != tt.wantError {
 				t.Errorf("POST %s error = %q, want %q", tokenPath, body.Error, tt.wantError)
+			}
+			if !errorText.MatchString(body.Error) || !errorText.MatchString(body.Description) {
+				t.Errorf("POST %s error, error_description = %q, %q, want printable ASCII without quotes or backslashes", tokenPath, body.Error, body.Description)
 			}
 			wantHeader := map[string]string{
 				"Content-Type":     "application/json",

@@ -161,6 +161,13 @@ func with(e entry, key string, value any) entry {
 // every End-User's Subject: a machine Client's is the sub of its access
 // tokens, and a code-flow Client's appears beside an End-User's sub in
 // theirs.
+//
+// REQ-BCP-18, REQ-LOGOUT-14, REQ-NATIVE-2: a redirect URI or post-logout
+// redirect URI is https, http on a loopback host, or of a scheme with a
+// period in its name. REQ-OAUTH-52: a Client states whether it is public,
+// by its token_endpoint_auth_method, which has no default. REQ-OAUTH-61:
+// a public Client has no secret or key. REQ-AT-22: no two Resource
+// Servers share an identifier.
 func TestRunRefusesRegistry(t *testing.T) {
 	t.Parallel()
 
@@ -254,6 +261,17 @@ func TestRunRefusesRegistry(t *testing.T) {
 		{name: "redirect URI with a caret", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example/a^b"})}, nil), problem: "RFC 3986 does not allow"},
 		{name: "https redirect URI without host", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https:///callback"})}, nil), problem: "redirect_uris"},
 		{name: "http redirect URI without host", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http:///callback"})}, nil), problem: "no host"},
+		{name: "redirect URI with http", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://rp.example/callback"})}, nil), problem: "must use https, or http on a loopback host"},
+		{name: "redirect URI with http, a host that starts with localhost", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://localhost.rp.example/callback"})}, nil), problem: "must use https, or http on a loopback host"},
+		{name: "redirect URI with http, a private address", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://192.168.0.1/callback"})}, nil), problem: "must use https, or http on a loopback host"},
+		{name: "redirect URI with http, the unspecified address", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://0.0.0.0/callback"})}, nil), problem: "must use https, or http on a loopback host"},
+		{name: "redirect URI with http, loopback with a zone", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://[::1%25lo0]/callback"})}, nil), problem: "must use https, or http on a loopback host"},
+		{name: "redirect URI with http, IPv4-mapped loopback", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://[::ffff:127.0.0.1]/callback"})}, nil), problem: "must use https, or http on a loopback host"},
+		{name: "redirect URI with a private-use scheme without a period", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"myapp:/callback"})}, nil), problem: "a private-use scheme with a period"},
+		{name: "redirect URI with the javascript scheme", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"javascript:alert(1)"})}, nil), problem: "a private-use scheme with a period"},
+		{name: "public client's redirect URI with http", registry: registryJSON(t, []entry{with(publicClient, "redirect_uris", []string{"http://rp.example/callback"})}, nil), problem: "redirect_uris[0]"},
+		{name: "post-logout redirect URI with http", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"http://rp.example/signed-out"})}, nil), problem: "post_logout_redirect_uris[0]"},
+		{name: "post-logout redirect URI with a private-use scheme without a period", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"myapp:/signed-out"})}, nil), problem: "post_logout_redirect_uris[0]"},
 		{name: "relative post-logout redirect URI", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"/signed-out"})}, nil), problem: "post_logout_redirect_uris[0]"},
 		{name: "post-logout redirect URI with fragment", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"https://rp.example/signed-out#top"})}, nil), problem: "post_logout_redirect_uris[0]"},
 		{name: "post-logout redirect URI not a URI", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"https://rp.example/a b"})}, nil), problem: "post_logout_redirect_uris[0]"},
@@ -404,6 +422,11 @@ func TestRunRequiresRegistry(t *testing.T) {
 // scopes of each Resource Server it may request. A client_id may be a
 // UUID's 32 hexadecimal digits without hyphens, which is not a UUID's
 // form, and so no Subject's.
+//
+// REQ-BCP-18, REQ-LOGOUT-14, REQ-NATIVE-2: any Client, confidential ones
+// included, may register http on a loopback host, by address or as
+// localhost, and a private-use scheme with a period in its name, for both
+// kinds of redirect URI.
 func TestRunAcceptsRegistry(t *testing.T) {
 	t.Parallel()
 
@@ -436,10 +459,16 @@ func TestRunAcceptsRegistry(t *testing.T) {
 				"https://rp.example/callback?tenant=a",
 				"com.example.app:/oauth2redirect",
 				"http://127.0.0.1:8080/callback",
+				"http://127.1.2.3/callback",
+				"http://[::1]:8080/callback",
+				"http://localhost:8080/callback",
+				"http://LOCALHOST:8080/callback",
 				"https://rp.example/Zz9",
 			}), "post_logout_redirect_uris", []string{
 				"https://rp.example/signed-out?tenant=a",
 				"com.example.app:/signed-out",
+				"http://localhost:8080/signed-out",
+				"http://127.0.0.1:8080/signed-out",
 			}),
 			with(with(secretClient(), "client_id", "listed"), "grant_types", []string{"refresh_token", "authorization_code"}),
 			with(with(machineClient(), "resource_servers", []string{"https://api.example/orders", "urn:example:billing"}), "scope", "orders:read https://api.example/billing.write"),

@@ -1,10 +1,11 @@
 # Behavior
 
-What pulsar does at each endpoint, for reference. Each normative statement
-it implements has an ID in [requirements/](requirements/), cited by the
-tests that prove it; the reasons for choices the specifications leave open
-are in the [ADRs](adr/). Terms such as Client, End-User, Login Session and
-Refresh Token Family are defined in [GLOSSARY.md](../GLOSSARY.md).
+What pulsar does at each endpoint, for reference. What the specifications
+require has IDs in [requirements/](requirements/README.md), cited by the
+tests that prove them, with the departures and their reasons; the reasons for
+choices the specifications leave open are in the [ADRs](adr/). Terms such as
+Client, End-User, Login Session and Refresh Token Family are defined in
+[GLOSSARY.md](../GLOSSARY.md).
 
 ## Lifetimes
 
@@ -24,6 +25,10 @@ Refresh Token Family are defined in [GLOSSARY.md](../GLOSSARY.md).
 Key rotation has its own schedule, in
 [operations.md](operations.md#rotating-the-signing-key).
 
+An authorization code and a refresh token are each 43 characters. An access
+token or ID token is a JWT, with no fixed size: it grows with the scopes and
+claims it holds.
+
 ## Discovery and the JWK Set
 
 - The discovery document is at `/.well-known/openid-configuration` under
@@ -42,7 +47,14 @@ pulsar supports the authorization code flow alone, by GET or POST.
 character for character. There is one exception: a public Client's
 loopback IP redirect URI, such as `http://127.0.0.1/callback`, may name any
 port, as RFC 8252 §7.3 requires for native apps. A `localhost` URI gets no
-such exception.
+such exception. [configuration.md](configuration.md#the-registry) says which
+URIs a Client may register.
+
+**Errors.** A request whose `client_id` is missing or unknown, or whose
+`redirect_uri` is missing or not registered, gets an error page, which tells
+the End-User to go back to the application and what to report. Any other
+error goes to the redirect URI, before login when the request itself is
+invalid.
 
 **PKCE.** A public Client must use PKCE with `S256`; a confidential Client
 may ([ADR 0002](adr/0002-pkce-required-for-public-clients-only.md)). A
@@ -50,6 +62,8 @@ may ([ADR 0002](adr/0002-pkce-required-for-public-clients-only.md)). A
 
 **Request parameters.**
 
+- `scope` must include `openid`; without it the request gets
+  `invalid_scope`. A scope pulsar does not know is ignored.
 - `prompt` acts on `none`, `login`, `consent` and `select_account`, and
   ignores other values; `none` combined with another value is refused with
   `invalid_request`.
@@ -84,7 +98,14 @@ Client. A public Client cannot prove its identity, so the consent page asks
 for it every time. An answer of allow, or a login the request asked for,
 answers one request: of two sent at once, the other starts again. An answer
 of deny is never stored: it sends the Client `access_denied` at once, even if
-the End-User has since logged out or another has signed in.
+the End-User has since logged out or another has signed in. The page says
+when the answer will be remembered, and that offline access, about which it
+always asks, lasts up to 30 days. No page lets an End-User withdraw what they
+allowed.
+
+**Pages.** Every page forbids framing, loads nothing from anywhere, and sends
+other sites no more of its URL than the origin. Every endpoint's responses,
+errors included, have `X-Content-Type-Options: nosniff`.
 
 **Resource indicators.** A Client may ask, with one `resource` parameter
 (RFC 8707), for an access token for a Resource Server the registry lets it

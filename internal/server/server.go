@@ -22,5 +22,14 @@ import (
 func New(logger *slog.Logger, issuer *oidc.Issuer, pool *pgxpool.Pool, keys *signing.KeySet, reg *registry.Registry, limiter *guessing.Limiter, ready <-chan struct{}) http.Handler {
 	mux := http.NewServeMux()
 	addRoutes(mux, logger, issuer, pool, keys, reg, limiter, ready)
-	return mux
+	return noSniff(mux)
+}
+
+// noSniff has every response of h, errors included, tell the browser to
+// take its Content-Type as given rather than guess another from its body.
+func noSniff(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		h.ServeHTTP(w, r)
+	})
 }

@@ -210,6 +210,9 @@ func TestClientCredentialsTokenElsewhere(t *testing.T) {
 // Resource Server; invalid_scope for a scope missing or not registered for
 // the Client, openid included. The form is checked before the Client
 // authenticates, and the grant type before the resource and scope.
+//
+// REQ-OAUTH-64: which scopes a machine Client may be granted depends on
+// which Client it is.
 func TestClientCredentialsErrors(t *testing.T) {
 	t.Parallel()
 
