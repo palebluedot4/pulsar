@@ -694,6 +694,16 @@ func TestAuthorizationErrorPage(t *testing.T) {
 // error and error_description.
 var errorText = regexp.MustCompile(`^[\x20-\x21\x23-\x5B\x5D-\x7E]*$`)
 
+// wantErrorText checks that code and description, the error and
+// error_description of an error response, hold only the characters RFC
+// 6749 §4.1.2.1 and §5.2 allow.
+func wantErrorText(t *testing.T, code, description string) {
+	t.Helper()
+	if !errorText.MatchString(code) || !errorText.MatchString(description) {
+		t.Errorf("error, error_description = %q, %q, want printable ASCII without quotes or backslashes", code, description)
+	}
+}
+
 // REQ-OAUTH-5, REQ-OAUTH-9, REQ-OAUTH-17, REQ-OAUTH-18, REQ-ISS-2,
 // REQ-CORE-6, REQ-CORE-8, REQ-CORE-9, REQ-PKCE-1, REQ-PKCE-2, REQ-PKCE-3,
 // REQ-PKCE-7, REQ-PKCE-8: once the Client and redirect URI are valid, an
@@ -703,9 +713,9 @@ var errorText = regexp.MustCompile(`^[\x20-\x21\x23-\x5B\x5D-\x7E]*$`)
 // name S256 and send it in the form RFC 7636 §4.2 gives, and one that
 // names a method must send it.
 //
-// REQ-OAUTH-54, REQ-OAUTH-55, REQ-OAUTH-58, REQ-PKCE-10, REQ-PKCE-13,
-// REQ-BCP-25: a response_type missing or unknown is an error; the
-// description holds only the characters RFC 6749 §4.1.2.1 allows, and
+// REQ-OAUTH-69, REQ-OAUTH-54, REQ-OAUTH-55, REQ-OAUTH-58, REQ-PKCE-10,
+// REQ-PKCE-13, REQ-BCP-25: a response_type missing or unknown is an error;
+// the description holds only the characters RFC 6749 §4.1.2.1 allows, and
 // names the PKCE parameter at fault. That the redirect comes before any
 // login is REQ-BCP-25's departure.
 func TestAuthorizationErrorRedirect(t *testing.T) {
@@ -893,11 +903,9 @@ func TestAuthorizationErrorRedirect(t *testing.T) {
 					t.Fatalf("%s %s redirected to %q, want a URL that starts with %q", method, authorizationPath, got, redirectURI)
 				}
 				got := u.Query()
-				if desc := got.Get("error_description"); desc == "" || !strings.Contains(desc, tt.describes) || !errorText.MatchString(desc) {
-					t.Errorf("%s %s error_description = %q, want printable ASCII without quotes or backslashes that contains %q", method, authorizationPath, desc, tt.describes)
-				}
-				if code := got.Get("error"); !errorText.MatchString(code) {
-					t.Errorf("%s %s error = %q, want printable ASCII without quotes or backslashes", method, authorizationPath, code)
+				wantErrorText(t, got.Get("error"), got.Get("error_description"))
+				if desc := got.Get("error_description"); desc == "" || !strings.Contains(desc, tt.describes) {
+					t.Errorf("%s %s error_description = %q, want one that contains %q", method, authorizationPath, desc, tt.describes)
 				}
 				got.Del("error_description")
 				want := url.Values{"iss": {loginIssuer}}
@@ -1043,9 +1051,7 @@ func TestTokenErrors(t *testing.T) {
 			if body.Error != tt.wantError {
 				t.Errorf("POST %s error = %q, want %q", tokenPath, body.Error, tt.wantError)
 			}
-			if !errorText.MatchString(body.Error) || !errorText.MatchString(body.Description) {
-				t.Errorf("POST %s error, error_description = %q, %q, want printable ASCII without quotes or backslashes", tokenPath, body.Error, body.Description)
-			}
+			wantErrorText(t, body.Error, body.Description)
 			wantHeader := map[string]string{
 				"Content-Type":     "application/json",
 				"Cache-Control":    "no-store",
@@ -1060,6 +1066,26 @@ func TestTokenErrors(t *testing.T) {
 				t.Errorf("POST %s headers mismatch (-want +got):\n%s", tokenPath, diff)
 			}
 		})
+	}
+}
+
+// REQ-OAUTH-68: a token request by any method but POST gets 405, and its
+// code stays to be redeemed.
+func TestTokenMethod(t *testing.T) {
+	t.Parallel()
+
+	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
+	form := codeForm(code(t, handler, authorizationParams()))
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete} {
+		req := httptest.NewRequestWithContext(t.Context(), method, "https://op.example"+tokenPath+"?"+form.Encode(), strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.SetBasicAuth("rp", url.QueryEscape(rpSecret))
+		if resp := (&browser{t: t, handler: handler}).do(req); resp.status != http.StatusMethodNotAllowed {
+			t.Errorf("%s %s status = %d, want %d", method, tokenPath, resp.status, http.StatusMethodNotAllowed)
+		}
+	}
+	if resp := tokenRequest(t, handler, "rp", rpSecret, form); resp.status != http.StatusOK {
+		t.Errorf("POST %s after other methods status = %d, want %d; body %q", tokenPath, resp.status, http.StatusOK, resp.body)
 	}
 }
 

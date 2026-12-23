@@ -45,8 +45,8 @@ sandbox; if one is missing, say so rather than installing it.
 
 ## Requirements and tests
 
-A requirement in scope gets an ID in `docs/requirements/`, quoting its source
-clause. `docs/requirements/README.md` says which clauses get one:
+`docs/requirements/README.md` says which clauses of the specifications get an
+ID. An entry quotes its source clause:
 
 ```markdown
 - REQ-PKCE-4 (RFC 7636 §4.6): If the values are not equal, an error response

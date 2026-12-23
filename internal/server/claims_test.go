@@ -145,8 +145,8 @@ func TestClaimsParameterSubAmongOthers(t *testing.T) {
 	}
 }
 
-// REQ-CORE-42: a claims parameter that is not a JSON object of the form
-// OpenID Connect Core 1.0 §5.5 gives, or that is repeated, is
+// REQ-CORE-42, REQ-OAUTH-58: a claims parameter that is not a JSON object
+// of the form OpenID Connect Core 1.0 §5.5 gives, or that is repeated, is
 // invalid_request.
 func TestClaimsParameterInvalid(t *testing.T) {
 	t.Parallel()

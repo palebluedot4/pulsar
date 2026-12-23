@@ -211,8 +211,8 @@ func TestClientCredentialsTokenElsewhere(t *testing.T) {
 // the Client, openid included. The form is checked before the Client
 // authenticates, and the grant type before the resource and scope.
 //
-// REQ-OAUTH-64: which scopes a machine Client may be granted depends on
-// which Client it is.
+// REQ-OAUTH-64, REQ-OAUTH-69: which scopes a machine Client may be granted
+// depends on which Client it is.
 func TestClientCredentialsErrors(t *testing.T) {
 	t.Parallel()
 

@@ -18,9 +18,9 @@ import (
 // metadata specs #11 and #69 list, including #69's Response Modes and
 // end_session_endpoint.
 //
-// REQ-ISS-4, REQ-ISS-5, REQ-AT-20, REQ-PKCE-13: it gives the issuer,
-// which is the iss of authorization responses and access tokens, the
-// jwks_uri, and S256 as the one PKCE method.
+// REQ-OAUTH-66, REQ-ISS-4, REQ-ISS-5, REQ-AT-20, REQ-PKCE-13: it gives the
+// issuer, which is the iss of authorization responses and access tokens,
+// the jwks_uri, and S256 as the one PKCE method.
 func TestDiscovery(t *testing.T) {
 	t.Parallel()
 
