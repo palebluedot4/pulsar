@@ -1,0 +1,160 @@
+package main
+
+import (
+	"fmt"
+	"net/url"
+	"path"
+	"regexp"
+	"strings"
+	"unicode"
+)
+
+var (
+	fence    = regexp.MustCompile("^ {0,3}(?:> ?)*\\s*(```+|~~~+)")
+	codeSpan = regexp.MustCompile("`+[^`]+`+")
+	heading  = regexp.MustCompile(`^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$`)
+	linkText = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
+
+	// The target of an inline link or image, and of a reference
+	// definition. A target may be on the line after its link's text.
+	inlineLink    = regexp.MustCompile(`\]\(\s*<?([^)\s>]+)`)
+	referenceLink = regexp.MustCompile(`(?m)^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)`)
+
+	// A path in a code span: words and dots between slashes, ending in a
+	// slash, as a directory is written here, or in a file name extension. An
+	// import path such as testing/synctest ends in neither.
+	documentedPath = regexp.MustCompile("`([\\w.-]+(?:/[\\w.-]+)*(?:/|\\.(?:go|json|jsonc|md|mod|sh|yaml|yml)))`")
+)
+
+// checkPaths checks the paths named in the instructions agents act on.
+func (r *repository) checkPaths() {
+	for _, name := range r.sorted() {
+		rule := strings.HasPrefix(name, ".claude/rules/") && path.Ext(name) == ".md"
+		if name != "AGENTS.md" && !rule {
+			continue
+		}
+		src := withoutFences(r.sources[name])
+		for _, m := range documentedPath.FindAllStringSubmatchIndex(src, -1) {
+			if p := src[m[2]:m[3]]; !r.exists[path.Clean(p)] {
+				r.report("%s: %s does not exist", position(name, src, m[2]), p)
+			}
+		}
+	}
+}
+
+// checkLinks checks the relative links of every Markdown file, and every
+// mention of a survey.
+func (r *repository) checkLinks() {
+	anchors := make(map[string]map[string]bool) // by file, filled as links name them
+	for _, name := range r.sorted() {
+		src := r.sources[name]
+		for _, m := range survey.FindAllStringSubmatchIndex(src, -1) {
+			if p := src[m[2]:m[3]]; !r.exists[p] {
+				r.report("%s: %s does not exist", position(name, src, m[2]), p)
+			}
+		}
+		if path.Ext(name) != ".md" {
+			continue
+		}
+		prose := codeSpan.ReplaceAllStringFunc(withoutFences(src), blank)
+		for _, re := range []*regexp.Regexp{inlineLink, referenceLink} {
+			for _, m := range re.FindAllStringSubmatchIndex(prose, -1) {
+				if problem := r.checkLink(name, prose[m[2]:m[3]], anchors); problem != "" {
+					r.report("%s: %s", position(name, prose, m[2]), problem)
+				}
+			}
+		}
+	}
+}
+
+// checkLink returns what is wrong with a link in the file name to target, or
+// "" if nothing is or it leads out of the repository.
+func (r *repository) checkLink(name, target string, anchors map[string]map[string]bool) string {
+	u, err := url.Parse(target)
+	if err != nil {
+		return fmt.Sprintf("link to %s: %v", target, err)
+	}
+	if u.Scheme != "" || u.Host != "" {
+		return ""
+	}
+	to := name
+	if u.Path != "" {
+		to = path.Join(path.Dir(name), u.Path)
+	}
+	if to != "." && !r.exists[to] {
+		return fmt.Sprintf("link to %s: %s does not exist", target, to)
+	}
+	src, ok := r.sources[to]
+	if u.Fragment == "" || !ok || path.Ext(to) != ".md" {
+		return ""
+	}
+	if anchors[to] == nil {
+		anchors[to] = headingAnchors(src)
+	}
+	if !anchors[to][u.Fragment] {
+		return fmt.Sprintf("link to %s: %s has no heading with that anchor", target, to)
+	}
+	return ""
+}
+
+// headingAnchors returns the anchors GitHub gives the headings of a Markdown
+// file: the text in lower case, with spaces as hyphens and without
+// punctuation, and -1, -2 and so on added to one that repeats.
+func headingAnchors(src string) map[string]bool {
+	anchors := make(map[string]bool)
+	seen := make(map[string]int)
+	for line := range strings.Lines(withoutFences(src)) {
+		m := heading.FindStringSubmatch(strings.TrimRight(line, "\r\n"))
+		if m == nil {
+			continue
+		}
+		anchor := strings.Map(func(c rune) rune {
+			switch {
+			case c == ' ':
+				return '-'
+			case c == '-' || c == '_' || unicode.IsLetter(c) || unicode.IsNumber(c) || unicode.IsMark(c):
+				return unicode.ToLower(c)
+			}
+			return -1
+		}, linkText.ReplaceAllString(m[1], "$1"))
+		n := seen[anchor]
+		seen[anchor]++
+		if n > 0 {
+			anchor = fmt.Sprintf("%s-%d", anchor, n)
+		}
+		anchors[anchor] = true
+	}
+	return anchors
+}
+
+// withoutFences returns src with its fenced code blocks blanked.
+func withoutFences(src string) string {
+	var b strings.Builder
+	var open string // the fence that opened the block the line is in, if any
+	for line := range strings.Lines(src) {
+		m := fence.FindStringSubmatch(line)
+		switch {
+		case open == "" && m == nil:
+			b.WriteString(line)
+			continue
+		case open == "":
+			open = m[1]
+		case m != nil && strings.HasPrefix(m[1], open):
+			open = ""
+		}
+		b.WriteString(blank(line))
+	}
+	return b.String()
+}
+
+// blank returns s with every byte but a newline replaced by a space, so that
+// offsets and lines stay what they were.
+func blank(s string) string {
+	b := []byte(s)
+	for i := range b {
+		if b[i] != '\n' {
+			b[i] = ' '
+		}
+	}
+	return string(b)
+}
