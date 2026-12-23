@@ -10,30 +10,32 @@ with it, and for which Clients; what CORS the revocation endpoint answers
 with; and how a `resource` is registered, validated and turned into an
 audience.
 
-The OpenID conformance suite was read at `release-v5.3.4`, commit
-`23353b36957d6466010de767c812d2c91ed37638` (2026-10-26), with paths under
+Rechecked on 2026-12-23 against the versions below; see
+[Rechecked 2026-12-23](#rechecked-2026-12-23).
+
+The OpenID conformance suite was read at `release-v5.3.6`, commit
+`20a8e959e9502c3a48a04c895b06f17afcf9c02e` (2026-12-22), with paths under
 `src/main/java/net/openid/conformance/`. Open-source providers were read from
-their source at these commits:
+their source at:
 
-- node-oidc-provider 9.13.3, `3ed87bef95d0f02b72917b9eb7d17ef5c3b2313b`
-  (2026-11-04)
-- Ory Hydra `master`, `4174065ffb052799890f7480f5360a877a67ffc1`
-  (2026-07-29), which now vendors fosite as `fosite/`; the latest release in
-  its CHANGELOG is v26.2.0
-- Keycloak `main`, `e649c7732498971ddc8254e9a9f2b65428aa8b17` (2026-11-09,
-  version 999.0.0-SNAPSHOT)
-- Spring Authorization Server, now in Spring Security `main`
-  (7.2.0-SNAPSHOT), `fc7249dc7afba47d30dd1877d0634401b1fd98da` (2026-11-05),
-  module `oauth2/oauth2-authorization-server`, with paths under
+- node-oidc-provider v9.16.3, `0fdac2eed8f37e3d6f1efee384a4b036ddcf6b8b`
+  (2026-12-23)
+- Keycloak 26.8.4, `25276dfef2cd63ca74882346ba44a4d90cf31488` (2026-12-21)
+- Spring Authorization Server, now in Spring Security 7.2.1,
+  `04d776c5399fdb94c6150572a1d7adfb33f272d3`, module
+  `oauth2/oauth2-authorization-server`, with paths under
   `src/main/java/org/springframework/security/oauth2/server/authorization/`
+- Ory Hydra `master`, `4174065ffb052799890f7480f5360a877a67ffc1`
+  (2026-07-29), still its head, which vendors fosite as `fosite/`. Its
+  latest release is v26.2.0 (2026-03-20), from which the logout and CORS
+  code of `master` differs; a deployed release may behave differently.
 
-These are development heads, not releases, and a released version may behave
-differently (**UNVERIFIED** that each behaves the same). Paths are relative
-to each repository at its commit. OAuth 2.1 was read as
-draft-ietf-oauth-v2-1-17 (2026-10-31), which is still a draft. Anything not
-confirmed is marked **UNVERIFIED**.
+The survey itself read the first three at development heads of
+2026-11-04 to 2026-11-09. Paths are relative to each repository at its
+commit. OAuth 2.1 was read as draft-ietf-oauth-v2-1-18 (2026-12-11), which
+is still a draft. Anything not confirmed is marked **UNVERIFIED**.
 
-## The conformance suite at release-v5.3.4
+## The conformance suite at release-v5.3.6
 
 ### The Form Post Basic plan
 
@@ -55,10 +57,11 @@ pulsar's login pages are served with
 serves as a fallback for the other fetch directives" (§6.1.3), and
 `form-action` is a navigation directive (§6.4.1), not a fetch directive. So
 that policy blocks an inline script, an `onload` handler among them, but not
-the form's submission. HtmlUnit 4.17.0, the version the suite's Spring Boot
-4.0.7 parent manages, reads CSP only for `frame-ancestors` when a page loads
+the form's submission. HtmlUnit 5.6.0, the version the suite's `pom.xml`
+sets, reads CSP only for `frame-ancestors` when a page loads
 into a frame, so the suite runs a page's script whatever its `script-src`
-(corrected on 2026-12-03; [recheck](unverified-recheck.md)). A browser
+(corrected on 2026-12-03 at 4.17.0, [recheck](unverified-recheck.md), and
+read again at 5.6.0). A browser
 applies it, so an auto-submitting page that works under pulsar's CSP needs
 a nonce or a hash for its script, or a visible submit button as a fallback.
 
@@ -119,6 +122,8 @@ The confirmation page and browser automation:
   unattended run. `conformance/config-basic.json` matches only
   `https://pulsar:9443/authorize*`, so the logout plan needs a configuration
   with an entry that matches pulsar's `end_session_endpoint`.
+- Since `release-v5.3.6` the scripted browser refuses `file` URLs and file
+  inputs; it loads `http` and `https` as before.
 - A task can `click` by XPath, enter `text` into fields, and `wait` for text
   with `update-image-placeholder` or `update-image-placeholder-optional`,
   which records the page's HTML in the module's placeholder. A task marked
@@ -150,7 +155,7 @@ metadata schema and `CreateIntrospectionRequestForRefreshToken.java`, which
 is for introspection. The Basic plan's "OP-OAuth-2nd-Revokes" is about
 revoking tokens on a reused code, not RFC 7009.
 
-Sources: <https://gitlab.com/openid/conformance-suite/-/tree/release-v5.3.4/src/main/java/net/openid/conformance/>,
+Sources: <https://gitlab.com/openid/conformance-suite/-/tree/release-v5.3.6/src/main/java/net/openid/conformance/>,
 in particular `openid/OIDCCFormPostBasicTestPlan.java`,
 `openid/OIDCCRpInitiatedLogoutTestPlan.java`,
 `openid/AbstractOIDCCRpInitiatedLogout.java`, each module's file, the
@@ -223,9 +228,10 @@ from elsewhere:
   supports ... If omitted, the default for Dynamic OpenID Providers is
   ["query", "fragment"]."
 
-Today pulsar refuses any `response_mode` but `query` with `invalid_request`,
-and checks it after `response_type` (`internal/oidc/authorize.go`); discovery
-lists `response_modes_supported: ["query"]` (`internal/oidc/discovery.go`).
+When surveyed, pulsar refused any `response_mode` but `query`. It now accepts
+`query` and `form_post`, refuses any other with `invalid_request`
+(`internal/oidc/authorize.go`), and lists both in discovery's
+`response_modes_supported` (`internal/oidc/discovery.go`).
 
 Sources: <https://openid.net/specs/oauth-v2-form-post-response-mode-1_0.html>,
 <https://openid.net/specs/openid-connect-core-1_0.html>,
@@ -274,7 +280,7 @@ an error as §2.2.1 describes.
   logout at the authorization server." Also: "If refresh tokens are issued,
   those refresh tokens MUST be bound to the scope and resource servers as
   consented by the resource owner." RFC 9700 does not cite RFC 7009.
-- OAuth 2.1 draft -17:
+- OAuth 2.1 draft -18:
   - §3.2: where a browser-based application accesses the authorization
     server's other endpoints, "such as metadata URLs, dynamic client
     registration, revocation, introspection, discovery, or user info
@@ -297,11 +303,23 @@ an error as §2.2.1 describes.
   - Appendix D lists RFC 7009 as an extension, "a mechanism for clients to
     indicate to the authorization server that an access token is no longer
     needed."
+- RFC 10017 §6.3.2.3, in OAuth 2.0 for Browser-Based Applications, a Best
+  Current Practice (BCP 212, August 2026): "Authorization servers SHOULD
+  link the lifetime of the refresh token to the user's authenticated session
+  with the authorization server. Doing so ensures that when a user logs out,
+  previously issued refresh tokens to browser-based applications become
+  invalid, mimicking a single-logout scenario." It too says servers "MAY set
+  different policies" for browser-based applications.
+
+RFC 7009 has one erratum, 6663, reported and not verified; it would let a
+Client authenticate with the access token.
 
 Sources: <https://www.rfc-editor.org/rfc/rfc7009>,
 <https://www.rfc-editor.org/rfc/rfc8414>,
 <https://www.rfc-editor.org/rfc/rfc9700>,
-<https://www.ietf.org/archive/id/draft-ietf-oauth-v2-1-17.txt>.
+<https://www.rfc-editor.org/rfc/rfc10017>,
+<https://errata.rfc-editor.org/rfc7009>,
+<https://www.ietf.org/archive/id/draft-ietf-oauth-v2-1-18.txt>.
 
 ## Resource Indicators and audience restriction
 
@@ -371,29 +389,43 @@ Sources: <https://www.rfc-editor.org/rfc/rfc8707>,
 
 ## What other providers do
 
-The four providers were read at the development heads listed above, not at
-releases.
+The four providers were read at the commits listed above: releases, but for
+Hydra's.
 
 ### Logout and refresh tokens
 
-| Provider           | Confirmation                                                                  | Refresh tokens at logout                                                                                                                                                                                                                                               | Access tokens at logout                                                                                                                                                                                                  | Source                                                                                                                                                   |
-| ------------------ | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| node-oidc-provider | Always, when the session has an account; without one the form posts itself.   | On "yes", each Client's grant in the session is revoked unless it persists logout, which by default means unless it has `offline_access` ("Drop the grants without offline_access"). Refresh tokens are issued only with `offline_access` by default, so they survive. | Revoked with their grant, unless the grant has `offline_access`.                                                                                                                                                         | `lib/actions/end_session.js`, `lib/helpers/defaults.js` (`expiresWithSession`, `issueRefreshToken`), `lib/helpers/revoke.js`                             |
-| Keycloak           | Not surveyed.                                                                 | The user session is removed. "Online refresh tokens cannot be used once logout begins for the user session"; "The offline token is valid after a user logout."                                                                                                         | UserInfo and introspection look up the token's user session first, as the [earlier survey](refresh-tokens.md#an-end-user-removed-after-a-grant) found at 26.8.2, so an online session's access tokens are refused there. | `docs/documentation/server_admin/topics/sessions/offline.adoc`, `protocol/oidc/endpoints/LogoutEndpoint.java`                                            |
-| Ory Hydra          | Not surveyed.                                                                 | Kept. Logout deletes the login session's row and cookie and runs front- and back-channel logout; the flow's reference to the login session is `ON DELETE SET NULL`, and tokens hang off the flow, regardless of `offline_access` or Client type.                       | Kept, for the same reason.                                                                                                                                                                                               | `consent/strategy_default.go`, `persistence/sql/persister_consent.go`, `persistence/sql/migrations/20221109000010000000_fix_foreign_key.postgres.up.sql` |
-| Spring AS          | None. `id_token_hint` is required, and "Expired ID Token should be accepted". | Kept: logout ends the HTTP session, and nothing in the logout path touches `OAuth2AuthorizationService`.                                                                                                                                                               | Kept, for the same reason.                                                                                                                                                                                               | `oidc/authentication/OidcLogoutAuthenticationProvider.java`, `oidc/web/authentication/OidcLogoutAuthenticationSuccessHandler.java`                       |
+| Provider           | Confirmation                                                                                                                                                             | Refresh tokens at logout                                                                                                                                                                                                                                               | Access tokens at logout                                                                                                                                                                                        | Source                                                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| node-oidc-provider | Always, when the session has an account; without one the form posts itself.                                                                                              | On "yes", each Client's grant in the session is revoked unless it persists logout, which by default means unless it has `offline_access` ("Drop the grants without offline_access"). Refresh tokens are issued only with `offline_access` by default, so they survive. | Revoked with their grant, unless the grant has `offline_access`.                                                                                                                                               | `lib/actions/end_session.js`, `lib/helpers/defaults.js` (`expiresWithSession`, `issueRefreshToken`), `lib/helpers/revoke.js`                             |
+| Keycloak           | Asked, unless a valid hint identifies the Client and its session is not another than the browser's; also skipped with no session, no hint and a registered redirect URI. | The user session is removed. "Online refresh tokens cannot be used once logout begins for the user session or the associated client session", enforced since 26.8.3; "The offline token is valid after a user logout."                                                 | UserInfo and introspection look up the token's user session first, as the [earlier survey](refresh-tokens.md#an-end-user-removed-after-a-grant) found, so an online session's access tokens are refused there. | `docs/documentation/server_admin/topics/sessions/offline.adoc`, `protocol/oidc/endpoints/LogoutEndpoint.java`                                            |
+| Ory Hydra          | Left to the operator's logout page: with a session, Hydra redirects there with a `logout_challenge`.                                                                     | Kept. Logout deletes the login session's row and cookie and runs front- and back-channel logout; the flow's reference to the login session is `ON DELETE SET NULL`, and tokens hang off the flow, regardless of `offline_access` or Client type.                       | Kept, for the same reason.                                                                                                                                                                                     | `consent/strategy_default.go`, `persistence/sql/persister_consent.go`, `persistence/sql/migrations/20221109000010000000_fix_foreign_key.postgres.up.sql` |
+| Spring AS          | None. `id_token_hint` is required, and "Expired ID Token should be accepted".                                                                                            | Kept: logout ends the HTTP session, and nothing in the logout path touches `OAuth2AuthorizationService`.                                                                                                                                                               | Kept, for the same reason.                                                                                                                                                                                     | `oidc/authentication/OidcLogoutAuthenticationProvider.java`, `oidc/web/authentication/OidcLogoutAuthenticationSuccessHandler.java`                       |
 
 All four keep offline tokens through logout: node-oidc-provider and Keycloak
 end only the others, and Hydra and Spring end none. On access tokens they
 split 2–2: node-oidc-provider and Keycloak end those of the online grant or
-session, Hydra and Spring keep them all. None of the four treats
-browser-based applications differently by default, so none follows OAuth 2.1
-§9.3.2. node-oidc-provider also drops, without an error, a
-`post_logout_redirect_uri` that comes with neither a hint nor a `client_id`.
+session, Hydra and Spring keep them all. None of the four ends a
+browser-based application's offline refresh token at logout by default, so
+none follows the SHOULD of RFC 10017 §6.3.2.3 and OAuth 2.1 §9.3.2 for it.
+node-oidc-provider also drops, without an error, a
+`post_logout_redirect_uri` that comes with neither a hint nor a `client_id`;
+Keycloak answers one with an error page.
+
+Two Keycloak fixes of December 2026 concern redirects:
+
+- CVE-2026-133536, fixed in 26.8.4: the logout endpoint still redirected to
+  the `post_logout_redirect_uri` of a disabled Client
+  ([issue 55476](https://github.com/keycloak/keycloak/issues/55476)). pulsar
+  has no disabled state: a Client removed from the registry identifies no
+  one, so nothing is redirected.
+- CVE-2026-118425, fixed in 26.8.4: the exception for loopback redirect URIs
+  resolved hostnames by DNS
+  ([issue 54413](https://github.com/keycloak/keycloak/issues/54413)).
+  pulsar's exception is for loopback IP literals only.
 
 ### `client_id` and hints signed by rotated keys
 
-Added 2026-11-10 for #81, from the same commits.
+Added 2026-11-10 for #81.
 
 | Provider           | `client_id` that disagrees with the hint                                                                                                                                                                                                       | Hint signed by a rotated key                                                                                                                                                                          | Source                                                                                                                |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -412,12 +444,12 @@ Sources: as above, and
 
 ### Revocation
 
-| Provider           | Refresh token revoked: its access tokens?                                                                                                                           | Access token revoked: what else?                                                                                                                                                                                                       | Public Clients                                                                                                                           | Another Client's token                                                                                                                                        | Source                                                                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| node-oidc-provider | Yes: every access token, refresh token and code of the grant, and the grant itself.                                                                                 | Every token of the grant, refresh tokens included; only the grant record is kept. JWT access tokens cannot be revoked: `unsupported_token_type`, "Structured JWT Tokens cannot be revoked" (`lib/shared/reject_structured_tokens.js`). | `client_id` alone (`none`).                                                                                                              | Confidential: `invalid_request`, "client is not authorized to revoke the presented token". Public: 200, nothing revoked, "to disallow guessing valid tokens". | `lib/actions/revocation.js`, `lib/helpers/revoke.js`, `lib/helpers/defaults.js` (`revocationAllowedPolicy`, `revokeGrantPolicy`) |
-| Keycloak           | Yes: the client session is detached ("make sure that issued access-tokens are revoked as well"); an offline token also removes the Client from the offline session. | Only that token: its `jti` is kept in a revoked-token store until its `exp`.                                                                                                                                                           | `client_id` alone.                                                                                                                       | 400 `invalid_request`, "Unmatching clients". An unknown or invalid token gets `invalid_token` in the body with status 200.                                    | `protocol/oidc/endpoints/TokenRevocationEndpoint.java`, `protocol/oidc/refresh/DefaultRefreshTokenProvider.java`                 |
-| Ory Hydra          | Yes: the refresh tokens and access tokens of the whole request ID.                                                                                                  | The same: the refresh tokens and access tokens of that request ID.                                                                                                                                                                     | `client_id` alone (`token_endpoint_auth_method: none`).                                                                                  | `unauthorized_client` internally, but any error other than `invalid_request` or `invalid_client` is written as 200; nothing is revoked.                       | `fosite/handler/oauth2/revocation.go`, `fosite/revoke_handler.go`                                                                |
-| Spring AS          | Yes: the authorization's current access token, and an unused code.                                                                                                  | Only that access token.                                                                                                                                                                                                                | Not by default: the public-client converter matches only a code exchange with `code_verifier`, so a public Client gets `invalid_client`. | `invalid_client`.                                                                                                                                             | `authentication/OAuth2TokenRevocationAuthenticationProvider.java`, `web/authentication/PublicClientAuthenticationConverter.java` |
+| Provider           | Refresh token revoked: its access tokens?                                                                                                                                                                                 | Access token revoked: what else?                                                                                                                                                                                                       | Public Clients                                                                                                                           | Another Client's token                                                                                                                                        | Source                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| node-oidc-provider | Yes: every access token, refresh token and code of the grant, and the grant itself.                                                                                                                                       | Every token of the grant, refresh tokens included; only the grant record is kept. JWT access tokens cannot be revoked: `unsupported_token_type`, "Structured JWT Tokens cannot be revoked" (`lib/shared/reject_structured_tokens.js`). | `client_id` alone (`none`).                                                                                                              | Confidential: `invalid_request`, "client is not authorized to revoke the presented token". Public: 200, nothing revoked, "to disallow guessing valid tokens". | `lib/actions/revocation.js`, `lib/helpers/revoke.js`, `lib/helpers/defaults.js` (`revocationAllowedPolicy`, `revokeGrantPolicy`) |
+| Keycloak           | Yes: the client session is detached ("make sure that issued access-tokens are revoked as well"); an offline token also removes the Client from the offline session, and detaches it from the online session it came from. | Only that token: its `jti` is kept in a revoked-token store until its `exp`.                                                                                                                                                           | `client_id` alone.                                                                                                                       | 400 `invalid_request`, "Unmatching clients". An unknown or invalid token gets `invalid_token` in the body with status 200.                                    | `protocol/oidc/endpoints/TokenRevocationEndpoint.java`, `protocol/oidc/refresh/DefaultRefreshTokenProvider.java`                 |
+| Ory Hydra          | Yes: the refresh tokens and access tokens of the whole request ID.                                                                                                                                                        | The same: the refresh tokens and access tokens of that request ID.                                                                                                                                                                     | `client_id` alone (`token_endpoint_auth_method: none`).                                                                                  | `unauthorized_client` internally, but any error other than `invalid_request` or `invalid_client` is written as 200; nothing is revoked.                       | `fosite/handler/oauth2/revocation.go`, `fosite/revoke_handler.go`                                                                |
+| Spring AS          | Yes: the authorization's current access token, and an unused code.                                                                                                                                                        | Only that access token.                                                                                                                                                                                                                | Not by default: the public-client converter matches only a code exchange with `code_verifier`, so a public Client gets `invalid_client`. | `invalid_client`.                                                                                                                                             | `authentication/OAuth2TokenRevocationAuthenticationProvider.java`, `web/authentication/PublicClientAuthenticationConverter.java` |
 
 All four revoke a refresh token's access tokens with it. Revoking an access
 token reaches the refresh tokens in node-oidc-provider and Hydra, and only
@@ -430,12 +462,12 @@ answers a token it cannot find with an empty 200.
 
 ### CORS at revocation
 
-| Provider           | What it does                                                                                                                                                                                                                                                                                                                                        | Source                                                                                             |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| node-oidc-provider | On by default, by the same `clientBasedCORS` policy as its token endpoint: the origin `null` is refused; otherwise an origin is allowed only for a Client registered for `none`, and only if it is the origin of one of that Client's redirect URIs; a confidential Client's origin gets `invalid_request`. Preflights are answered for any origin. | `lib/helpers/initialize_app.js`, `lib/helpers/defaults.js`                                         |
-| Keycloak           | The origins of the Client's Web Origins, for any Client type; otherwise 403 "Invalid origin". Preflights allow POST and OPTIONS.                                                                                                                                                                                                                    | `protocol/oidc/endpoints/TokenRevocationEndpoint.java`, `protocol/oidc/utils/WebOriginsUtils.java` |
-| Ory Hydra          | Only with `serve.public.cors.enabled`. Then an origin is allowed if it matches the global `allowed_origins`, or that list is empty, or it matches the authenticating Client's `allowed_cors_origins`. Preflights are always allowed.                                                                                                                | `x/oauth2cors/cors.go`, `oauth2/handler.go`                                                        |
-| Spring AS          | No CORS code in the authorization server module; CORS is whatever the application configures in Spring Security. What its reference documentation recommends is **UNVERIFIED**.                                                                                                                                                                     | `oauth2/oauth2-authorization-server/src/main`                                                      |
+| Provider           | What it does                                                                                                                                                                                                                                                                                                                                        | Source                                                                                                  |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| node-oidc-provider | On by default, by the same `clientBasedCORS` policy as its token endpoint: the origin `null` is refused; otherwise an origin is allowed only for a Client registered for `none`, and only if it is the origin of one of that Client's redirect URIs; a confidential Client's origin gets `invalid_request`. Preflights are answered for any origin. | `lib/helpers/initialize_app.js`, `lib/helpers/defaults.js`                                              |
+| Keycloak           | The origins of the Client's Web Origins, for any Client type; otherwise 403 "Invalid origin". Preflights allow POST and OPTIONS.                                                                                                                                                                                                                    | `protocol/oidc/endpoints/TokenRevocationEndpoint.java`, `protocol/oidc/utils/WebOriginsUtils.java`      |
+| Ory Hydra          | Only with `serve.public.cors.enabled`. Then an origin is allowed if it matches the global `allowed_origins`, or that list is empty, or it matches the authenticating Client's `allowed_cors_origins`. Preflights are always allowed.                                                                                                                | `x/oauth2cors/cors.go`, `oauth2/handler.go`                                                             |
+| Spring AS          | No CORS code in the authorization server module; CORS is whatever the application configures in Spring Security. Its CORS page describes a `CorsConfigurationSource` or `CorsFilter`, and says nothing particular to the authorization server.                                                                                                      | `oauth2/oauth2-authorization-server/src/main`, `docs/modules/ROOT/pages/servlet/integrations/cors.adoc` |
 
 node-oidc-provider's policy at revocation is the one pulsar already applies
 at its token endpoint ([CORS for browser-based Clients](cors.md)).
@@ -451,17 +483,18 @@ at its token endpoint ([CORS for browser-based Clients](cors.md)).
 Several values of `resource` are uncommon. RFC 8707 §3 discourages them;
 node-oidc-provider accepts several at authorization but issues tokens of one
 audience; Keycloak accepts one; Hydra has no `resource`, and its `audience`
-allows several. MCP's authorization specification (revision 2026-07-28)
-requires clients to send `resource` in authorization and token requests
-([OpenID Provider survey](oidc.md#mcp-authorization-spec-revision-2026-07-28));
-the specification has a client send one, the canonical URI of the MCP
-server it will use the token with; whether every client implementation does
-is **UNVERIFIED**.
+allows several. MCP's authorization specification (revision 2026-07-28,
+still the latest) requires clients to send `resource` in authorization and
+token requests ([OpenID Provider
+survey](oidc.md#mcp-authorization-spec-revision-2026-07-28)); the
+specification has a client send one, the canonical URI of the MCP server it
+will use the token with; whether every client implementation does is
+**UNVERIFIED**.
 
-Sources: <https://github.com/panva/node-oidc-provider/tree/3ed87bef95d0f02b72917b9eb7d17ef5c3b2313b>,
-<https://github.com/keycloak/keycloak/tree/e649c7732498971ddc8254e9a9f2b65428aa8b17>,
+Sources: <https://github.com/panva/node-oidc-provider/tree/v9.16.3>,
+<https://github.com/keycloak/keycloak/tree/26.8.4>,
 <https://github.com/ory/hydra/tree/4174065ffb052799890f7480f5360a877a67ffc1>,
-<https://github.com/spring-projects/spring-security/tree/fc7249dc7afba47d30dd1877d0634401b1fd98da/oauth2/oauth2-authorization-server>.
+<https://github.com/spring-projects/spring-security/tree/7.2.1/oauth2/oauth2-authorization-server>.
 
 ## What pulsar takes from this
 
@@ -525,6 +558,10 @@ Decided on 2026-11-09.
   refresh token to the session, is not followed. It is a draft, no provider
   surveyed does it, and the departure is to be recorded beside its
   requirement.
+- New evidence, 2026-12-23: the same SHOULD is in RFC 10017 §6.3.2.3, a
+  published Best Current Practice, so "It is a draft" no longer supports
+  that departure. The other reason stands: no provider surveyed does it by
+  default. The decision is not changed here.
 
 ### Revoking tokens
 
@@ -569,3 +606,38 @@ Decided on 2026-11-09.
   naming another one gets `invalid_target`.
 - A Resource Server's scopes are its own, apart from OpenID Connect's,
   as node-oidc-provider keeps each resource's scopes apart.
+
+## Rechecked 2026-12-23
+
+What changed, old -> new:
+
+- Conformance suite: `release-v5.3.4` ->
+  [`release-v5.3.6`](https://gitlab.com/openid/conformance-suite/-/releases/release-v5.3.6).
+  The Form Post and RP-Initiated Logout plans, their modules and the
+  conditions they use are unchanged. HtmlUnit went from 4.17.0 to 5.6.0 in
+  `release-v5.3.5`, and the scripted browser was restricted in
+  `release-v5.3.6`, whose notes say it "includes a security fix".
+- OAuth 2.1: draft -17 -> draft -18, with every passage quoted here
+  unchanged. RFC 10017, which has §9.3.2's SHOULD as a published Best
+  Current Practice, was not cited before.
+- node-oidc-provider 9.13.3 -> v9.16.3: `end_session.js`, `revocation.js`,
+  `revoke.js`, `cors.js` and `check_resource.js` are unchanged. By default
+  it now also wants `offline_access` still granted before it issues a
+  refresh token.
+- Keycloak `main` of 2026-11-09 -> release 26.8.4: the changes to logout,
+  redirect validation and revoking an offline token noted above. When it
+  asks for confirmation: not surveyed -> read.
+- Spring Security `main` of 2026-11-05 -> release 7.2.1: no file cited here
+  changed.
+- Hydra: `master` has not moved. When it asks for confirmation: not
+  surveyed -> read.
+- pulsar's `response_mode`: `query` alone -> `query` and `form_post`.
+
+Confirmed unchanged: RP-Initiated Logout 1.0, the Form Post Response Mode,
+Multiple Response Types, OpenID Connect Core and Discovery (both with errata
+set 2) are the current versions, and every passage quoted from them and from
+RFC 7009, 8414, 8707, 9068 and 9700 matches today's text. RFC 9700 has no
+errata, and those of RFC 8707 and RFC 9068 touch nothing quoted here. Still
+**UNVERIFIED**: Hydra's empty `aud` in a running instance, when Hydra stops
+verifying a rotated key, and which audience mappers Keycloak applies by
+default. No provider was run.

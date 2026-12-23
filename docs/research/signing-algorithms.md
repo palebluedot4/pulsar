@@ -1,13 +1,15 @@
-# Signing algorithms: ES256 and EdDSA beside RS256
+# Signing algorithms: ES256, EdDSA and ML-DSA beside RS256
 
-Surveyed 2026-11-10. It asks whether, and how, pulsar should sign ID tokens and
-access tokens with ES256 and EdDSA as well as RS256. It covers these
-questions: what the specifications require and allow; whether `EdDSA` has
-been replaced by a fully specified `Ed25519`, and which name pulsar should
-publish; who chooses the algorithm for each token, and what other providers
-do; what the Go libraries pinned in this repository support; what changes in
-key generation, storage and rotation; whether the conformance plans pulsar
-runs exercise any algorithm but RS256; and how large the work is.
+Surveyed 2026-11-10, rechecked 2026-12-23. It asks whether, and how, pulsar
+should sign ID tokens and access tokens with ES256 and EdDSA as well as
+RS256, and, since the recheck, whether the move to post-quantum signatures
+changes the answer. It covers these questions: what the specifications
+require and allow; whether `EdDSA` has been replaced by a fully specified
+`Ed25519`, and which name pulsar should publish; who chooses the algorithm
+for each token, and what other providers do; what the Go libraries pinned in
+this repository support; what changes in key generation, storage and
+rotation; whether the conformance plans pulsar runs exercise any algorithm
+but RS256; and how large the work is.
 
 Specifications were read at these versions:
 
@@ -15,33 +17,37 @@ Specifications were read at these versions:
   each "incorporating errata set 2"
 - OpenID Connect Token Hash Algorithm Implementer's Guide 1.0, draft 00
   (published 2026-09-04)
-- RFC 7518, RFC 8037, RFC 8414, RFC 8725, RFC 9068, and RFC 9864 (October 2025)
+- RFC 7518, RFC 8037, RFC 8414, RFC 8725, RFC 9068, RFC 9864 (October 2025)
+  and RFC 9964 (May 2026)
+- NIST IR 8547, final (October 2026)
 
-Libraries were read from the Go module cache at the versions this
-repository pins: `github.com/go-jose/go-jose/v4` v4.1.8 (`go.mod`) and v4.1.9
-(`examples/go.mod`), `github.com/coreos/go-oidc/v3` v3.21.0 and
-`golang.org/x/oauth2` v0.38.0 (`examples/go.mod`). v4.1.9 and v3.21.0 are each
-project's latest release on 2026-11-10.
+Libraries were read at the versions this repository pinned at the recheck:
+`github.com/go-jose/go-jose/v4` v4.1.9 (`go.mod` and `examples/go.mod`),
+`github.com/coreos/go-oidc/v3` v3.21.0 and `golang.org/x/oauth2` v0.38.0
+(`examples/go.mod`). On 2026-12-23 v4.1.9 is still go-jose's latest release;
+go-oidc's is v3.22.0, read too, which the examples use since #121.
 
 The OpenID conformance suite was read at `release-v5.3.4`, commit
-`23353b36957d6466010de767c812d2c91ed37638`, with paths under
+`23353b36957d6466010de767c812d2c91ed37638`, and compared with
+`release-v5.3.6`, commit `20a8e959e9502c3a48a04c895b06f17afcf9c02e`, with
+paths under
 `src/main/java/net/openid/conformance/`, as in the
 [earlier survey](logout-revocation-resources.md). Open-source providers were
-read from source at these commits:
+read from source at their latest releases on 2026-12-23:
 
-- node-oidc-provider 9.13.3, `3ed87bef95d0f02b72917b9eb7d17ef5c3b2313b`
-- Ory Hydra `master`, `4174065ffb052799890f7480f5360a877a67ffc1`
-- Keycloak `main`, `e649c7732498971ddc8254e9a9f2b65428aa8b17`
-- Spring Authorization Server, in Spring Security `main`,
-  `fc7249dc7afba47d30dd1877d0634401b1fd98da`, module
+- node-oidc-provider v9.16.3, `4b48869ffc462ee38bdbedf650697db9455e7c05`
+- Ory Hydra v26.2.0, `0b84568fffccf151dc5e6c7955fdfb738555bf4b`
+- Keycloak 26.8.4, `25276dfef2cd63ca74882346ba44a4d90cf31488`
+- Spring Authorization Server, in Spring Security 7.2.1,
+  `b21fb6d69a1392ed3b0d83ebd8e931bf2670faee`, module
   `oauth2/oauth2-authorization-server`
-- Zitadel v4.20.2, `dce17d591309b1c0cdfb6c6718ec6cfada05eb7d` (released
-  2026-11-09)
+- Zitadel v4.23.2, `b1aad4be89f27701400946460578f998db486d6e`
+- Authelia v4.39.28, `8da42b2348b0351c6284a2940a9c5eec3d4cd3fd`
+- authentik version/2026.11.1, `c306447fdeff77b34c2600f70bc0c47d5edec516`
 
-The first four are the development heads the earlier survey read, not
-releases. Managed services were read from their documentation by URL, and
-from their live discovery documents, fetched on 2026-11-10. Anything not
-confirmed is marked **UNVERIFIED**.
+Managed services were read from their documentation by URL; Entra's and
+Google's live discovery documents were fetched again on 2026-12-23. Anything
+not confirmed is marked **UNVERIFIED**.
 
 ## What pulsar does today
 
@@ -67,18 +73,18 @@ jose.RS256}`; `idTokenSubject` in `internal/oidc/authorize.go` does too.
 
 ### OpenID Connect
 
-| Clause                                                 | What it says                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Core §15.1                                             | "OPs MUST support signing ID Tokens with the RSA SHA-256 algorithm (an alg value of RS256), unless the OP only supports returning ID Tokens from the Token Endpoint (as is the case for the Authorization Code Flow) and only allows Clients to register specifying none as the requested ID Token signing algorithm."                                                                      |
-| Core §10.1                                             | "The private key used to sign the content MUST be associated with a public key used for signature verification published by the sender in its JWK Set document. If there are multiple keys in the referenced JWK Set document, a kid value MUST be provided in the JOSE Header."                                                                                                            |
-| Core §10.1.1                                           | Rotation by adding keys to the JWK Set; the verifier "knows to go back to the jwks_uri location to re-retrieve the keys when it sees an unfamiliar kid value."                                                                                                                                                                                                                              |
-| Core §3.1.3.7, step 6                                  | "The alg value SHOULD be the default of RS256 or the algorithm sent by the Client in the id_token_signed_response_alg parameter during Registration."                                                                                                                                                                                                                                       |
-| Core §3.1.3.6, `at_hash`                               | "the hash algorithm used is the hash algorithm used in the alg Header Parameter of the ID Token's JOSE Header. For instance, if the alg is RS256, hash the access_token value with SHA-256".                                                                                                                                                                                                |
-| Discovery §3, `id_token_signing_alg_values_supported`  | "REQUIRED. JSON array containing a list of the JWS signing algorithms (alg values) supported by the OP for the ID Token to encode the Claims in a JWT. The algorithm RS256 MUST be included."                                                                                                                                                                                               |
-| Discovery §3, `userinfo_signing_alg_values_supported`  | "OPTIONAL." pulsar returns UserInfo as JSON only, so this does not apply.                                                                                                                                                                                                                                                                                                                   |
-| Registration §2, `id_token_signed_response_alg`        | "OPTIONAL. JWS alg algorithm [JWA] REQUIRED for signing the ID Token issued to this Client. The value none MUST NOT be used as the ID Token alg value unless the Client uses only Response Types that return no ID Token from the Authorization Endpoint (such as when only using the Authorization Code Flow). The default, if omitted, is RS256."                                         |
-| Registration §2, `userinfo_signed_response_alg`        | "OPTIONAL. JWS alg algorithm [JWA] REQUIRED for signing UserInfo Responses. If this is specified, the response will be JWT serialized". Without it, UserInfo answers JSON, as pulsar's does.                                                                                                                                                                                                |
-| Token Hash Algorithm Implementer's Guide, draft 00, §2 | "When EdDSA is used, implementations MUST determine the EdDSA parameter set from the key used to validate the ID Token signature, such as the JWK crv value". Table 1: SHA-256 for RS256 and ES256; SHA-512 for `EdDSA` with an Ed25519 key, and for `Ed25519`. Its abstract: "It is intended to remain open for maintenance and is not intended to advance to Final Specification status." |
+| Clause                                                 | What it says                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Core §15.1                                             | "OPs MUST support signing ID Tokens with the RSA SHA-256 algorithm (an alg value of RS256), unless the OP only supports returning ID Tokens from the Token Endpoint (as is the case for the Authorization Code Flow) and only allows Clients to register specifying none as the requested ID Token signing algorithm."                                                                                                                                   |
+| Core §10.1                                             | "The private key used to sign the content MUST be associated with a public key used for signature verification published by the sender in its JWK Set document. If there are multiple keys in the referenced JWK Set document, a kid value MUST be provided in the JOSE Header."                                                                                                                                                                         |
+| Core §10.1.1                                           | Rotation by adding keys to the JWK Set; the verifier "knows to go back to the jwks_uri location to re-retrieve the keys when it sees an unfamiliar kid value."                                                                                                                                                                                                                                                                                           |
+| Core §3.1.3.7, step 6                                  | "The alg value SHOULD be the default of RS256 or the algorithm sent by the Client in the id_token_signed_response_alg parameter during Registration."                                                                                                                                                                                                                                                                                                    |
+| Core §3.1.3.6, `at_hash`                               | "the hash algorithm used is the hash algorithm used in the alg Header Parameter of the ID Token's JOSE Header. For instance, if the alg is RS256, hash the access_token value with SHA-256".                                                                                                                                                                                                                                                             |
+| Discovery §3, `id_token_signing_alg_values_supported`  | "REQUIRED. JSON array containing a list of the JWS signing algorithms (alg values) supported by the OP for the ID Token to encode the Claims in a JWT. The algorithm RS256 MUST be included."                                                                                                                                                                                                                                                            |
+| Discovery §3, `userinfo_signing_alg_values_supported`  | "OPTIONAL." pulsar returns UserInfo as JSON only, so this does not apply.                                                                                                                                                                                                                                                                                                                                                                                |
+| Registration §2, `id_token_signed_response_alg`        | "OPTIONAL. JWS alg algorithm [JWA] REQUIRED for signing the ID Token issued to this Client. The value none MUST NOT be used as the ID Token alg value unless the Client uses only Response Types that return no ID Token from the Authorization Endpoint (such as when only using the Authorization Code Flow). The default, if omitted, is RS256."                                                                                                      |
+| Registration §2, `userinfo_signed_response_alg`        | "OPTIONAL. JWS alg algorithm [JWA] REQUIRED for signing UserInfo Responses. If this is specified, the response will be JWT serialized". Without it, UserInfo answers JSON, as pulsar's does.                                                                                                                                                                                                                                                             |
+| Token Hash Algorithm Implementer's Guide, draft 00, §2 | "When EdDSA is used, implementations MUST determine the EdDSA parameter set from the key used to validate the ID Token signature, such as the JWK crv value". Table 1: SHA-256 for RS256 and ES256; SHA-512 for `EdDSA` with an Ed25519 key, and for `Ed25519`; 64 bytes of SHAKE256 for ML-DSA-44, ML-DSA-65 and ML-DSA-87. Its abstract: "It is intended to remain open for maintenance and is not intended to advance to Final Specification status." |
 
 So RS256 stays mandatory and listed. Any other algorithm is optional, and
 the specifications' model is that each Client chooses its ID token
@@ -167,7 +173,7 @@ Sources: <https://www.rfc-editor.org/rfc/rfc7518>,
 <https://www.rfc-editor.org/rfc/rfc8037>,
 <https://www.rfc-editor.org/rfc/rfc9864>.
 
-### RFC 8725
+### RFC 8725 and its successor
 
 - §3.1: "Libraries MUST enable the caller to specify a supported set of
   algorithms and MUST NOT use any other algorithms when performing
@@ -178,54 +184,124 @@ Sources: <https://www.rfc-editor.org/rfc/rfc7518>,
 - §3.2: "applications MUST only allow the use of cryptographically current
   algorithms that meet the security requirements of the application. [...]
   Applications MUST therefore be designed to enable cryptographic agility."
+- Its successor, draft-ietf-oauth-rfc8725bis-10, is in the RFC Editor's
+  queue and will obsolete it. It keeps one algorithm per key and adds: "New
+  deployments SHOULD prefer fully-specified algorithm identifiers (for
+  example, "Ed25519" rather than "EdDSA")", "unless backward compatibility
+  requires use of the older polymorphic identifiers."
 
-Source: <https://www.rfc-editor.org/rfc/rfc8725>.
+Sources: <https://www.rfc-editor.org/rfc/rfc8725>,
+<https://datatracker.ietf.org/doc/draft-ietf-oauth-rfc8725bis/>.
+
+### Post-quantum signatures: RFC 9964 and NIST IR 8547
+
+- **ML-DSA in JOSE is standardized.** RFC 9964 (Standards Track, May 2026)
+  registers the algorithms ML-DSA-44, ML-DSA-65 and ML-DSA-87, each
+  "Optional", and the key type `AKP`, whose `alg` member is required and
+  whose `priv` is the 32-byte seed. It warns that "ML-DSA may not be
+  suitable for use cases requiring small keys or signatures."
+
+  | Algorithm | Public key  | Signature   | Signature in base64url |
+  | --------- | ----------- | ----------- | ---------------------- |
+  | RS256     | 256 bytes   | 256 bytes   | 342 characters         |
+  | ES256     | 64 bytes    | 64 bytes    | 86 characters          |
+  | ML-DSA-44 | 1,312 bytes | 2,420 bytes | 3,227 characters       |
+  | ML-DSA-65 | 1,952 bytes | 3,309 bytes | 4,412 characters       |
+  | ML-DSA-87 | 2,592 bytes | 4,627 bytes | 6,170 characters       |
+
+  The first row is an RSA-2048 key's modulus. The last column is
+  arithmetic. A signature of that size goes into every ID token, every
+  access token in an `Authorization` header, and every `id_token_hint` in
+  a URL.
+
+- **NIST's dates do not separate the classical algorithms.** NIST IR 8547,
+  final in October 2026, marks ECDSA, EdDSA and RSA signatures alike as
+  deprecated after 2030 and disallowed after 2035: "NIST will instead
+  deprecate all quantum-vulnerable digital signature algorithms after 2030
+  and disallow their use under NIST standards and guidelines after 2035."
+  Deprecated means they "may be used, but there is some security risk".
+  RSA-2048 falls under it at 112 bits of strength like RSA-3072 at 128; the
+  earlier plan of SP 800-57, to disallow 112-bit strength from January 1,
+  2031, is what "instead" replaces. So moving to ES256 or Ed25519 gains no
+  time against a quantum computer.
+- **ASVS 5.0** Appendix C lists RSASSA-PKCS1-v1_5 signatures, which RS256
+  is, as disallowed, and 11.2.3 (Level 2) asks for at least 128 bits of
+  strength, RSA-3072. OpenID Connect Core §15.1 and RFC 9068 §2.1 require
+  RS256 regardless, and in AGENTS.md's order the specifications win. The
+  key size is pulsar's own choice: RSA-3072 would meet 11.2.3 within RS256.
+- No guidance specific to OAuth or OpenID Connect on moving to
+  post-quantum signatures was found. RFC 9958, "Post-Quantum Cryptography
+  for Engineers" (June 2026), does not discuss JWTs. A signature, unlike
+  encryption, cannot be harvested now and broken later to any use once the
+  key is retired and the token expired; that is why, by this survey's
+  reasoning, a provider whose tokens live minutes can wait for its
+  Clients' libraries.
+
+Sources: <https://www.rfc-editor.org/rfc/rfc9964>,
+<https://www.iana.org/assignments/jose/jose.xhtml>,
+<https://csrc.nist.gov/pubs/ir/8547/final>,
+<https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x92-Appendix-C_Cryptography.md>,
+<https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x20-V11-Cryptography.md>,
+<https://www.rfc-editor.org/rfc/rfc9958>.
 
 ## Who chooses the algorithm, and what providers offer
 
-| Provider           | ES256     | EdDSA     | `Ed25519` | Who chooses                                                                                                                                                                                   | Default | `at_hash` with EdDSA                                                                                             | Source                                                                                                                                                                   |
-| ------------------ | --------- | --------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| node-oidc-provider | Yes       | Yes       | Yes       | ID tokens: the Client, by `id_token_signed_response_alg`. Access tokens: the Resource Server, by `jwt.sign.alg` in what `getResourceServerInfo` returns.                                      | RS256   | SHA-512 (`getHashArgs`: `case 'Ed25519': case 'EdDSA': // alias for Ed25519, Ed448 is not supported`)            | `lib/helpers/defaults.js` (`enabledJWA.idTokenSigningAlgValues: ['RS256', 'PS256', 'ES256', 'Ed25519', 'EdDSA']`), `lib/models/id_token.js`, `lib/models/formats/jwt.js` |
-| Keycloak           | Yes       | Yes       | No        | The Client (`id.token.signed.response.alg`, `access.token.signed.response.alg`), then the realm's default, then RS256.                                                                        | RS256   | SHA-512 for Ed25519, SHAKE256 for Ed448 (`JavaAlgorithm.getJavaAlgorithmForHash`)                                | `core/.../crypto/Algorithm.java`, `server-spi-private/.../OIDCConfigAttributes.java`, `services/.../jose/jws/DefaultTokenManager.java`                                   |
-| Ory Hydra          | Yes       | Yes       | No        | One choice per key set: the first private key of `hydra.openid.id-token` for ID tokens, of `hydra.jwt.access-token` for access tokens. No `id_token_signed_response_alg` on Clients.          | RS256   | SHA-256: `ComputeHash` reads the size from `alg[2:]`, which for `EdDSA` does not parse. Read from code, not run. | `cmd/cmd_create_jwks.go`, `jwk/helper.go`, `client/client.go`, `fosite/handler/openid/helper.go`                                                                         |
-| Spring AS          | Yes       | No        | No        | ID tokens: the registered Client, by `TokenSettings.idTokenSignatureAlgorithm`. Access tokens: fixed RS256 in `JwtGenerator`. Discovery hard-codes `RS256`.                                   | RS256   | Not applicable; no `at_hash` found in the module                                                                 | `oauth2-jose/.../jws/SignatureAlgorithm.java`, `token/JwtGenerator.java`, `OidcProviderConfigurationEndpointFilter.java`                                                 |
-| Zitadel            | Yes       | Yes       | No        | The instance: one active web key; "There can be only one active key on an instance."                                                                                                          | RS256   | SHA-512 (zitadel/oidc `GetHashAlgorithm`, `case jose.EdDSA`)                                                     | `internal/crypto/web_key.go`, `internal/command/web_key.go`, `cmd/defaults.yaml`, <https://zitadel.com/docs/guides/integrate/login/oidc/webkeys>                         |
-| Auth0              | No        | No        | No        | ID tokens: the Application ("select the appropriate signing algorithm for the application"); RS256, HS256 or PS256. Access tokens: the API, "HS256 and RS256", fixed when the API is created. | —       | —                                                                                                                | <https://auth0.com/docs/get-started/applications/signing-algorithms>, <https://auth0.com/docs/get-started/apis/api-settings>                                             |
-| Okta               | No        | No        | No        | None: the ID and access token `alg` "is always RS256".                                                                                                                                        | RS256   | —                                                                                                                | <https://developer.okta.com/docs/api/openapi/okta-oauth/guides/overview>                                                                                                 |
-| Microsoft Entra ID | Not found | Not found | No        | None found. Live discovery lists `["RS256"]`; its JWK Set holds RSA keys only.                                                                                                                | RS256   | —                                                                                                                | <https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference>, <https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration>  |
-| Google             | No        | No        | No        | None. Live discovery lists `["RS256"]`.                                                                                                                                                       | RS256   | —                                                                                                                | <https://accounts.google.com/.well-known/openid-configuration>                                                                                                           |
+| Provider           | ES256     | EdDSA                | `Ed25519` | ML-DSA              | Who chooses                                                                                                                                                                          | Default | `at_hash` with EdDSA                                                                                                                   | Source                                                                                                                                                                   |
+| ------------------ | --------- | -------------------- | --------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| node-oidc-provider | Yes       | Yes                  | Yes       | Opt-in              | ID tokens: the Client, by `id_token_signed_response_alg`. Access tokens: the Resource Server, by `jwt.sign.alg` in what `getResourceServerInfo` returns.                             | RS256   | SHA-512 (`getHashArgs`: `case 'Ed25519': case 'EdDSA': // alias for Ed25519, Ed448 is not supported`); 64 bytes of SHAKE256 for ML-DSA | `lib/helpers/defaults.js` (`enabledJWA.idTokenSigningAlgValues: ['RS256', 'PS256', 'ES256', 'Ed25519', 'EdDSA']`), `lib/models/id_token.js`, `lib/models/formats/jwt.js` |
+| Keycloak           | Yes       | Yes                  | No        | No (on `main` only) | The Client (`id.token.signed.response.alg`, `access.token.signed.response.alg`), then the realm's default, then RS256.                                                               | RS256   | SHA-512 for Ed25519, SHAKE256 for Ed448 (`JavaAlgorithm.getJavaAlgorithmForHash`)                                                      | `core/.../crypto/Algorithm.java`, `server-spi-private/.../OIDCConfigAttributes.java`, `services/.../jose/jws/DefaultTokenManager.java`                                   |
+| Ory Hydra          | Yes       | Yes                  | No        | No                  | One choice per key set: the first private key of `hydra.openid.id-token` for ID tokens, of `hydra.jwt.access-token` for access tokens. No `id_token_signed_response_alg` on Clients. | RS256   | SHA-256: `ComputeHash` reads the size from `alg[2:]`, which for `EdDSA` does not parse. Read from code, not run.                       | `cmd/cmd_create_jwks.go`, `jwk/helper.go`, `client/client.go`, `fosite/handler/openid/helper.go`                                                                         |
+| Spring AS          | Yes       | No                   | No        | No                  | ID tokens: the registered Client, by `TokenSettings.idTokenSignatureAlgorithm`. Access tokens: fixed RS256 in `JwtGenerator`. Discovery hard-codes `RS256`.                          | RS256   | Not applicable; no `at_hash` found in the module                                                                                       | `oauth2-jose/.../jws/SignatureAlgorithm.java`, `token/JwtGenerator.java`, `OidcProviderConfigurationEndpointFilter.java`                                                 |
+| Authelia           | Yes       | Accepted as an alias | Yes       | Yes                 | The Client (`id_token_signed_response_alg`), among the keys the operator configures; one RS256 key is required.                                                                      | RS256   | Not read                                                                                                                               | `internal/oidc/const.go`, `internal/oidc/util.go`, `docs/.../provider.md`                                                                                                |
+| authentik          | Yes       | Yes                  | No        | Yes                 | The type of the signing key chosen for the provider, one provider per application; HS256 without a key.                                                                              | —       | SHA-512 for Ed25519 keys; 64 bytes of SHAKE256 for ML-DSA                                                                              | `authentik/providers/oauth2/models.py`                                                                                                                                   |
+| Zitadel            | Yes       | Yes                  | No        | No                  | The instance: one active web key; "There can be only one active key on an instance."                                                                                                 | RS256   | SHA-512 (zitadel/oidc `GetHashAlgorithm`, `case jose.EdDSA`)                                                                           | `internal/crypto/web_key.go`, `internal/command/web_key.go`, `cmd/defaults.yaml`, <https://zitadel.com/docs/guides/integrate/login/oidc/webkeys>                         |
+| Auth0              | No        | No                   | No        | No                  | ID tokens: the Application; RS256, HS256 or PS256. Access tokens: the API, "HS256 and RS256", fixed when the API is created.                                                         | —       | —                                                                                                                                      | <https://auth0.com/docs/get-started/applications/signing-algorithms>, <https://auth0.com/docs/get-started/apis/api-settings>                                             |
+| Okta               | No        | No                   | No        | No                  | None: the ID and access token `alg` "is always RS256".                                                                                                                               | RS256   | —                                                                                                                                      | <https://developer.okta.com/docs/api/openapi/okta-oauth/guides/overview>                                                                                                 |
+| Microsoft Entra ID | Not found | Not found            | No        | Not found           | None found. Live discovery lists `["RS256"]`; its JWK Set holds RSA keys only.                                                                                                       | RS256   | —                                                                                                                                      | <https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference>, <https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration>  |
+| Google             | No        | No                   | No        | No                  | None. Live discovery lists `["RS256"]`.                                                                                                                                              | RS256   | —                                                                                                                                      | <https://accounts.google.com/.well-known/openid-configuration>                                                                                                           |
 
 Keycloak, node-oidc-provider and Zitadel publish keys of several algorithms
 in one JWK Set at once; Hydra publishes its ID token and access token sets
-together. Every provider defaults to RS256. Of the five open-source
-providers, three let a Client choose its ID token algorithm; Hydra and
-Zitadel make one choice for all. For access tokens, node-oidc-provider lets
-the Resource Server choose, Keycloak the Client, and Spring and Hydra make
-one choice. No managed service surveyed signs with ES256 or EdDSA. Only
-node-oidc-provider signs with `Ed25519`; Keycloak, Hydra and Zitadel publish
-`EdDSA`.
+together. Every provider with a default defaults to RS256. Of the seven
+open-source providers, four let a Client choose its ID token algorithm
+(node-oidc-provider, Keycloak, Spring and Authelia); Hydra and Zitadel make
+one choice for all. For access tokens, node-oidc-provider lets the Resource
+Server choose, Keycloak the Client, and Spring and Hydra make one choice. No
+managed service surveyed signs with ES256, EdDSA or ML-DSA.
+node-oidc-provider and Authelia sign with `Ed25519`; Authelia recommends it
+and accepts the deprecated `EdDSA` for compatibility. Keycloak, Hydra,
+Zitadel and authentik publish `EdDSA`. ML-DSA is new and optional
+everywhere: authentik and Authelia offer it, node-oidc-provider when enabled
+and on Node.js 24.7 or later, and Keycloak's key provider for it is merged
+but unreleased.
 
 ## Libraries
 
-### go-jose v4.1.8 and v4.1.9
+### go-jose v4.1.9
 
 - `shared.go` defines `EdDSA`, `ES256`, `RS256`, PS256 and the rest, and
-  ML-DSA-44/65/87; it defines no `Ed25519` signature algorithm in either
-  version. `newEd25519Signer` and the Ed25519 verifier (`asymmetric.go`)
-  refuse any algorithm but `EdDSA`. So go-jose can neither sign nor verify a
-  JWS whose `alg` is `Ed25519`.
+  ML-DSA-44/65/87; it defines no `Ed25519` signature algorithm.
+  `newEd25519Signer` and the Ed25519 verifier (`asymmetric.go`) refuse any
+  algorithm but `EdDSA`. So go-jose can neither sign nor verify a JWS whose
+  `alg` is `Ed25519`.
 - Issue go-jose/go-jose#330, "Support the fully specified Ed25519 JWS
-  algorithm (RFC 9864)", opened 2026-11-06, is open.
+  algorithm (RFC 9864)", opened 2026-11-06, is open, and so is pull request
+  go-jose/go-jose#336, which would add it (both read 2026-12-23).
+- ML-DSA-44, ML-DSA-65 and ML-DSA-87 sign and verify, with `AKP` JWKs and
+  their thumbprints, when built with Go 1.27 or later.
+- v4.1.7 (2026-10-30) fixed five security advisories, and earlier v4.1
+  releases others; the pinned v4.1.9 has every fix, and no later advisory was
+  published by 2026-12-23.
 - `makeJWSRecipient` signs with a concrete `ed25519.PrivateKey`,
   `*rsa.PrivateKey`, `*ecdsa.PrivateKey` or an `OpaqueSigner`; any other
   `crypto.Signer` gets `ErrUnsupportedKeyType`. The `cryptosigner` package
   wraps a `crypto.Signer` as an `OpaqueSigner`, converting an ECDSA DER
   signature to RFC 7518's R‖S and passing Ed25519 the whole message. An AWS
   KMS signer, as ADR 0003 anticipates, would go through it.
-- `JSONWebKey.Thumbprint` handles RSA, EC and Ed25519 keys, so pulsar's kid
-  (an RFC 7638 thumbprint) works for every key type.
+- `JSONWebKey.Thumbprint` handles RSA, EC, Ed25519 and ML-DSA keys, so
+  pulsar's kid (an RFC 7638 thumbprint) works for every key type.
 
-### go-oidc v3.21.0
+### go-oidc v3.21.0 and v3.22.0
 
 - `Provider` reads `id_token_signing_alg_values_supported` and keeps only
   the values in `supportedAlgorithms` (`oidc.go`): RS256/384/512,
@@ -237,12 +313,22 @@ node-oidc-provider signs with `Ed25519`; Keycloak, Hydra and Zitadel publish
   ignored.
 - `IDToken.VerifyAccessToken` hashes `at_hash` with SHA-256 for RS256, ES256
   and PS256, and SHA-512 for `EdDSA`; any other `alg` is an error.
+- v3.22.0 (2026-12-03) adds ML-DSA to the accepted algorithms when built
+  with Go 1.27 or later. `VerifyAccessToken` still refuses it, since, the
+  source says, "neither OpenID Connect Core 1.0 nor RFC 9964 defines an
+  at_hash computation for ML-DSA". It adds no `Ed25519`.
 
 So, with discovery listing `["RS256", "ES256", "EdDSA"]`, go-oidc verifies
 ES256 and EdDSA ID tokens with no change to the web app or the CLI. An
 `Ed25519` ID token fails: the algorithm is dropped from discovery, the key
 from the JWK Set, and go-jose cannot verify it. No go-oidc issue for
 `Ed25519` was found.
+
+### Go's standard library
+
+Go 1.27 added `crypto/mldsa` (FIPS 204), and `x509.MarshalPKCS8PrivateKey`
+encodes its keys, so ADR 0003's sealing of PKCS #8 would hold an ML-DSA key
+unchanged.
 
 ### golang.org/x/oauth2 v0.38.0
 
@@ -294,13 +380,21 @@ refreshes tokens and verifies no JWT. The `jws` subpackage is not imported.
   RSA and ECDSA sign a digest and have no such limit. ECDSA signatures come
   back "DER-encoded", which go-jose's `cryptosigner` converts. RSA keys
   share 1,000 requests per second, and ECC keys, Ed25519 included, a separate
-  1,000.
+  1,000. KMS also has `ML_DSA_44`, `ML_DSA_65` and `ML_DSA_87` keys, which
+  sign with `ML_DSA_SHAKE_256` and share another 1,000.
 
-Sources: <https://docs.aws.amazon.com/kms/latest/developerguide/symm-asymm-choose-key-spec.html>,
+Sources:
+<https://docs.aws.amazon.com/kms/latest/developerguide/symm-asymm-choose-key-spec.html>,
 <https://docs.aws.amazon.com/kms/latest/APIReference/API_Sign.html>,
 <https://docs.aws.amazon.com/kms/latest/developerguide/requests-per-second.html>.
 
-## The conformance suite at release-v5.3.4
+## The conformance suite at release-v5.3.4 and v5.3.6
+
+At `release-v5.3.6` the Basic plan, the discovery condition and
+`JWAUtil` are unchanged from `release-v5.3.4`, the suite still pins
+`nimbus-jose-jwt` 10.9, and `AbstractVerifyJwsSignature` changed only in how
+it matches certificate thumbprints. `WarnOnUnusableJwksKeys` was not read
+again.
 
 - **No plan pulsar runs exercises another algorithm.** The Basic plan's two
   ID token algorithm modules, `oidcc-idtoken-signature` ("requests an ID token
@@ -318,10 +412,11 @@ ClientRegistration.class, values = { "static_client" })`
   it") and does not penalize other values. The RFC 8414 schema the Config OP
   plan validates against has no `enum` for the field.
 - **Verification.** `AbstractVerifyJwsSignature` selects the key by `kid`,
-  then by `kty`, and verifies OKP Ed25519 keys with Nimbus's `Ed25519Verifier`,
-  which accepts `EdDSA` and `Ed25519`. `JWAUtil.getDigestAlgorithmForSigAlg`
-  hashes `at_hash` with SHA-512 for `EdDSA` and `Ed25519`. The suite pins
-  `nimbus-jose-jwt` 10.9 (`pom.xml`), which defines `JWSAlgorithm.Ed25519`.
+  then by `kty`, and verifies OKP Ed25519 keys with Nimbus's
+  `Ed25519Verifier`, which accepts `EdDSA` and `Ed25519`.
+  `JWAUtil.getDigestAlgorithmForSigAlg` hashes `at_hash` with SHA-512 for
+  `EdDSA` and `Ed25519`. The suite pins `nimbus-jose-jwt` 10.9 (`pom.xml`),
+  which defines `JWSAlgorithm.Ed25519`.
 - **JWK Set.** `CheckForKeyIdInServerJWKs` and
   `CheckDistinctKeyIdValueInServerJWKs` fail a key without a `kid` or two
   keys sharing one; `WarnOnUnusableJwksKeys` warns on an unknown `alg`, and
@@ -372,10 +467,13 @@ measurement.
 - Keep RS256 the default for every Client and every token, and keep it in
   discovery (Core §15.1, Discovery §3, Registration §2, RFC 9068 §2.1). The
   conformance plans need nothing else.
-- Add ES256 first. It is fully specified in JOSE (RFC 9864 §2.1),
-  "Recommended+" in RFC 7518, signed by all five open-source providers,
-  verified by go-oidc from discovery, and backed by AWS KMS without a
-  message-size limit.
+- Add ES256 first (recommended 2026-11-10 without a condition, and not
+  followed, see the decision below; since 2026-12-23, only once a consumer
+  needs a second algorithm). It is fully
+  specified in JOSE (RFC 9864 §2.1), "Recommended+" in RFC 7518, signed by
+  all seven open-source providers, verified by go-oidc from discovery, and
+  backed by AWS KMS without a message-size limit. It is not a step toward
+  post-quantum signatures: NIST retires it on the same dates as RS256.
 - Let each Client choose its ID token algorithm with
   `id_token_signed_response_alg`, RS256 when absent, as Registration §2 and
   Core §3.1.3.7 describe and node-oidc-provider, Keycloak and Spring do.
@@ -390,14 +488,19 @@ measurement.
 - If EdDSA is added, publish `EdDSA`, not `Ed25519`, and record the
   departure from RFC 9864 §4.4's SHOULD beside its requirement. go-jose
   v4.1.9 can neither sign nor verify `Ed25519` (go-jose/go-jose#330, open),
-  and go-oidc v3.21.0 drops it from discovery and skips keys that name it, so
-  neither pulsar nor its examples could use it; that is the "documented
-  operational" requirement §4.4 allows. Keycloak, Hydra and Zitadel publish
-  `EdDSA` too. Hash `at_hash` with SHA-512, as the Token Hash guide, the
-  conformance suite, go-oidc, Keycloak, Zitadel and node-oidc-provider do.
-  Revisit when go-jose supports `Ed25519`.
+  and go-oidc, through v3.22.0, drops it from discovery and skips keys that
+  name it, so neither pulsar nor its examples could use it; that is the
+  "documented operational" requirement §4.4 allows. Keycloak, Hydra, Zitadel
+  and authentik publish `EdDSA` too. Hash `at_hash` with SHA-512, as the
+  Token Hash guide, the conformance suite, go-oidc, Keycloak, Zitadel and
+  node-oidc-provider do. Revisit when go-jose supports `Ed25519`.
+- Do not add ML-DSA until a consumer needs it. The libraries pulsar uses
+  are ready, but no specification asks for it, RS256 must stay beside it,
+  each token grows by about 3,000 characters or more, and go-oidc cannot
+  check its `at_hash`. NIST's dates, 2030 and 2035, leave time. The design
+  above, one key per algorithm chosen by the Client, would carry it.
 - Amend ADR 0003, or write one that supersedes its "RSA-2048 key for RS256"
-  decision, before the code.
+  decision, before the code of any of these.
 
 ## Decision
 
@@ -411,3 +514,36 @@ departing from the recommendation above to add ES256:
   deprecates, since go-jose can neither sign nor verify `Ed25519`.
 
 AGENTS.md's "Deliberately not doing" records it.
+
+The evidence of 2026-12-23 supports that decision. Its facts still hold,
+including that go-jose can neither sign nor verify `Ed25519`, and NIST IR
+8547 removes the one argument that might have favored ES256 or EdDSA on
+time. ML-DSA was not before the maintainer then; the recommendation above
+applies the decision's own test, that a consumer needs it.
+
+## Rechecked 2026-12-23
+
+- Post-quantum signatures: not covered -> RFC 9964, NIST IR 8547 final,
+  and support in Go, go-jose, go-oidc, AWS KMS and providers, each cited
+  above.
+- Providers: development heads -> latest releases; Authelia and authentik
+  added. "Only node-oidc-provider signs with `Ed25519`" was wrong: [Authelia
+  does
+  too](https://github.com/authelia/authelia/blob/v4.39.28/internal/oidc/const.go).
+- go-oidc's latest release: v3.21.0 ->
+  [v3.22.0](https://github.com/coreos/go-oidc/releases/tag/v3.22.0), which
+  adds ML-DSA. The examples moved to it in #121.
+- go-jose's `Ed25519`: an open issue -> an issue and [a pull
+  request](https://github.com/go-jose/go-jose/pull/336), both open. The pin
+  in `go.mod`: v4.1.8 -> v4.1.9.
+- RFC 8725: current -> current, with its
+  [successor](https://datatracker.ietf.org/doc/draft-ietf-oauth-rfc8725bis/)
+  in the RFC Editor's queue.
+- The recommendation on ES256: add it -> add it once a consumer needs it,
+  as the maintainer decided.
+- Auth0: a quotation no longer on its page was removed.
+
+Confirmed unchanged: the quoted clauses of OpenID Connect Core, Discovery
+and Registration, RFC 9068 and RFC 9864, the Token Hash guide (still draft
+00), Okta's "is always RS256", and `["RS256"]` in Entra's and Google's live
+discovery. The size estimates are those of 2026-11-10.
