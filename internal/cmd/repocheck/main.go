@@ -34,6 +34,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 var (
@@ -88,8 +89,8 @@ func (r *repository) report(format string, args ...any) {
 }
 
 // check reads files, paths in fsys, and returns their violations, sorted.
-// One that is not there, deleted but not yet removed from Git's index, is
-// left out, and so is another repository inside this one, which Git lists as
+// One that is not there, deleted or replaced by a directory or a file in its
+// path but not yet removed from Git's index, is left out, and so is another repository inside this one, which Git lists as
 // a directory with a trailing slash.
 func check(fsys fs.FS, files []string) ([]string, error) {
 	r := &repository{sources: make(map[string]string), exists: make(map[string]bool)}
@@ -97,7 +98,9 @@ func check(fsys fs.FS, files []string) ([]string, error) {
 		if strings.HasSuffix(name, "/") {
 			continue
 		}
-		if _, err := fs.Stat(fsys, name); errors.Is(err, fs.ErrNotExist) {
+		info, err := fs.Stat(fsys, name)
+		// ENOTDIR: a directory of its path is now a file.
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			continue
 		} else if err != nil {
 			return nil, err
@@ -105,7 +108,7 @@ func check(fsys fs.FS, files []string) ([]string, error) {
 		for p := name; p != "."; p = path.Dir(p) {
 			r.exists[p] = true
 		}
-		if !isText(name) {
+		if info.IsDir() || !isText(name) {
 			continue
 		}
 		src, err := fs.ReadFile(fsys, name)
