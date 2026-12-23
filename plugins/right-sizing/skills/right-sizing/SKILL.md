@@ -27,8 +27,8 @@ Before answering, find the primary sources and read each page the decision
 rests on: official documentation, specifications, project repositories and
 release notes, vendor pricing pages.
 
-- Read most where a wrong choice would be hard to undo, such as a data store
-  or an identity provider, and least where it is a small change to reverse.
+- A search excerpt only shows where to look. Open a page before citing it, in
+  the reply as in the record.
 - Where sources disagree, specifications and official documentation outrank
   maintainers and vendors, who outrank other practitioners, unless the
   repository's `AGENTS.md` or `CLAUDE.md` names its own order.
