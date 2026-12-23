@@ -3,8 +3,11 @@
 What the specifications in scope, security guidance and other providers
 say about limiting online guessing of passwords and client secrets, and
 about bounding the memory that concurrent Argon2id verifications take
-(#35). Surveyed 2026-11-07 from specifications, official documentation and
-official source code. Anything not confirmed is marked **UNVERIFIED**.
+(#35). Surveyed 2026-11-07, rechecked 2026-12-23, from specifications,
+official documentation and official source code, on the second date at the
+latest releases: Keycloak 26.8.4, Authelia v4.39.28, authentik
+version/2026.11.1, Zitadel v4.23.2, Ory Kratos and Hydra v26.2.0 and Dex
+v2.46.1. Anything not confirmed is marked **UNVERIFIED**.
 
 ## Normative text
 
@@ -22,7 +25,7 @@ official source code. Anything not confirmed is marked **UNVERIFIED**.
 | OWASP ASVS 5.0                | 6.1.1, 6.3.1                 | Document "rate limiting, anti-automation, and adaptive response" and "prevent malicious account lockout"; implement "controls to prevent attacks such as credential stuffing and password brute force".                                                                                                                                                                                                                                                                                                          |
 | OWASP ASVS 5.0                | 15.1.3, 15.2.2               | Document "resource-demanding" functionality and defend against "loss of availability", naming "limiting parallel processes per user and per application". The only clause found that backs a cap on concurrent hashing.                                                                                                                                                                                                                                                                                          |
 | OWASP ASVS 5.0                | 15.3.4                       | A client IP used for rate limiting must come from "trusted data fields that cannot be manipulated by the end user".                                                                                                                                                                                                                                                                                                                                                                                              |
-| OWASP Authentication CS       | Login Throttling             | "The counter of failed logins should be associated with the account itself, rather than the source IP address." Lockout may double from a short period; the design must not let attackers "cause a denial of service by locking out other users' accounts."                                                                                                                                                                                                                                                      |
+| OWASP Authentication CS       | Login Throttling             | "The counter of failed logins should be associated with the account itself, rather than the source IP address, in order to prevent an attacker from making login attempts from a large number of different IP addresses." A lockout may start "as a very short period (e.g., one second)" and double after each failure; the design must not let attackers "cause a denial of service by locking out other users' accounts."                                                                                     |
 | OWASP Credential Stuffing CS  | IP mitigation                | Blocking IP addresses "should not be used as the sole or primary defense"; proxy networks "may defeat both IP block-lists and rate limiting".                                                                                                                                                                                                                                                                                                                                                                    |
 | OWASP Password Storage CS     | Work factors                 | A work factor set too high "could be used by an attacker to carry out a denial of service attack by exhausting the server's CPU". Argon2id minimum: 19 MiB, 2 iterations, parallelism 1.                                                                                                                                                                                                                                                                                                                         |
 | libsodium                     | Password hashing             | "If multiple clients can simultaneously log in on a shared server, then the memory and computation requirements can exhaust the server's resources"; size for the "highest number of threads/processes evaluating the function simultaneously (ideally, no more than 1 per CPU core)".                                                                                                                                                                                                                           |
@@ -34,12 +37,13 @@ Sources: <https://www.rfc-editor.org/rfc/rfc6749#section-10.10>,
 <https://www.rfc-editor.org/rfc/rfc9700>,
 <https://openid.net/specs/openid-connect-core-1_0.html>,
 <https://pages.nist.gov/800-63-4/sp800-63b.html#throttle>,
-<https://github.com/OWASP/ASVS/blob/master/5.0/en/0x15-V6-Authentication.md>,
-<https://github.com/OWASP/ASVS/blob/master/5.0/en/0x24-V15-Secure-Coding-and-Architecture.md>,
+<https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x15-V6-Authentication.md>,
+<https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x24-V15-Secure-Coding-and-Architecture.md>,
 <https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html>,
 <https://cheatsheetseries.owasp.org/cheatsheets/Credential_Stuffing_Prevention_Cheat_Sheet.html>,
 <https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html>,
 <https://doc.libsodium.org/password_hashing>,
+<https://doc.libsodium.org/password_hashing/default_phf>,
 <https://www.rfc-editor.org/rfc/rfc9106#section-4>.
 
 ## Responses
@@ -57,9 +61,9 @@ Sources: <https://www.rfc-editor.org/rfc/rfc6749#section-10.10>,
   Extensions Error Registry lists it for that endpoint only.
 - Authelia answers a throttled token request 429 with `Retry-After` and
   `temporarily_unavailable`, with the comment that "OAuth 2.0 has no
-  canonical rate-limit error code" (`internal/middlewares/const.go`).
-  Auth0 answers 429 `too_many_attempts`; Ory Kratos answers a throttled
-  login 429 `login_throttled` with `Retry-After`.
+  canonical rate-limit error code" (`internal/middlewares/const.go`). Auth0
+  answers a suspicious IP address 429; Ory answers a throttled login 429
+  `login_throttled` with `Retry-After`.
 
 Sources: <https://www.rfc-editor.org/rfc/rfc6585#section-4>,
 <https://www.rfc-editor.org/rfc/rfc9110#section-15.6.4>,
@@ -67,40 +71,52 @@ Sources: <https://www.rfc-editor.org/rfc/rfc6585#section-4>,
 
 ## Other providers
 
-| Provider  | Counts per                                                                                     | On reaching the limit                                                                                                 | Defaults                                                                                                        | State                                                            |
-| --------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Keycloak  | User; IP blocking left to an intrusion prevention system reading its logs                      | Permanent or temporary lockout, or permanent after several temporary ones; a locked user sees the usual error message | Off; 30 failures; wait 1 minute, growing to 15; failures forgotten after 12 hours                               | UNVERIFIED                                                       |
-| Authelia  | User (default) or IP; its documentation recommends IP                                          | Temporary ban                                                                                                         | 3 retries in 2 minutes, banned for 5 minutes                                                                    | Failed attempts and bans in its SQL database, usernames as typed |
-| authentik | One score per pair of identifier and IP; a policy sums the scores for the IP or the identifier | Below a threshold, typically a CAPTCHA                                                                                | Threshold −5                                                                                                    | PostgreSQL rows keyed by identifier and IP as given              |
-| Zitadel   | User                                                                                           | Permanent lockout until an administrator unlocks the user                                                             | Off                                                                                                             | UNVERIFIED                                                       |
-| Ory       | Identifier and IP, separately (Ory Network and enterprise license); none in open source        | Delay growing exponentially; "There is no account lockout"; unknown identifiers throttled like known ones             | None; the documentation's example is 6 failures in 5 minutes per identifier, delays from 1 second to 15 minutes | UNVERIFIED                                                       |
-| Auth0     | Pair of user identifier and IP; separately, failures per IP across accounts                    | Block with notification, lifted 30 days after the last failure; 429 for a suspicious IP                               | 10 failures                                                                                                     | Not applicable (hosted)                                          |
-| Dex       | Nothing built in; open issues #1970, #1869, #3509                                              |                                                                                                                       |                                                                                                                 |                                                                  |
+| Provider  | Counts per                                                                                        | On reaching the limit                                                                                                                   | Defaults                                                                                                                        | State                                                                        |
+| --------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Keycloak  | User, by internal identifier; IP blocking left to an intrusion prevention system reading its logs | Permanent or temporary lockout, or permanent after several temporary ones; a locked user sees the usual error message                   | Off; 30 failures; wait 1 minute, growing to 15; failures forgotten after 12 hours                                               | Its database by default since 26.8.0, before in an embedded Infinispan cache |
+| Authelia  | User (default) or IP; its documentation recommends IP                                             | Temporary ban                                                                                                                           | 3 retries in 2 minutes, banned for 5 minutes                                                                                    | Failed attempts and bans in its SQL database, usernames as typed             |
+| authentik | One score per pair of identifier and IP; a policy sums the scores for the IP or the identifier    | Below a threshold, typically a CAPTCHA                                                                                                  | Threshold −5                                                                                                                    | PostgreSQL rows keyed by identifier and IP as given                          |
+| Zitadel   | User                                                                                              | A tarpit: the server holds the response to a failed attempt; and, separately, permanent lockout until an administrator unlocks the user | Tarpit on, from 5 failures, 1 second more for every 5, at most 10 seconds; lockout off                                          | The user's event stream in PostgreSQL                                        |
+| Ory       | Identifier and IP, separately (Ory Network and enterprise license); none in open source           | Delay growing exponentially; "There is no account lockout"; unknown identifiers throttled like known ones                               | None; the documentation's example is 6 failures in 5 minutes per identifier, delays from 1 second to 15 minutes                 | **UNVERIFIED** (closed source)                                               |
+| Auth0     | Pair of user identifier and IP; separately, failures per IP across accounts                       | Block with notification, of the IP for that user or of the user; 429 for a suspicious IP                                                | On; the count (10) and the lifting after 30 days that this survey first recorded are no longer on the page read: **UNVERIFIED** | Not applicable (hosted)                                                      |
+| Dex       | Nothing built in; open issues #1970, #1869, #3509                                                 |                                                                                                                                         |                                                                                                                                 |                                                                              |
 
 Sources:
-<https://github.com/keycloak/keycloak/blob/main/docs/documentation/server_admin/topics/threat/brute-force.adoc>,
+<https://github.com/keycloak/keycloak/blob/26.8.4/docs/documentation/server_admin/topics/threat/brute-force.adoc>,
+<https://github.com/keycloak/keycloak/blob/26.8.4/docs/documentation/upgrading/topics/changes/changes-26_8_0.adoc>,
 <https://www.authelia.com/configuration/security/regulation/>,
 <https://docs.goauthentik.io/customize/policies/types/reputation/>,
 <https://zitadel.com/docs/guides/manage/console/default-settings>,
+<https://github.com/zitadel/zitadel/blob/v4.23.2/cmd/defaults.yaml> (`Tarpit`),
+<https://github.com/zitadel/zitadel/blob/v4.23.2/internal/config/systemdefaults/tarpit.go>,
 <https://www.ory.com/docs/kratos/concepts/security>,
 <https://auth0.com/docs/secure/attack-protection/brute-force-protection>,
 <https://auth0.com/docs/secure/attack-protection/suspicious-ip-throttling>.
 
 Keycloak's brute force detection applies "only to password, OTP and
 recovery codes"; that it leaves client secrets unthrottled is inferred
-from that sentence, not confirmed. Whether Keycloak keys its count by the
-user's internal identifier, and so counts nothing for a username no user
-has, is UNVERIFIED. Ory Hydra stores client secrets as PBKDF2 hashes by
-default; whether it throttles client authentication is UNVERIFIED.
+from that sentence, not confirmed. Its count is keyed by realm and internal
+user identifier (`LoginFailureKey`), so, by inference, a username no user
+has is not counted. Zitadel skips its tarpit when the login policy hides
+unknown usernames, "since this would leak the user existence"; pulsar avoids
+that leak by counting unknown usernames alike, as Ory does.
+
+Authelia limits its token endpoint by default, per client address: 30
+requests a minute, 40 in two minutes, 50 in ten, 100 an hour. Ory Hydra
+stores client secrets as PBKDF2 hashes by default; no throttle on client
+authentication was found in its source at v26.2.0, only one on the device
+flow.
 
 ## Concurrent hashing
 
 Keycloak's `Argon2PasswordHashProviderFactory` creates a semaphore of as
 many permits as there are CPU cores, with the comment that hashing more
 values concurrently "only leads to an increased memory usage". It counts
-hashes rather than weighing them by memory, and waits for a permit without
-a limit; overload is shed separately, by `http-max-queued-requests`, with 503. Ory Kratos monitors the memory hashing takes and warns. No other
-surveyed provider caps concurrent hashing.
+hashes rather than weighing them by memory, and waits for a permit without a
+limit; overload is shed separately, by `http-max-queued-requests`, with 503.
+Ory Kratos's `hashers argon2` commands calibrate and load-test the
+parameters against a set amount of dedicated memory, but no cap was found in
+its server. No other surveyed provider was found to cap concurrent hashing.
 
 `golang.org/x/sync/semaphore.Weighted` blocks in `Acquire` "until
 resources are available or ctx is done". It serves waiters in order, so a
@@ -153,7 +169,11 @@ Source:
 - RFC 6819, OWASP and Ory warn that lockout lets anyone lock out a known
   account; a delay that grows with each failure, as Ory and NIST's
   optional technique use, limits guessing without ending the account.
-  Keycloak's and Ory's 15 minutes is the common upper bound.
+  Keycloak's and Ory's 15 minutes is the common upper bound. Zitadel's
+  tarpit, at most 10 seconds and spent holding a request open, is far
+  weaker.
+- Counting in the database is the common practice: Keycloak joined
+  Authelia, authentik and Zitadel in it with 26.8.0, as pulsar does.
 - Throttled requests are refused before any hash runs, with 429 and
   `Retry-After`.
 - A cap on concurrent hashing traces to no clause of RFC 6749, RFC 9700 or
@@ -163,6 +183,36 @@ Source:
   client assertions. A count per Client would let anyone who knows a
   client_id, which is public, hold up that Client; high entropy does not.
   §5.1.4.2.2 has the authorization server generate the secret, as Keycloak
-  and Auth0 do ([recheck](unverified-recheck.md)). pulsar's registry holds only
-  hashes that an operator writes, so pulsar requires the entropy of the
-  operator and cannot check it.
+  and Auth0 do by default ([client secrets](client-secrets.md)), and as
+  `pulsar client-secret` does. pulsar's registry holds only hashes, so
+  pulsar cannot check the entropy of a secret made elsewhere.
+- Client secrets share the cap on concurrent hashing only because they are
+  hashed with Argon2id. If they moved to a fast hash, which [client
+  secrets](client-secrets.md) finds sufficient, the cap would concern logins
+  alone, and token requests could no longer fill it.
+
+## Rechecked 2026-12-23
+
+- Keycloak's state: **UNVERIFIED** -> its database, by default since
+  [26.8.0](https://github.com/keycloak/keycloak/blob/26.8.4/docs/documentation/upgrading/topics/changes/changes-26_8_0.adoc);
+  the key of its count: **UNVERIFIED** -> the internal user identifier.
+- Zitadel's response: lockout only, off -> also [a
+  tarpit](https://github.com/zitadel/zitadel/blob/v4.23.2/cmd/defaults.yaml),
+  on by default; its state: **UNVERIFIED** -> events in PostgreSQL.
+- Hydra throttling client authentication: **UNVERIFIED** -> none found.
+- Authelia: its token endpoint's default limits added.
+- Auth0: "10 failures", "30 days" and `too_many_attempts` are not on the
+  [page](https://auth0.com/docs/secure/attack-protection/brute-force-protection)
+  now -> marked or removed.
+- Ory Kratos: its server monitors the memory of hashing -> its [calibration
+  and load-test
+  commands](https://github.com/ory/kratos/tree/v26.2.0/cmd/hashers/argon2)
+  do.
+- OWASP's Authentication Cheat Sheet: quotation updated to its present
+  wording.
+
+Confirmed unchanged: the quoted clauses of the RFCs, NIST SP 800-63B-4
+§3.2.2 and ASVS 5.0; the defaults of Keycloak's brute force detection, of
+Authelia's regulation and of authentik; Keycloak's semaphore; and Dex's open
+issues. The advisories that Keycloak, Zitadel and authentik published since
+the survey do not bear on this design.

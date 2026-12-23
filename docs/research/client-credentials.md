@@ -10,39 +10,44 @@ which audience its access token gets, with and without `scope` and
 colliding with an End-User's; whether it gets a refresh token or an ID
 token; how pulsar's UserInfo and revocation endpoints treat such a token;
 what discovery lists; whether the conformance suite tests it; and what
-consumer in `examples/` would use it.
+consumer in `examples/` would use it. It was rechecked on 2026-12-23
+([what changed](#rechecked-2026-12-23)); #88 has been implemented since, so
+the sections on what pulsar did, the recommendations and the size estimate
+are kept as they were written.
 
-Open-source providers were read from their source at these commits:
+Open-source providers were read from their source, now at these releases:
 
-- node-oidc-provider 9.13.3, `3ed87bef95d0f02b72917b9eb7d17ef5c3b2313b`
-  (2026-11-04)
-- Ory Hydra `master`, `4174065ffb052799890f7480f5360a877a67ffc1`
-  (2026-07-29), which vendors fosite as `fosite/`
-- Keycloak `main`, `e649c7732498971ddc8254e9a9f2b65428aa8b17` (2026-11-09,
-  version 999.0.0-SNAPSHOT), with paths under
-  `services/src/main/java/org/keycloak/` unless given in full
-- Spring Authorization Server, in Spring Security `main` (7.2.0-SNAPSHOT),
-  `fc7249dc7afba47d30dd1877d0634401b1fd98da` (2026-11-05), module
+- node-oidc-provider v9.16.3, `4b48869ffc462ee38bdbedf650697db9455e7c05`
+  (2026-12-23)
+- Ory Hydra v26.2.0, `0b84568fffccf151dc5e6c7955fdfb738555bf4b`
+  (2026-03-20), which vendors fosite as `fosite/`
+- Keycloak 26.8.4, `25276dfef2cd63ca74882346ba44a4d90cf31488`
+  (2026-12-21), with paths under `services/src/main/java/org/keycloak/`
+  unless given in full
+- Spring Authorization Server, in Spring Security 7.2.1,
+  `b21fb6d69a1392ed3b0d83ebd8e931bf2670faee` (2026-12-18), module
   `oauth2/oauth2-authorization-server`, with paths under
   `src/main/java/org/springframework/security/oauth2/server/authorization/`
-- Zitadel `main`, `ae4364f473a4b4fd2217cf377492265fb31d92cc` (2026-11-09),
-  and the library it pins in `go.mod`, `github.com/zitadel/oidc/v3`
-  v3.47.5, cited as `oidc/v3:<path>`
-- The OpenID conformance suite at `release-v5.3.4`, commit
-  `23353b36957d6466010de767c812d2c91ed37638` (2026-10-26), with paths under
+- Zitadel v4.23.2, `b1aad4be89f27701400946460578f998db486d6e`
+  (2026-12-22), and the library it pins in `go.mod`,
+  `github.com/zitadel/oidc/v3` v3.47.5, cited as `oidc/v3:<path>`
+- Dex v2.46.1, `75eb19238e10fc4750e7efb05a4031b254b04029` (2026-10-21), and
+  Authelia v4.39.28, `8da42b2348b0351c6284a2940a9c5eec3d4cd3fd`
+  (2026-09-17), both added on 2026-12-23
+- The OpenID conformance suite at `release-v5.3.6`, commit
+  `20a8e959e9502c3a48a04c895b06f17afcf9c02e` (2026-12-22), with paths under
   `src/main/java/net/openid/conformance/`
 - MCP's authorization extensions, `modelcontextprotocol/ext-auth` `main`,
-  `15ca394e00a66434520b9ade26294999295a43ae` (2026-10-23)
-- `golang.org/x/oauth2` v0.38.0, the version `examples/go.mod` requires
+  `7b5b697afaf985f029c25b70147c9689d75e0ab6` (2026-12-07)
+- `golang.org/x/oauth2` v0.38.0, the version `examples/go.mod` requires and
+  still the latest
 
-Hydra, Keycloak, Spring and Zitadel are development heads, not releases;
-node-oidc-provider 9.13.3, zitadel/oidc v3.47.5, x/oauth2 and the
-conformance suite are releases. A released version may behave differently
-(**UNVERIFIED** that each behaves the same). Paths are relative to each
-repository at its commit. Auth0, Okta and Microsoft Entra ID were read from
-their documentation on 2026-11-10, at the URLs given. OAuth 2.1 was read as
-draft-ietf-oauth-v2-1-17 (2026-10-31), which is still a draft. Anything not
-confirmed is marked **UNVERIFIED**.
+Paths are relative to each repository at its commit. The first survey read
+Hydra, Keycloak, Spring and Zitadel at development heads; what it says of
+them holds at these releases. Auth0, Okta and Microsoft Entra ID were read
+from their documentation on 2026-11-10 and again on 2026-12-23, at the URLs
+given. OAuth 2.1 was read as draft-ietf-oauth-v2-1-18 (2026-12-11), which is
+still a draft. Anything not confirmed is marked **UNVERIFIED**.
 
 ## What the specifications require
 
@@ -59,7 +64,7 @@ confirmed is marked **UNVERIFIED**.
 | §4.4.3 | Response                 | "If the access token request is valid and authorized, the authorization server issues an access token as described in Section 5.1. A refresh token SHOULD NOT be included. If the request failed client authentication or is invalid, the authorization server returns an error response as described in Section 5.2."                                                                                                                                                                                                                                                                                                                                         |
 | §5.2   | `unauthorized_client`    | "The authenticated client is not authorized to use this authorization grant type."                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | §5.2   | `invalid_scope`          | "The requested scope is invalid, unknown, malformed, or exceeds the scope granted by the resource owner."                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| §5.2   | `unsupported_grant_type` | "The authorization grant type is not supported by the authorization server." pulsar answers `client_credentials` with it today.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| §5.2   | `unsupported_grant_type` | "The authorization grant type is not supported by the authorization server." pulsar answered `client_credentials` with it before #88.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 RFC 6749 names no way to record which Clients may use the grant or which
 scopes they may get; §1.3.4 leaves it to "an authorization previously
@@ -67,7 +72,7 @@ arranged with the authorization server".
 
 Source: <https://www.rfc-editor.org/rfc/rfc6749>.
 
-### OAuth 2.1 draft -17
+### OAuth 2.1 draft -18
 
 - §4.2 repeats RFC 6749 §4.4: "The client credentials grant type MUST only
   be used by confidential clients." The arrangement with another resource
@@ -95,7 +100,7 @@ Source: <https://www.rfc-editor.org/rfc/rfc6749>.
   avoided, authorization servers MUST provide other means for the resource
   server to distinguish between the two types of access tokens."
 
-Source: <https://www.ietf.org/archive/id/draft-ietf-oauth-v2-1-17.txt>.
+Source: <https://www.ietf.org/archive/id/draft-ietf-oauth-v2-1-18.txt>.
 
 ### RFC 9700
 
@@ -228,7 +233,7 @@ Source: <https://www.rfc-editor.org/rfc/rfc7591>.
 - Discovery 1.0 §3 and RFC 8414 §2: `grant_types_supported` is OPTIONAL,
   "a list of the OAuth 2.0 Grant Type values that this OP supports"; if
   omitted, the default is `["authorization_code", "implicit"]`. pulsar
-  sends `["authorization_code", "refresh_token"]`.
+  sent `["authorization_code", "refresh_token"]` before #88.
 
 Sources: <https://openid.net/specs/openid-connect-core-1_0.html>,
 <https://openid.net/specs/openid-connect-discovery-1_0.html>,
@@ -252,9 +257,12 @@ specification
 ([OpenID Provider survey](oidc.md#mcp-authorization-spec-revision-2026-07-28)),
 not from the extension, which states no rule of its own on it.
 
-Source: <https://github.com/modelcontextprotocol/ext-auth/tree/15ca394e00a66434520b9ade26294999295a43ae>.
+Source: <https://github.com/modelcontextprotocol/ext-auth/tree/7b5b697afaf985f029c25b70147c9689d75e0ab6>.
 
-## What pulsar does today
+## What pulsar did on 2026-11-10
+
+This is the state #88 started from. pulsar now issues tokens by this grant
+(`internal/oidc/token.go`, ADR 0007), and `examples/worker` uses it.
 
 - The token endpoint answers `grant_type=client_credentials` with
   `unsupported_grant_type` (`exchange`, `internal/oidc/token.go`). Two
@@ -289,46 +297,51 @@ Source: <https://github.com/modelcontextprotocol/ext-auth/tree/15ca394e00a664345
 
 ### Allowing a Client, and public Clients
 
-| Provider           | How a Client is allowed                                                                                                                                                                                           | Not allowed                                                                                                              | Public Client                                                                                                                                        | Source                                                                                                                                                                                            |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| node-oidc-provider | The server's `features.clientCredentials`, `{ enabled: false }` by default, and `client_credentials` in the Client's `grant_types`, whose default is `['authorization_code']`.                                    | `invalid_request`, "requested grant type is not allowed for this client"; `unsupported_grant_type` with the feature off. | Not refused: no check found in the grant, the token endpoint or the client schema (**UNVERIFIED** that a `none` Client with the grant gets a token). | `lib/helpers/defaults.js`, `lib/consts/client_attributes.js`, `lib/actions/token.js`                                                                                                              |
-| Ory Hydra          | `client_credentials` in the Client's `grant_types`, whose default is `authorization_code` alone. The server always offers the grant.                                                                              | `unauthorized_client`, "The OAuth 2.0 Client is not allowed to use authorization grant 'client_credentials'."            | `invalid_grant`, "The OAuth 2.0 Client is marked as public and is thus not allowed to use authorization grant 'client_credentials'."                 | `client/client.go` (`GetGrantTypes`), `fosite/handler/oauth2/flow_client_credentials.go`                                                                                                          |
-| Keycloak           | "Service account roles" (`serviceAccountsEnabled`) on the Client, off by default; enabling it creates a service account user.                                                                                     | `unauthorized_client`, HTTP 401, "Client not enabled to retrieve service account".                                       | `unauthorized_client`, HTTP 401, "Public client not allowed to retrieve service account".                                                            | `protocol/oidc/grants/ClientCredentialsGrantType.java`                                                                                                                                            |
-| Spring AS          | `AuthorizationGrantType.CLIENT_CREDENTIALS` among the RegisteredClient's grant types, which have no default ("authorizationGrantTypes cannot be empty").                                                          | `unauthorized_client`, without a description.                                                                            | No check in the grant; a public Client is authenticated only for a token request with PKCE, so it gets `invalid_client` (**UNVERIFIED**).            | `client/RegisteredClient.java`, `authentication/OAuth2ClientCredentialsAuthenticationProvider.java`                                                                                               |
-| Zitadel            | Not an OIDC application at all: `client_id` names a machine user ("service account") with a generated client secret.                                                                                              | `invalid_request` ("Errors.User.Machine.Secret.NotExisting") for a human user or a machine user without a secret.        | Not applicable: the machine user always has a secret.                                                                                                | `internal/api/oidc/client_credentials.go`, `internal/api/oidc/client.go`                                                                                                                          |
-| Auth0              | A "client grant" authorizing the application for the API: "only applications with a client grant defined can get an access token for the API". The grant type is enabled on confidential applications by default. | Not stated.                                                                                                              | "Public applications cannot use the `client_credentials` grant type."                                                                                | [API access policies](https://auth0.com/docs/get-started/apis/api-access-policies-for-applications), [grant types](https://auth0.com/docs/get-started/applications/application-grant-types)       |
-| Okta               | A service app ("API Services"), and an access policy rule of the custom authorization server whose grant types include it: "If no matching rule is found, then the authorization request fails."                  | Not stated.                                                                                                              | Not stated.                                                                                                                                          | [Client credentials](https://developer.okta.com/docs/guides/implement-grant-type/clientcreds/main/), [authorization servers](https://developer.okta.com/docs/guides/customize-authz-server/main/) |
-| Microsoft Entra ID | "You must use application permissions, also known as app roles, that are granted by an admin or by the API's owner."                                                                                              | Not stated.                                                                                                              | Not stated.                                                                                                                                          | [Client credentials flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow)                                                                            |
+| Provider           | How a Client is allowed                                                                                                                                                                                           | Not allowed                                                                                                                                                    | Public Client                                                                                                                                                                                         | Source                                                                                                                                                                                            |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| node-oidc-provider | The server's `features.clientCredentials`, `{ enabled: false }` by default, and `client_credentials` in the Client's `grant_types`, whose default is `['authorization_code']`.                                    | `unauthorized_client`, "requested grant type is not allowed for this client" (`invalid_request` before 9.15.0); `unsupported_grant_type` with the feature off. | Not refused: no check found in the grant, the token endpoint or the client schema (**UNVERIFIED** that a `none` Client with the grant gets a token).                                                  | `lib/helpers/defaults.js`, `lib/consts/client_attributes.js`, `lib/actions/token.js`                                                                                                              |
+| Ory Hydra          | `client_credentials` in the Client's `grant_types`, whose default is `authorization_code` alone. The server always offers the grant.                                                                              | `unauthorized_client`, "The OAuth 2.0 Client is not allowed to use authorization grant 'client_credentials'."                                                  | `invalid_grant`, "The OAuth 2.0 Client is marked as public and is thus not allowed to use authorization grant 'client_credentials'."                                                                  | `client/client.go` (`GetGrantTypes`), `fosite/handler/oauth2/flow_client_credentials.go`                                                                                                          |
+| Keycloak           | "Service account roles" (`serviceAccountsEnabled`) on the Client, off by default; enabling it creates a service account user.                                                                                     | `unauthorized_client`, HTTP 401, "Client not enabled to retrieve service account".                                                                             | `unauthorized_client`, HTTP 401, "Public client not allowed to retrieve service account".                                                                                                             | `protocol/oidc/grants/ClientCredentialsGrantType.java`                                                                                                                                            |
+| Spring AS          | `AuthorizationGrantType.CLIENT_CREDENTIALS` among the RegisteredClient's grant types, which have no default ("authorizationGrantTypes cannot be empty").                                                          | `unauthorized_client`, without a description.                                                                                                                  | No check in the grant; a public Client is authenticated only for a token request with PKCE, so this one is not authenticated and by default gets a bare HTTP 401 (inferred from the source, not run). | `client/RegisteredClient.java`, `authentication/OAuth2ClientCredentialsAuthenticationProvider.java`                                                                                               |
+| Zitadel            | Not an OIDC application at all: `client_id` names a machine user ("service account") with a generated client secret.                                                                                              | `invalid_request` ("Errors.User.Machine.Secret.NotExisting") for a human user or a machine user without a secret.                                              | Not applicable: the machine user always has a secret.                                                                                                                                                 | `internal/api/oidc/client_credentials.go`, `internal/api/oidc/client.go`                                                                                                                          |
+| Dex                | `client_credentials` in the server-wide `oauth2.grantTypes`, not in its default (since v2.46.0).                                                                                                                  | Not applicable: once on, every confidential Client may use it.                                                                                                 | `unauthorized_client`, "Public clients cannot use client_credentials grant."                                                                                                                          | `server/grants/clientcredentials.go`, `cmd/dex/config.go`, `pkg/featureflags/set.go`                                                                                                              |
+| Authelia           | `client_credentials` in the Client's `grant_types`.                                                                                                                                                               | `unauthorized_client`.                                                                                                                                         | `invalid_grant`.                                                                                                                                                                                      | `internal/oidc/`, library `authelia.com/provider/oauth2` v0.3.2                                                                                                                                   |
+| Auth0              | A "client grant" authorizing the application for the API: "only applications with a client grant defined can get an access token for the API". The grant type is enabled on confidential applications by default. | Not stated.                                                                                                                                                    | "Public applications cannot use the `client_credentials` grant type."                                                                                                                                 | [API access policies](https://auth0.com/docs/get-started/apis/api-access-policies-for-applications), [grant types](https://auth0.com/docs/get-started/applications/application-grant-types)       |
+| Okta               | A service app ("API Services"), and an access policy rule of the custom authorization server whose grant types include it: "If no matching rule is found, then the authorization request fails."                  | Not stated.                                                                                                                                                    | Not stated.                                                                                                                                                                                           | [Client credentials](https://developer.okta.com/docs/guides/implement-grant-type/clientcreds/main/), [authorization servers](https://developer.okta.com/docs/guides/customize-authz-server/main/) |
+| Microsoft Entra ID | "You must use application permissions, also known as app roles, that are granted by an admin or by the API's owner."                                                                                              | Not stated.                                                                                                                                                    | Not stated.                                                                                                                                                                                           | [Client credentials flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow)                                                                            |
 
-Every provider but Zitadel, where any machine user with a secret may use
-it, makes the grant something a Client is given rather than has: off by
-default per Client in node-oidc-provider, Hydra, Keycloak and Spring, and
-tied to an authorization per API in Auth0, whose confidential
-applications have the grant type on by default, and in Entra. Three of
-five open-source providers answer a Client not allowed with
-`unauthorized_client`; node-oidc-provider and Zitadel use
-`invalid_request`. Hydra and Keycloak refuse public Clients explicitly.
+Every provider but Zitadel, where any machine user with a secret may use it,
+and Dex, which turns it on for the whole server, makes the grant something a
+Client is given rather than has: off by default per Client in
+node-oidc-provider, Hydra, Keycloak, Spring and Authelia, and tied to an
+authorization per API in Auth0, whose confidential applications have the
+grant type on by default, and in Entra. The five that are off by default per
+Client answer a Client not allowed with `unauthorized_client`; Zitadel uses
+`invalid_request`. Hydra, Keycloak, Dex and Authelia refuse public Clients
+explicitly.
 
 ### Scopes
 
-| Provider           | Which scopes a Client may get                                                                                                                                     | A scope outside them                                                                              | No `scope` sent                                                                                                                                                                    | `openid`                                                                                                      | Source                                                                                                                                                                                            |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| node-oidc-provider | Its "static" scopes, limited by the Client's `scope` metadata if set; with a `resource`, those of the Resource Server.                                            | `invalid_scope`, "requested scope is not allowed", for a static scope; an unknown one is dropped. | None: `scope: scopes.join(' ') \|\| undefined`.                                                                                                                                    | Passes through as a static scope (**UNVERIFIED**); no ID token.                                               | `lib/helpers/grant_authorization.js`, `lib/shared/check_resource.js`, `lib/actions/grants/client_credentials.js`                                                                                  |
-| Ory Hydra          | The Client's `scope`, matched by the scope strategy (wildcard by default).                                                                                        | `invalid_scope`, "The OAuth 2.0 Client is not allowed to request scope '%s'."                     | None, unless `oauth2.client_credentials.default_grant_allowed_scope` is on, which grants all of the Client's scopes.                                                               | Granted if the Client has it; no ID token.                                                                    | `fosite/handler/oauth2/flow_client_credentials.go`, `oauth2/handler.go`, `driver/config/provider.go`                                                                                              |
-| Keycloak           | The Client's default client scopes, plus optional ones requested; roles are the intersection of the Client's role scope mappings and the service account's roles. | `invalid_scope`, "Invalid scopes: ...".                                                           | The Client's default client scopes.                                                                                                                                                | Always allowed, and it adds an ID token.                                                                      | `protocol/oidc/grants/OAuth2GrantTypeBase.java`, `docs/documentation/server_admin/topics/clients/oidc/proc-using-a-service-account.adoc`                                                          |
-| Spring AS          | The RegisteredClient's `scopes`.                                                                                                                                  | `invalid_scope`.                                                                                  | None.                                                                                                                                                                              | Allowed if registered; no ID token.                                                                           | `authentication/OAuth2ClientCredentialsAuthenticationValidator.java`                                                                                                                              |
-| Zitadel            | OpenID Connect's scopes and its own `urn:zitadel:...` scopes; roles from the machine user's grants.                                                               | Dropped without an error.                                                                         | Refused, `invalid_request`: "The scope of your request is missing. Please ensure some scopes are requested."                                                                       | Allowed, and it adds an ID token, although a comment in `client_credentials.go` says "no id_token is issued". | `oidc/v3:pkg/op/auth_request.go`, `internal/api/oidc/token.go`                                                                                                                                    |
-| Auth0              | "The permissions you define in the client grant are the ones the application is authorized to receive in the access token."                                       | Not stated.                                                                                       | Not stated. Under per-app authorization, "you must explicitly provide the required scopes as part of the token request."                                                           | Not stated.                                                                                                   | [Client grants](https://auth0.com/docs/get-started/applications/application-access-to-apis-client-grants)                                                                                         |
-| Okta               | The scopes the access policy allows; "If any of the requested scopes are rejected by the Access Policies, the request is rejected."                               | Rejected (code not stated).                                                                       | `scope` "Must be at least one custom scope that you create", though the policy's default scopes may let a request leave it out.                                                    | "The Client Credentials flow never has a user context, so you can't request OpenID scopes."                   | [Client credentials](https://developer.okta.com/docs/guides/implement-grant-type/clientcreds/main/), [authorization servers](https://developer.okta.com/docs/guides/customize-authz-server/main/) |
-| Microsoft Entra ID | The application permissions granted to the Client for the resource.                                                                                               | `invalid_scope`, "AADSTS70011".                                                                   | Required: `scope` is the resource's identifier "suffixed with .default", which grants "all the direct application permissions you have configured for your app" for that resource. | Not applicable.                                                                                               | [Client credentials flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow)                                                                            |
+| Provider           | Which scopes a Client may get                                                                                                                                     | A scope outside them                                                                              | No `scope` sent                                                                                                                                                                    | `openid`                                                                                                      | Source                                                                                                                                                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| node-oidc-provider | Its "static" scopes, limited by the Client's `scope` metadata if set; with a `resource`, those of the Resource Server.                                            | `invalid_scope`, "requested scope is not allowed", for a static scope; an unknown one is dropped. | None: `scope: scopes.join(' ') \|\| undefined`.                                                                                                                                    | Passes through as a static scope (**UNVERIFIED**); no ID token.                                               | `lib/helpers/grant_authorization.js`, `lib/shared/check_resource.js`, `lib/actions/grants/client_credentials.js`                                                                                               |
+| Ory Hydra          | The Client's `scope`, matched by the scope strategy (wildcard by default).                                                                                        | `invalid_scope`, "The OAuth 2.0 Client is not allowed to request scope '%s'."                     | None, unless `oauth2.client_credentials.default_grant_allowed_scope` is on, which grants all of the Client's scopes.                                                               | Granted if the Client has it; no ID token.                                                                    | `fosite/handler/oauth2/flow_client_credentials.go`, `oauth2/handler.go`, `driver/config/provider.go`                                                                                                           |
+| Keycloak           | The Client's default client scopes, plus optional ones requested; roles are the intersection of the Client's role scope mappings and the service account's roles. | `invalid_scope`, "Invalid scopes: ...".                                                           | The Client's default client scopes.                                                                                                                                                | Always allowed, and it adds an ID token.                                                                      | `protocol/oidc/grants/OAuth2GrantTypeBase.java`, `docs/documentation/server_admin/topics/clients/oidc/proc-using-a-service-account.adoc`                                                                       |
+| Spring AS          | The RegisteredClient's `scopes`.                                                                                                                                  | `invalid_scope`.                                                                                  | None.                                                                                                                                                                              | Allowed if registered; no ID token.                                                                           | `authentication/OAuth2ClientCredentialsAuthenticationValidator.java`                                                                                                                                           |
+| Zitadel            | OpenID Connect's scopes and its own `urn:zitadel:...` scopes; roles from the machine user's grants.                                                               | Dropped without an error.                                                                         | Refused, `invalid_request`: "The scope of your request is missing. Please ensure some scopes are requested."                                                                       | Allowed, and it adds an ID token, although a comment in `client_credentials.go` says "no id_token is issued". | `oidc/v3:pkg/op/auth_request.go`, `internal/api/oidc/token.go`                                                                                                                                                 |
+| Dex                | `openid`, `email`, `profile` and `groups`; `offline_access` is refused.                                                                                           | `invalid_scope`.                                                                                  | Not surveyed.                                                                                                                                                                      | Allowed.                                                                                                      | `server/grants/clientcredentials.go`                                                                                                                                                                           |
+| Authelia           | The Client's `scopes`.                                                                                                                                            | `invalid_scope`.                                                                                  | None, unless the Client is configured to get its scopes implicitly.                                                                                                                | Not surveyed.                                                                                                 | `internal/oidc/`, library `authelia.com/provider/oauth2` v0.3.2                                                                                                                                                |
+| Auth0              | "The permissions you define in the client grant are the ones the application is authorized to receive in the access token."                                       | Not stated.                                                                                       | Not stated. Under per-app authorization, "you must explicitly provide the required scopes as part of the token request."                                                           | Not stated.                                                                                                   | [Client grants](https://auth0.com/docs/get-started/applications/application-access-to-apis-client-grants), [API access policies](https://auth0.com/docs/get-started/apis/api-access-policies-for-applications) |
+| Okta               | The scopes the access policy allows.                                                                                                                              | Rejected, by the documentation of 2026-11-10; the sentence was not found again (**UNVERIFIED**).  | `scope` "Must be at least one custom scope that you create", though the policy's default scopes may let a request leave it out.                                                    | "The Client Credentials flow never has a user context, so you can't request OpenID scopes."                   | [Client credentials](https://developer.okta.com/docs/guides/implement-grant-type/clientcreds/main/), [authorization servers](https://developer.okta.com/docs/guides/customize-authz-server/main/)              |
+| Microsoft Entra ID | The application permissions granted to the Client for the resource.                                                                                               | `invalid_scope`, "AADSTS70011".                                                                   | Required: `scope` is the resource's identifier "suffixed with .default", which grants "all the direct application permissions you have configured for your app" for that resource. | Not applicable.                                                                                               | [Client credentials flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow)                                                                                         |
 
-Four of the five open-source providers keep a per-Client list of the
-scopes it may get, and node-oidc-provider (for static scopes), Hydra,
-Keycloak and Spring refuse a scope outside it with `invalid_scope`.
-Without `scope`, the providers split: node-oidc-provider, Spring
-and Hydra by default grant no scope; Keycloak grants the Client's
-defaults; Zitadel and Okta refuse the request; Entra makes the `scope`
-name the resource and so requires it.
+Of the five open-source providers first surveyed, four keep a per-Client
+list of the scopes it may get, and node-oidc-provider (for static scopes),
+Hydra, Keycloak and Spring refuse a scope outside it with `invalid_scope`,
+as Authelia does. Without `scope`, the providers split: node-oidc-provider,
+Spring and Hydra by default grant no scope; Keycloak grants the Client's
+defaults; Zitadel and Okta refuse the request; Entra makes the `scope` name
+the resource and so requires it.
 
 ### Audience
 
@@ -419,9 +432,12 @@ fails only if `grant_types_supported` is not a non-empty array; the RFC
 `{"type":"array","items":{"type":"string"}}`, with no list of values; and
 `CheckForUnexpectedParametersInServerMetadata` knows the key.
 
-Source: <https://gitlab.com/openid/conformance-suite/-/tree/release-v5.3.4/src/main/java/net/openid/conformance/>.
+Source: <https://gitlab.com/openid/conformance-suite/-/tree/release-v5.3.6/src/main/java/net/openid/conformance/>.
 
 ## A consumer in `examples/`
+
+This was written before `examples/worker` existed; the maintainer chose
+`private_key_jwt` for it (see the Decision).
 
 `golang.org/x/oauth2/clientcredentials` (v0.38.0) implements the grant:
 
@@ -680,3 +696,37 @@ left open on 2026-11-10:
 - `resource` and `scope` have no default, as recommendations 4 and 5 say.
 - A Client uses this grant or the code flow, never both, as recommendation
   2 says.
+
+## Rechecked 2026-12-23
+
+Changed:
+
+- Providers: read at development heads or older releases -> read at the
+  releases listed at the top. The code this survey describes in Keycloak,
+  Hydra, Spring and Zitadel is the same there, which resolves the earlier
+  caveat about released versions.
+- node-oidc-provider: a Client not allowed the grant got `invalid_request` ->
+  `unauthorized_client`, since 9.15.0
+  ([commit](https://github.com/panva/node-oidc-provider/commit/4df6076)).
+  That is the code recommendation 2 chose, so Zitadel is now the only one of
+  the five that answers otherwise.
+- Dex added the grant in v2.46.0
+  ([#4583](https://github.com/dexidp/dex/pull/4583)), for confidential
+  Clients only; Dex and Authelia added to the tables on Clients and scopes.
+- Spring: a public Client gets `invalid_client` (unverified) -> a bare 401,
+  inferred from its default entry point.
+- OAuth 2.1: -17 -> -18. The sections quoted here have the same numbers and
+  words ([draft](https://www.ietf.org/archive/id/draft-ietf-oauth-v2-1-18.txt)).
+- Conformance suite: `release-v5.3.4` -> `release-v5.3.6`; still no plan
+  pulsar runs uses the grant.
+- Auth0's sentence on required scopes is now cited to its API access
+  policies page. An Okta sentence on rejected scopes was removed: it was not
+  on the pages read.
+- "What pulsar does today" is dated, since #88 is implemented.
+
+Confirmed unchanged: the quotations from RFC 6749, 7591, 8707, 9068 and
+9700, none of which has been updated on this grant; MCP's client
+credentials extension; the other quotations from Auth0, Okta and Entra; and
+x/oauth2, whose latest release is still v0.38.0. Nothing found argues against
+the Decision or ADR 0007. Not confirmed: the points still marked
+**UNVERIFIED** above, which need a running provider.

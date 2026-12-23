@@ -4,7 +4,9 @@ What the specifications in scope, the Fetch standard and two open-source
 providers say about answering cross-origin requests at the token endpoint,
 UserInfo and the JWK Set, for #41. Surveyed 2026-11-09 from specifications
 and official source code: node-oidc-provider at commit `3ed87bef`, the
-commit #41 cites, and Keycloak at commit `744bbf1f`. What hosted providers
+commit #41 cites, and Keycloak at commit `744bbf1f`. Rechecked on 2026-12-23
+([what changed](#rechecked-2026-12-23)) against the releases
+node-oidc-provider v9.16.3 and Keycloak 26.8.4. What hosted providers
 do, and what the conformance suite checks, was surveyed earlier
 ([UserInfo and the claims parameter](userinfo-and-claims.md#cors-at-userinfo-and-the-token-endpoint)).
 Anything not confirmed is marked **UNVERIFIED**.
@@ -33,9 +35,13 @@ Sources: <https://www.rfc-editor.org/rfc/rfc10017>,
 <https://openid.net/specs/openid-connect-core-1_0.html>,
 <https://www.rfc-editor.org/rfc/rfc9700#section-2.6>.
 
+OAuth 2.1 (draft-ietf-oauth-v2-1-18, 2026-12-11) repeats RFC 9700's rule: CORS
+"MUST NOT be supported at the authorization endpoint, as the client does not
+access this endpoint directly".
+
 ## The Fetch standard
 
-Read from the WHATWG Fetch Living Standard as updated 2026-10-19,
+Read from the WHATWG Fetch Living Standard as updated 2026-12-21,
 <https://fetch.spec.whatwg.org/>.
 
 - **Which requests are preflighted.** `GET`, `HEAD` and `POST` are
@@ -79,26 +85,37 @@ Both restrict by Client at the token endpoint and UserInfo, most often to
 the origins of its redirect URIs ([earlier survey](userinfo-and-claims.md#cors-at-userinfo-and-the-token-endpoint)).
 Their preflights, and what an actual request gets:
 
-| Provider           | Preflight                                                                                                                                                                                                                                                                       | Actual request                                                                                                                                                                                                                                                                            | Source                                                                                                                                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| node-oidc-provider | 204, for any origin, never checked per Client. Reflects the origin; `Access-Control-Allow-Methods` `POST` at the token endpoint, `GET,POST` at UserInfo; `Access-Control-Allow-Headers` echoes the request's; `Access-Control-Max-Age: 3600`. `Vary: Origin` on every response. | The origin is reflected before the handler runs. Once the Client is known, an origin it does not allow loses the header and gets `invalid_request`. `WWW-Authenticate` is exposed at both endpoints. Whether a token error keeps the header depends on middleware order (**UNVERIFIED**). | `lib/shared/cors.js`, `lib/helpers/initialize_app.js`, `lib/helpers/defaults.js`                                                             |
-| Keycloak           | Reflects any origin, unchecked. `Access-Control-Allow-Methods` `POST, OPTIONS` at the token endpoint; `Access-Control-Allow-Headers` a fixed list, with `Authorization` at UserInfo; `Access-Control-Max-Age: 3600`. No `Vary` anywhere.                                        | The origin is reflected only if the Client's Web Origins allow it, checked after client authentication. `WWW-Authenticate` is exposed on UserInfo's Bearer errors. Always sends `Access-Control-Allow-Credentials`.                                                                       | `services/cors/DefaultCors.java`, `server-spi-private/.../cors/Cors.java`, `endpoints/TokenEndpoint.java`, `endpoints/UserInfoEndpoint.java` |
+| Provider           | Preflight                                                                                                                                                                                                                                                                       | Actual request                                                                                                                                                                                                                                                                                                                      | Source                                                                                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| node-oidc-provider | 204, for any origin, never checked per Client. Reflects the origin; `Access-Control-Allow-Methods` `POST` at the token endpoint, `GET,POST` at UserInfo; `Access-Control-Allow-Headers` echoes the request's; `Access-Control-Max-Age: 3600`. `Vary: Origin` on every response. | The origin is reflected before the handler runs. Once the Client is known, an origin it does not allow loses the header and gets `invalid_request`. `WWW-Authenticate` is exposed at both endpoints. A token error keeps the header: the error handler wraps the CORS one, and the tests assert it ("token (error) has cors open"). | `lib/shared/cors.js`, `lib/helpers/initialize_app.js`, `lib/helpers/defaults.js`, `test/cors/cors.test.js`                                   |
+| Keycloak           | Reflects any origin, unchecked. `Access-Control-Allow-Methods` `POST, OPTIONS` at the token endpoint; `Access-Control-Allow-Headers` a fixed list, with `Authorization` at UserInfo; `Access-Control-Max-Age: 3600`. No `Vary` anywhere.                                        | The origin is reflected only if it is the server's own or the Client's Web Origins allow it, checked after client authentication; any other is refused with "Invalid origin" (HTTP 403) before the endpoint acts. `WWW-Authenticate` is exposed on UserInfo's Bearer errors. Always sends `Access-Control-Allow-Credentials`.       | `services/cors/DefaultCors.java`, `server-spi-private/.../cors/Cors.java`, `endpoints/TokenEndpoint.java`, `endpoints/UserInfoEndpoint.java` |
 
 node-oidc-provider's default `clientBasedCORS` refuses the origin `null`.
 At UserInfo, or for a Client registered for `none` at any endpoint, it
 allows the origins of the Client's redirect URIs, and otherwise none.
 
+Dex 2.46.1 and Authelia 4.39.28 configure CORS for the whole server rather
+than per Client: Dex by a list, `allowedOrigins`, and Authelia by a list of
+endpoints and `allowed_origins`, with
+`allowed_origins_from_client_redirect_uris`, off by default, to add the
+origins of every Client's redirect URIs.
+
+Sources: <https://github.com/panva/node-oidc-provider/tree/v9.16.3>,
+<https://github.com/keycloak/keycloak/tree/26.8.4>,
+<https://github.com/dexidp/dex/tree/v2.46.1>,
+<https://github.com/authelia/authelia/tree/v4.39.28>.
+
 ## Go
 
-The standard library has no CORS helper: Go 1.27.3's source and API
-files have no `Access-Control-*` code. `http.CrossOriginProtection` (Go
-1.25) is protection against cross-site request forgery: it sets no
-response header and refuses non-safe cross-origin requests, so it must not
-wrap an endpoint that serves them. pulsar uses it on the login and consent
-pages only. Of third-party packages, `github.com/rs/cors` is the most
-imported (9,677 importers on pkg.go.dev, v1.11.1). It decides from the
-origin and the request, as middleware does, before the handler has
-identified the Client.
+The standard library has no CORS helper: Go 1.27.5's source and API files
+have no `Access-Control-*` code. `http.CrossOriginProtection` (Go 1.25) is
+protection against cross-site request forgery: it sets no response header
+and refuses non-safe cross-origin requests, so it must not wrap an endpoint
+that serves them. pulsar uses it on the login and consent pages only. Of
+third-party packages, `github.com/rs/cors` is the most imported (9,469
+importers on pkg.go.dev on 2026-12-23, v1.11.1). It decides from the origin
+and the request, as middleware does, before the handler has identified the
+Client.
 
 ## What pulsar does
 
@@ -127,3 +144,25 @@ The answers to #41's questions:
    requires. `rs/cors` is not used: the check needs the Client, which
    only the handler knows.
 4. **The draft is now RFC 10017**, and its §6.3.3.4 is unchanged.
+
+## Rechecked 2026-12-23
+
+Changed:
+
+- node-oidc-provider: whether a token error keeps
+  `Access-Control-Allow-Origin` was unverified -> it does
+  ([`initialize_app.js`](https://github.com/panva/node-oidc-provider/blob/v9.16.3/lib/helpers/initialize_app.js)).
+- Keycloak: a disallowed origin on an actual request was described only as
+  losing the header -> it is refused. The code was already so at the commit
+  surveyed, which this document had left out
+  ([`DefaultCors.java`](https://github.com/keycloak/keycloak/blob/26.8.4/services/src/main/java/org/keycloak/services/cors/DefaultCors.java)).
+- Fetch: Living Standard of 2026-10-19 -> 2026-12-21; nothing described here
+  changed.
+- Go 1.27.3 -> 1.27.5, still with no CORS helper; `rs/cors` importers 9,677
+  -> 9,469.
+- OAuth 2.1, Dex and Authelia added.
+
+Confirmed unchanged: the quotations from RFC 10017 (no errata), RFC 9700,
+OpenID Connect Core and Discovery, and the rest of both providers' behavior.
+Keycloak's refusal before the endpoint acts is the order pulsar chose too.
+Nothing found argues against what pulsar does.
