@@ -11,34 +11,32 @@ could not be checked against its original is marked **UNVERIFIED**.
 ## In short
 
 - Most of the principles are already the model's default. Without the skill,
-  Opus 5.5 kept to one database, rejected heavier options and named later
+  Opus 5.6 kept to one database, rejected heavier options and named later
   triggers for complexity. Listing them would add words, not behavior.
-- One idea is neither in the skill nor in the recorded replies: **how hard
-  the decision is to reverse**. It is the only candidate for an addition.
+- One idea was missing from the replies: **how hard the decision is to
+  reverse**. It was added to the skill, and the replies changed.
 - Guidance on writing skills favors removal: say only what the model would
   not do, in plain words, once.
 
 ## What the model already does
 
-`results.md` records that the skill's effect is research: without it no run
-fetched a source, and `right-sized` passed in every run of both arms. To see
-which principles are default behavior, the final replies of the recorded
-0.2.0 run on `claude-opus-5-5` (2026-11-05) were read again: the four
-decision cases that state a scale, three runs per arm.
+[results.md](../../plugins/right-sizing/evals/results.md) records that the
+skill's effect is research: without it no run fetched a source, and
+`right-sized` passed in every run of both arms. To see which principles are
+default behavior, the final replies of its two runs on `claude-opus-5-6`
+were read: the four decision cases that state a scale, three runs per arm.
+The runs without the skill are the same in both, so they are counted
+together. 0.1.0 is the skill before the rewrite, 0.2.0 the rewrite.
 
-| In the reply                                       | Without skill | With skill |
-| -------------------------------------------------- | ------------: | ---------: |
-| Rejects a heavier or lighter option with a reason  |         12/12 |      12/12 |
-| Says what would change the decision                |          6/12 |      12/12 |
-| Names lock-in as a cost                            |          2/12 |       0/12 |
-| Says which part of the decision is hard to reverse |          0/12 |       0/12 |
+| In the reply                                      | Without skill | With 0.1.0 | With 0.2.0 |
+| ------------------------------------------------- | ------------: | ---------: | ---------: |
+| Rejects a heavier or lighter option with a reason |         24/24 |      12/12 |      12/12 |
+| Says what would change the decision               |         24/24 |      12/12 |      12/12 |
+| Says which part of it is hard or easy to undo     |          0/24 |       0/12 |      10/12 |
 
 The first row is the `right-sized` grader; the others are one reader's
-count, not a grader's. The second splits by case: all six runs of
-`best-practice-pressure` and `jobs-small` named such a condition unprompted,
-and none of the six of `events-large` and `login-small` did. So asking for
-what would change the decision earns its place in the skill. These are Opus
-5.5's replies; the baseline on Opus 5.6 has to confirm them.
+count, not a grader's. Without the skill the model does name lock-in, but as
+a reason against an option it rejects, not as a property of its own choice.
 
 ## The principles, at their sources
 
@@ -148,8 +146,8 @@ the skill is about choosing, not about how much to put in a design.
 **Would it change the model?** Probably, in two ways. It could size the work:
 a library behind one interface needs less research than a data store or an
 identity provider. And it could change the answer: name what is hard to undo,
-and prefer the option that keeps a way out when two fit equally. No recorded
-reply does the second.
+and prefer the option that keeps a way out when two fit equally. No reply
+without the skill, or with 0.1.0, named it.
 
 ### Last responsible moment
 
@@ -184,9 +182,10 @@ would change this".
   availability: "reliable enough, but no more reliable than it needs to be".
   (<https://sre.google/sre-book/embracing-risk/>)
 
-**Would it change the model?** Little. The baseline estimates headroom
-unasked ("roughly 100 times your current volume" in `jobs-small`). A fixed
-multiple would be false precision for a project whose growth is unknown.
+**Would it change the model?** Little. The baseline states headroom unasked:
+in `jobs-small`, "sustained rates far above yours" before the database is the
+wrong place for the queue. A fixed multiple would be false precision for a
+project whose growth is unknown.
 
 ### Risk-driven design
 
@@ -266,27 +265,29 @@ Anthropic's pages print no publication date.
 
 ## What this means for the skill
 
-Recommendations to test, one kind of change at a time, against the 0.2.0
-baseline on Opus 5.6.
+What the rewrite did with this, and what the eval showed. The scores are in
+[results.md](../../plugins/right-sizing/evals/results.md).
 
-1. **Remove the emphasis written for weaker models.** In the description: "Use
-   it before answering, not as an offer afterwards" and "even when the question
-   is short and the answer seems familiar". In the body: "Do not answer from
-   memory [...]" and the sentences on search snippets. What stays is the target:
-   read the pages the decision rests on, then decide. `researched` and
-   `skill-fired` show whether anything was lost.
-2. **Keep both exclusions**, for questions a specification or existing code
-   answers and for explanations. Without them 0.1.0 misfired on
-   `no-trigger-spec`, once in three runs on Opus 5.5.
-3. **Keep the request for what would change the decision.** It is the one part
-   of the judgment, as opposed to the research, that the model does not supply
-   reliably.
-4. **Consider one addition, reversibility:** read more where a wrong choice is
-   hard to undo, and say which part that is. No present grader sees it, so it
-   goes in only if replies or cost show a difference; otherwise it stays out.
-5. **Do not list the principles.** None of the others would change the
-   baseline, and the skill can apply an idea without naming its law.
+1. **The emphasis written for weaker models is gone.** In the description:
+   "Use it before answering, not as an offer afterwards" and "even when the
+   question is short and the answer seems familiar". In the body: "Do not
+   answer from memory" and the sentences on search snippets. What stays is
+   the target: read the pages the decision rests on, then decide. The skill
+   still fired on every decision question, and every run still researched.
+   One thing did move: more pages were cited from a search excerpt, each
+   marked as such.
+2. **Both exclusions stay**, for questions a specification or existing code
+   answers and for explanations. An earlier description without them
+   misfired on `no-trigger-spec`, once in three runs on Opus 5.5.
+3. **Reversibility is in:** read most where a wrong choice is hard to undo,
+   and say which part that is. The replies now say it. The research did not
+   get cheaper, so there is no evidence that it sizes the work.
+4. **The other principles are not listed.** None would change what the model
+   does without them.
+5. **The request for what would change the decision stays, unproven.** The
+   model supplies it unasked in a reply; the skill also puts it in the saved
+   record. It is the first line to try removing next.
 
-What would change this: a baseline on Opus 5.6 that differs from 5.5's, above
-all one that researches unprompted, which would leave the skill little to do;
-or a recorded decision that was wrongly sized with the skill in use.
+What would change this: a later model that researches a plainly asked
+decision unprompted, which would leave the skill little to do; or a recorded
+decision that was wrongly sized with the skill in use.
