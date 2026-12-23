@@ -232,7 +232,7 @@ Sources: <https://code.claude.com/docs/en/memory>,
 
 ## What pulsar takes from this
 
-**Decided on 2026-12-03** (`docs/harness.md`, Changelog): "Before a pull
+**Decided on 2026-12-03** (#113): "Before a pull
 request" repeats the bundled `/code-review` after fixes, at `high`, then
 `medium`, then `low` up to three times, stopping at the first run that
 reports no Important finding, and asks the maintainer if the third `low` run
@@ -272,6 +272,10 @@ For the maintainer to decide; it is a smaller procedure than today's:
    If the second still reports one, stop and ask the maintainer.
 5. Keep a "Reviews" section in the pull request's description, as today.
 ```
+
+#125 took it, but for step 4: its rounds run at `medium`, the maintainer's
+choice, over the whole branch, `origin/main...HEAD`, and the fixes of every
+round are pushed once.
 
 - **Cost.** At most three bundled runs instead of five, the later ones over a
   few commits instead of the whole pull request.

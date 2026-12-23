@@ -276,7 +276,9 @@ decide:
 4. **CI (#1), unchanged:** when #1 turns the workflow on, try the bundled
    `/code-review high --comment` there first, so that CI and local review are
    one tool. That it can post inline comments inside the action is
-   **UNVERIFIED**.
+   **UNVERIFIED**. #125 wrote the workflow so, still off: in 2.1.356 the
+   bundled `--comment` asks for `mcp__github_inline_comment__create_inline_comment`,
+   the tool the action provides.
 
 ## Rechecked 2026-12-23
 

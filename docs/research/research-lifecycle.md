@@ -5,8 +5,8 @@ keep current: rechecking its older surveys on this date took more than ten
 agents. This asks which surveys to keep, how much of each, what to do with the
 rest, and when to check one again. What stale documents cost agents is surveyed
 in [ai-development.md](ai-development.md) ("Studies of context files and
-harnesses"). #124 commits the surveys whole, #125 decides the rules for them,
-and #131 trims them. Sources were read on 2026-12-23, those on GitHub at the
+harnesses"). #124 commits the surveys whole, #125 wrote the rules for them in
+`.claude/rules/research.md`, and #131 trims them. Sources were read on 2026-12-23, those on GitHub at the
 commit in their link. Anything not confirmed is marked **UNVERIFIED**.
 
 ## What pulsar has
@@ -100,7 +100,7 @@ What deletion loses is discovery, not text:
 - Links through `main` break. A link with a commit ID is permanent
   (<https://docs.github.com/en/repositories/working-with-files/using-files/getting-permanent-links-to-files>),
   but link one on `main` or a tag: a rebase merge has already rewritten SHAs
-  recorded here (`docs/harness.md`, Changelog).
+  recorded here (7a1e276).
 
 `git log --diff-filter=D --name-only -- docs/research` lists what was
 deleted, and `git show <commit>^:docs/research/<name>.md` prints it.

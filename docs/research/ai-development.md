@@ -1083,17 +1083,19 @@ decide; this file changes nothing there:
   (<https://code.claude.com/docs/en/settings-reference>), with `Edit` deny
   rules for the built-in tools, would narrow the gap at little cost. The
   Makefile and the tests stay editable, so the Stop hook's risk remains.
-  Not tried here.
+  #125 did it, and turned on `failIfUnavailable`.
 - **Behind: mutation testing by hand only.** Practice is a scoped run on
   changed code. A run over the changed security-critical packages before a
   pull request would fit better than the six-hour one, with the full run kept
-  as the honest score.
+  as the honest score. #125 split `make mutation` so.
 - **Behind: drift in `AGENTS.md`.** Its paths and `make` targets are what
   agents act on, and nothing checks them. A small `repocheck` rule that each
   named path exists is the mechanical check the staleness studies support.
+  #125 added it for the paths.
 - **Heavier: the layout table and `docs/harness.md`.** Overviews did not help
   agents find files; the rows worth keeping say what the tree cannot. The
-  changelog in `docs/harness.md` is history that git already keeps.
+  changelog in `docs/harness.md` is history that git already keeps. #125 cut
+  both.
 - **Heavier: up to seven review runs for each pull request.** That suits an
   OpenID Provider's security-critical code; the Radar's risk tiers would let
   documentation and dependency changes take fewer.
@@ -1168,14 +1170,16 @@ What this adds for `docs/harness.md`, for the maintainer to decide:
 
 - The `Stop` gate writes its failure to stderr only, so a test that prints
   "No such file" could let Claude stop on a red gate. This follows from the
-  hooks page and the script; it was not tried in a session.
+  hooks page and the script; it was not tried in a session. Since #125 it
+  writes to stdout too.
 - "Reports no Important finding", the end of the review loop, no longer
-  matches what `/code-review` prints.
+  matches what `/code-review` prints. #125 reworded it.
 - The three reviews before and after a pull request are not the "Redundant
   review steps" of the December post, which means reviews of intermediate
   work. Whether each still pays for itself is for evals before and after, as
   that post says.
-- The text on auto-allowed sandboxed commands holds only outside auto mode.
+- The text on auto-allowed sandboxed commands holds only outside auto mode,
+  as `docs/harness.md` now says. #125 left the setting on.
 
 ## Still unverified
 
