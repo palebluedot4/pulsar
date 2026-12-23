@@ -5,6 +5,9 @@
 # touches. make mutation runs on those. Changes not committed do not count,
 # since it measures the commit checked out.
 #
+# Exit status: 0, also when it prints none; otherwise git failed, for want of
+# <base> for instance, or no <base> was given.
+#
 # usage: changed-packages.sh <base> <package-directory>...
 
 set -euo pipefail

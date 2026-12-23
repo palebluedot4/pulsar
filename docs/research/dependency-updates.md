@@ -8,8 +8,8 @@ cannot see today, Renovate as the alternative, what vendors and security
 agencies say about pinning, cooldowns and cadence, and what comparable
 projects do. It does not list which versions are newer, nor reopen pinning by
 tag and digest, which is settled (`docs/harness.md`, Versions). #121 updated
-the pins by hand, all but the few its entry in `docs/harness.md` lists as
-left, and #125 took recommendations 1, 2 and 4 below.
+the pins by hand, all but the few its pull request, #132, lists as not
+moved, and #125 took recommendations 1, 2 and 4 below.
 
 Read for it: GitHub's documentation on 2026-12-23; `dependabot-core` at
 [`v0.409.0`](https://github.com/dependabot/dependabot-core/tree/v0.409.0)

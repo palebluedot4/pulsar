@@ -3,12 +3,15 @@
 # Checks a pull request's title and each of its commits with
 # scripts/check-commit-msg.sh, as what would land on main. Run by
 # .github/workflows/commits.yml from the repository's root, with the title
-# in TITLE, the commit the pull request branches from in BASE_SHA and the
+# in TITLE, the head of the branch it would merge into in BASE_SHA and the
 # login of whoever opened it in OPENER.
 #
 # A pull request that dependabot[bot] opened is checked with --dependabot,
 # which allows its case and length; the opener's login is GitHub's to set,
 # not the pull request's.
+#
+# Exit status: 0 if every header passes; otherwise not, with the reason on
+# stderr, be it a header refused or a variable or commit that is missing.
 
 set -euo pipefail
 

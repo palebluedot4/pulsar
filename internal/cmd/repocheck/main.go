@@ -6,7 +6,8 @@
 //     defined if a test, or another entry, names it;
 //   - every to-do comment in Go code names its issue, as in TODO(#123);
 //   - every path that AGENTS.md or a file of .claude/rules names in a code
-//     span exists;
+//     span, from a directory of the root or by its trailing slash or file
+//     extension, exists;
 //   - every relative link in a Markdown file leads to a file, and to a
 //     heading of it if the link names one, and every survey of docs/research
 //     that any file names by its path exists;
@@ -37,7 +38,7 @@ import (
 
 var (
 	reqID   = regexp.MustCompile(`\bREQ-[A-Z0-9]+(?:-[A-Z0-9]+)*\b`)
-	reqItem = regexp.MustCompile(`(?m)^- (REQ-[A-Z0-9]+(?:-[A-Z0-9]+)*) \(`)
+	reqItem = regexp.MustCompile(`(?m)^[ \t]*- (REQ-[A-Z0-9]+(?:-[A-Z0-9]+)*) \(`)
 	todo    = regexp.MustCompile(`\bTODO\b(\(#[0-9]+\))?`)
 
 	// A survey's path from the root, not the end of a longer path or URL.
@@ -125,7 +126,7 @@ func check(fsys fs.FS, files []string) ([]string, error) {
 // isText reports whether a check reads the file at name.
 func isText(name string) bool {
 	switch path.Ext(name) {
-	case ".go", ".json", ".jsonc", ".md", ".sh", ".yaml", ".yml":
+	case ".go", ".json", ".jsonc", ".md", ".sh", ".sql", ".yaml", ".yml":
 		return true
 	}
 	base := path.Base(name)

@@ -90,13 +90,7 @@ func (r *scratchRepo) git(args ...string) string {
 // write writes content to name in the repository.
 func (r *scratchRepo) write(name, content string) {
 	r.t.Helper()
-	path := filepath.Join(r.dir, name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		r.t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		r.t.Fatal(err)
-	}
+	writeFile(r.t, r.dir, name, content)
 }
 
 // link makes name in the repository a symbolic link to the same path of
@@ -119,6 +113,20 @@ func exitStatus(t *testing.T, err error) int {
 		t.Fatal(err)
 	}
 	return 0
+}
+
+// writeFile writes content to name, a path relative to dir, creating the
+// directories it needs, and returns the file's path.
+func writeFile(t *testing.T, dir, name, content string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // writeFake writes content to path as an executable, a fake of the tool a

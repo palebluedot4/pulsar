@@ -27,7 +27,8 @@ jobs:
   review:
     if: vars.AGENT_CI_ENABLED == 'true' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    # What Anthropic's review workflow grants. id-token is for the Claude
+    # What the review workflow in Anthropic's documentation grants
+    # (https://code.claude.com/docs/en/github-actions). id-token is for the Claude
     # GitHub App, whose own token posts the comments; the App must be
     # installed on the repository.
     permissions:
