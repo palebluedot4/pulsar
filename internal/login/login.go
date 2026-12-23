@@ -10,6 +10,18 @@
 // whichever comes first, and its token is replaced at each login, so that
 // a token planted in a browser beforehand is worthless afterward.
 //
+// Only a login creates a Login Session. Every other request changes or
+// extends the one it loaded, if that has not ended since, so that a request
+// in progress when a logout or another login ends a Login Session does not
+// bring it back. A request that changes one, by recording a decision or by
+// using one up, does so only if no other request has changed it since; two
+// requests cannot both use up one decision (see [Interaction]).
+//
+// Only a login sets the cookie, for as long as the Login Session can last,
+// and only a logout removes it. The idle limit is the server's to enforce:
+// a response that set the cookie again to move its expiry could reach the
+// browser after a later login's, and put back a token that login replaced.
+//
 // The login and consent forms refuse cross-origin submissions, through
 // [http.CrossOriginProtection], and neither page may be framed.
 //
@@ -201,7 +213,8 @@ func NewSessions(pool *pgxpool.Pool, reg *registry.Registry) *Sessions {
 	m := new(scs.SessionManager)
 	*m = *baseSessions
 	m.Store = st
-	m.IdleTimeout = idleTimeout
+	// IdleTimeout stays unset: with it, scs counts every Login Session as
+	// changed and writes all of it back. The store enforces the idle limit.
 	m.Lifetime = SessionLifetime
 	m.HashTokenInStore = true
 	m.Cookie.Name = cookieName
@@ -226,29 +239,72 @@ func (s *Sessions) load(r *http.Request) (*http.Request, error) {
 	if c, err := r.Cookie(cookieName); err == nil {
 		token = c.Value
 	}
-	ctx, err := s.manager.Load(r.Context(), token)
+	ctx, err := s.manager.Load(withStored(r.Context()), token)
 	if err != nil {
 		return nil, fmt.Errorf("load the Login Session: %w", err)
 	}
 	return r.WithContext(ctx), nil
 }
 
-// save stores the request's Login Session, if it has changed, and sets its
-// cookie. It must run before anything of the response is written.
-//
-// A Login Session changes at login, and on every request that loads one,
-// since each request moves its idle expiry.
-func (s *Sessions) save(w http.ResponseWriter, r *http.Request) error {
-	ctx := r.Context()
-	if s.manager.Status(ctx) != scs.Modified {
-		return nil
-	}
-	token, expiry, err := s.manager.Commit(ctx)
+// start starts a Login Session for u, who has just signed in on the login
+// page whose request r is, in place of the one the browser has, if any,
+// which it ends, and sets its cookie. It must run before anything of the
+// response is written.
+func (s *Sessions) start(w http.ResponseWriter, r *http.Request, u *registry.EndUser) error {
+	r, err := s.load(r)
 	if err != nil {
-		return fmt.Errorf("save the Login Session: %w", err)
+		return err
 	}
-	s.manager.WriteSessionCookie(ctx, w, token, expiry)
+	ctx, m := r.Context(), s.manager
+	if err := m.RenewToken(ctx); err != nil {
+		return fmt.Errorf("renew the Login Session token: %w", err)
+	}
+	if err := m.Clear(ctx); err != nil {
+		return fmt.Errorf("clear the Login Session: %w", err)
+	}
+	m.Put(ctx, subjectKey, u.Subject)
+	m.Put(ctx, authTimeKey, time.Now().Unix())
+	if r.URL.RawQuery != "" {
+		// The login is for the authorization request the page was shown
+		// for, which counts it as the new login it may ask for (see
+		// Interaction).
+		m.Put(ctx, loginForKey, requestKey(r.URL.RawQuery))
+	}
+	token, deadline, err := m.Commit(ctx)
+	if err != nil {
+		return fmt.Errorf("store the Login Session: %w", err)
+	}
+	m.WriteSessionCookie(ctx, w, token, deadline)
 	return nil
+}
+
+// save moves the idle expiry of the request's Login Session, if it has
+// one, and stores what the request changed in it, if anything. It reports
+// false, having stored nothing, if the Login Session is no longer as the
+// request loaded it: if it has ended, or if the request changed it and so
+// has another request since.
+//
+// Each handler calls it before it answers, rather than leave it to scs's
+// LoadAndSave, which saves the Login Session when the response is first
+// written, too late to answer otherwise.
+func (s *Sessions) save(r *http.Request) (bool, error) {
+	ctx, m := r.Context(), s.manager
+	if storedIn(ctx).token == "" {
+		return true, nil
+	}
+	var err error
+	if m.Status(ctx) == scs.Modified {
+		_, _, err = m.Commit(ctx)
+	} else {
+		err = s.store.extend(ctx, m.Deadline(ctx))
+	}
+	if errors.Is(err, errStale) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("save the Login Session: %w", err)
+	}
+	return true, nil
 }
 
 // endUser returns the End-User signed in by the request's Login Session.
@@ -284,23 +340,27 @@ type handler struct {
 	logger       *slog.Logger
 }
 
-// ServeHTTP loads the request's Login Session itself, rather than through
-// scs's LoadAndSave, which saves the Login Session when the response is
-// first written and, if saving fails, writes its error response and then
-// the page after it. Here every response is preceded by save, which
-// answers 500 alone if saving fails.
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	SetPageHeaders(w.Header())
 	w.Header().Add("Vary", "Cookie")
+	if r.Method == http.MethodPost {
+		h.login(w, r)
+		return
+	}
+	h.show(w, r)
+}
+
+// show serves the login page.
+func (h *handler) show(w http.ResponseWriter, r *http.Request) {
 	loaded, err := h.sessions.load(r)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
 	r = loaded
-
-	if r.Method == http.MethodPost {
-		h.login(w, r)
+	live, err := h.sessions.save(r)
+	if err != nil {
+		h.fail(w, r, err)
 		return
 	}
 	// The username the authorization request suggests, if any (OpenID
@@ -309,7 +369,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// A page for an authorization request always shows the form: the
 	// authorization endpoint sends a signed-in End-User here only to log
 	// in again.
-	if u, ok := h.sessions.endUser(r); ok && r.URL.RawQuery == "" {
+	if u, ok := h.sessions.endUser(r); ok && live && r.URL.RawQuery == "" {
 		p.SignedInAs = u.Username
 	}
 	h.render(w, r, http.StatusOK, p)
@@ -317,7 +377,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // login authenticates the End-User whose username and password the form
 // carries, from the request body only, and on success starts a Login
-// Session under a new token and sends the browser on.
+// Session under a new token and sends the browser on. It reads the Login
+// Session the browser has, which the new one replaces, only then: a failed
+// login neither needs nor extends it.
 func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormSize)
 	if err := r.ParseForm(); err != nil {
@@ -373,35 +435,16 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-
-	m := h.sessions.manager
-	if err := m.RenewToken(ctx); err != nil {
-		h.fail(w, r, fmt.Errorf("renew the Login Session token: %w", err))
+	if err := h.sessions.start(w, r, u); err != nil { //nolint:contextcheck // r carries the request's context, which start uses.
+		h.fail(w, r, err)
 		return
-	}
-	if err := m.Clear(ctx); err != nil {
-		h.fail(w, r, fmt.Errorf("clear the Login Session: %w", err))
-		return
-	}
-	m.Put(ctx, subjectKey, u.Subject)
-	m.Put(ctx, authTimeKey, time.Now().Unix())
-	if r.URL.RawQuery != "" {
-		// The login is for the authorization request the page was shown
-		// for, which counts it as the new login it may ask for (see
-		// Interaction).
-		m.Put(ctx, loginForKey, requestKey(r.URL.RawQuery))
 	}
 	h.continueAfterLogin(w, r)
 }
 
-// continueAfterLogin saves the Login Session and sends the browser on: to
-// continuePath with the page's query, if it has one, and back to the page
-// otherwise.
+// continueAfterLogin sends the browser on: to continuePath with the page's
+// query, if it has one, and back to the page otherwise.
 func (h *handler) continueAfterLogin(w http.ResponseWriter, r *http.Request) {
-	if err := h.sessions.save(w, r); err != nil {
-		h.fail(w, r, err)
-		return
-	}
 	// The query goes on unchanged to a fixed path on this origin, so it
 	// cannot send the browser anywhere else. 303, not 307, so that a
 	// password in this request's body is not sent on (RFC 9700 §4.12).
@@ -431,10 +474,6 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, status int, p p
 	var buf bytes.Buffer
 	if err := pageTemplate.Execute(&buf, p); err != nil {
 		h.fail(w, r, fmt.Errorf("render login page: %w", err))
-		return
-	}
-	if err := h.sessions.save(w, r); err != nil {
-		h.fail(w, r, err)
 		return
 	}
 	w.WriteHeader(status)

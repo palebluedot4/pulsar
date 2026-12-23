@@ -190,6 +190,35 @@ func TestHold(t *testing.T) {
 	}
 }
 
+// WaitBlocked returns only once as many statements as it is told of wait
+// for the lock that Hold holds.
+func TestWaitBlocked(t *testing.T) {
+	t.Parallel()
+
+	databaseURL := postgrestest.NewDatabase(t)
+	pool := postgrestest.Open(t, databaseURL)
+	release := postgrestest.Hold(t, databaseURL, "LOCK TABLE consents IN ACCESS EXCLUSIVE MODE")
+	errs := make(chan error, 2)
+	for i := range cap(errs) {
+		go func() {
+			_, err := pool.Exec(t.Context(), "DELETE FROM consents")
+			errs <- err
+		}()
+		postgrestest.WaitBlocked(t, pool, i+1)
+	}
+	select {
+	case err := <-errs:
+		t.Errorf("a statement ended while the lock was held: error = %v", err)
+	default:
+	}
+	release()
+	for range cap(errs) {
+		if err := <-errs; err != nil {
+			t.Errorf("a statement that waited for the lock: error = %v, want nil", err)
+		}
+	}
+}
+
 // A statement that Hold cannot run fails the test, rather than leaving it
 // to go on without the lock.
 func TestHoldFailsOnBadStatement(t *testing.T) {

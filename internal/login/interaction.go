@@ -79,7 +79,9 @@ func (s *Sessions) HasCookie(r *http.Request) bool {
 // Login Session the key of the request it was shown for, a hash of the
 // request's parameters; the authorization endpoint counts a login or a
 // decision only under the key of the request it is serving, and removes
-// it, with [Interaction.Finish], when it answers the Client.
+// it, with [Interaction.Finish] and [Interaction.Save], before it answers
+// the Client. Of two requests that find one login or decision recorded at
+// once, only one removes it, so only one is answered by it.
 //
 // A login or a decision so recorded counts for interactionLifetime at
 // most, and a decision only for the End-User the consent page was shown
@@ -151,18 +153,21 @@ func (i *Interaction) Decision() Decision {
 	return i.decision
 }
 
-// Finish removes what the Login Session records about the request, once
-// the authorization endpoint has answered it, with a code or an error, so
-// that a later request with the same parameters starts again.
+// Finish has Save remove what the Login Session records about the request,
+// which the authorization endpoint is about to answer, with a code or an
+// error, so that a later request with the same parameters starts again.
 func (i *Interaction) Finish() {
 	i.finish = true
 }
 
-// Save stores the Login Session, with what Finish changes, and writes its
-// cookie to w. Every request changes the Login Session, since each moves
-// its idle expiry. Save must be called before anything of the response is
-// written.
-func (i *Interaction) Save(w http.ResponseWriter) error {
+// Save stores the Login Session, with what Finish changes, and moves its
+// idle expiry. It reports false, having stored nothing, if the Login
+// Session is no longer as it was loaded: it has ended, or Finish changes
+// it and another request has changed it since. What the Interaction holds
+// then no longer counts, and the request must start again. Save must be
+// called before the request is answered, and before a code is issued for
+// it.
+func (i *Interaction) Save() (bool, error) {
 	ctx, m := i.r.Context(), i.sessions.manager
 	if i.finish {
 		if m.GetString(ctx, loginForKey) == i.key {
@@ -174,7 +179,7 @@ func (i *Interaction) Save(w http.ResponseWriter) error {
 			}
 		}
 	}
-	return i.sessions.save(w, i.r)
+	return i.sessions.save(i.r)
 }
 
 // decide records decision, made now, for the request whose parameters are

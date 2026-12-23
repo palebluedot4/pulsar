@@ -81,7 +81,8 @@ attempt waits, from one second, doubling, to fifteen minutes at most
 ([ADR 0005](adr/0005-logins-throttled-per-end-user-by-delay.md)). The
 consent page remembers the scopes an End-User allows each confidential
 Client. A public Client cannot prove its identity, so the consent page asks
-for it every time.
+for it every time. A decision, or a login the request asked for, answers one
+request: of two sent at once, the other starts again.
 
 **Resource indicators.** A Client may ask, with one `resource` parameter
 (RFC 8707), for an access token for a Resource Server the registry lets it
@@ -243,6 +244,10 @@ pulsar reads the registry at startup
 Every 15 minutes, each replica deletes:
 
 - the codes no longer kept for a second redemption to revoke;
-- the expired access tokens, client assertions and Login Sessions;
+- the expired access tokens and Login Sessions;
+- the client assertions that expired a minute ago or more, since each
+  replica compares their expiry with its own clock;
 - the ended Refresh Token Families, with their refresh tokens;
 - the counts of login attempts, a day after the last.
+
+A row another transaction has locked is left for the next run.

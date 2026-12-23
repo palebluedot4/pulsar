@@ -35,8 +35,15 @@ func (q *Queries) DeleteAccessTokensOfCode(ctx context.Context, codeHash []byte)
 }
 
 const deleteDueAuthorizationCodes = `-- name: DeleteDueAuthorizationCodes :exec
-DELETE FROM authorization_codes
-WHERE delete_after <= $1
+WITH due AS MATERIALIZED (
+    SELECT d.code_hash
+    FROM authorization_codes d
+    WHERE d.delete_after <= $1
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM authorization_codes c
+USING due
+WHERE c.code_hash = due.code_hash
 `
 
 func (q *Queries) DeleteDueAuthorizationCodes(ctx context.Context, now time.Time) error {
@@ -45,8 +52,15 @@ func (q *Queries) DeleteDueAuthorizationCodes(ctx context.Context, now time.Time
 }
 
 const deleteEndedRefreshTokenFamilies = `-- name: DeleteEndedRefreshTokenFamilies :exec
-DELETE FROM refresh_token_families
-WHERE expiry <= $1
+WITH due AS MATERIALIZED (
+    SELECT d.id
+    FROM refresh_token_families d
+    WHERE d.expiry <= $1
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM refresh_token_families f
+USING due
+WHERE f.id = due.id
 `
 
 // Deletes the Refresh Token Families that have ended, revoked or not, and
@@ -58,8 +72,15 @@ func (q *Queries) DeleteEndedRefreshTokenFamilies(ctx context.Context, now time.
 }
 
 const deleteExpiredAccessTokens = `-- name: DeleteExpiredAccessTokens :exec
-DELETE FROM access_tokens
-WHERE expiry <= $1
+WITH due AS MATERIALIZED (
+    SELECT d.jti
+    FROM access_tokens d
+    WHERE d.expiry <= $1
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM access_tokens a
+USING due
+WHERE a.jti = due.jti
 `
 
 func (q *Queries) DeleteExpiredAccessTokens(ctx context.Context, now time.Time) error {
@@ -68,12 +89,21 @@ func (q *Queries) DeleteExpiredAccessTokens(ctx context.Context, now time.Time) 
 }
 
 const deleteExpiredClientAssertions = `-- name: DeleteExpiredClientAssertions :exec
-DELETE FROM client_assertions
-WHERE expiry <= $1
+WITH due AS MATERIALIZED (
+    SELECT d.client_id, d.jti_hash
+    FROM client_assertions d
+    WHERE d.expiry <= $1
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM client_assertions a
+USING due
+WHERE a.client_id = due.client_id AND a.jti_hash = due.jti_hash
 `
 
-func (q *Queries) DeleteExpiredClientAssertions(ctx context.Context, now time.Time) error {
-	_, err := q.db.Exec(ctx, deleteExpiredClientAssertions, now)
+// Deletes the client assertions that had expired at @expired_by, which the
+// caller sets a margin before now (assertionMargin).
+func (q *Queries) DeleteExpiredClientAssertions(ctx context.Context, expiredBy time.Time) error {
+	_, err := q.db.Exec(ctx, deleteExpiredClientAssertions, expiredBy)
 	return err
 }
 
@@ -142,6 +172,12 @@ type InsertAuthorizationCodeParams struct {
 
 // Every time is pulsar's, passed in: no query reads the database's clock,
 // so that tests control it.
+//
+// The periodic deletions, which DeleteDue runs, skip a row another
+// transaction has locked, so that none waits for one while it holds
+// others: two transactions that each lock several rows of a table, in
+// different orders, could otherwise each wait for the other. The next run
+// deletes the row, if it is still due.
 // A code not redeemed may be deleted once it has expired.
 func (q *Queries) InsertAuthorizationCode(ctx context.Context, arg InsertAuthorizationCodeParams) error {
 	_, err := q.db.Exec(ctx, insertAuthorizationCode,

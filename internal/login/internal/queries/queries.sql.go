@@ -38,28 +38,51 @@ func (q *Queries) AddToConsent(ctx context.Context, arg AddToConsentParams) erro
 	return err
 }
 
-const commitLoginSession = `-- name: CommitLoginSession :exec
-INSERT INTO login_sessions (token, data, expiry)
-VALUES ($1, $2, $3)
-ON CONFLICT (token) DO UPDATE SET data = excluded.data, expiry = excluded.expiry
+const changeLoginSession = `-- name: ChangeLoginSession :execrows
+UPDATE login_sessions
+SET data = $1, expiry = $2, version = version + 1
+WHERE token = $3 AND version = $4
 `
 
-type CommitLoginSessionParams struct {
-	Token  string
-	Data   []byte
-	Expiry time.Time
+type ChangeLoginSessionParams struct {
+	Data    []byte
+	Expiry  time.Time
+	Token   string
+	Version int64
 }
 
-func (q *Queries) CommitLoginSession(ctx context.Context, arg CommitLoginSessionParams) error {
-	_, err := q.db.Exec(ctx, commitLoginSession, arg.Token, arg.Data, arg.Expiry)
-	return err
+// Replaces the Login Session's data, and affects no row if the session has
+// been deleted, or its data changed, since the version given was read.
+// Under read committed, of two transactions changing one version at once,
+// the second waits for the first and then affects no row.
+func (q *Queries) ChangeLoginSession(ctx context.Context, arg ChangeLoginSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, changeLoginSession,
+		arg.Data,
+		arg.Expiry,
+		arg.Token,
+		arg.Version,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteEndedLoginSessions = `-- name: DeleteEndedLoginSessions :exec
-DELETE FROM login_sessions
-WHERE expiry <= $1
+WITH due AS MATERIALIZED (
+    SELECT d.token
+    FROM login_sessions d
+    WHERE d.expiry <= $1
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM login_sessions s
+USING due
+WHERE s.token = due.token
 `
 
+// Skips a row another transaction has locked, so that the deletion never
+// waits for one while it holds others; the next run deletes it, if it is
+// still due.
 func (q *Queries) DeleteEndedLoginSessions(ctx context.Context, now time.Time) error {
 	_, err := q.db.Exec(ctx, deleteEndedLoginSessions, now)
 	return err
@@ -73,6 +96,28 @@ WHERE token = $1
 func (q *Queries) DeleteLoginSession(ctx context.Context, token string) error {
 	_, err := q.db.Exec(ctx, deleteLoginSession, token)
 	return err
+}
+
+const extendLoginSession = `-- name: ExtendLoginSession :execrows
+UPDATE login_sessions
+SET expiry = $1
+WHERE token = $2
+`
+
+type ExtendLoginSessionParams struct {
+	Expiry time.Time
+	Token  string
+}
+
+// Moves the Login Session's expiry alone, so that it writes back no data
+// another request has changed, and affects no row if the session has been
+// deleted.
+func (q *Queries) ExtendLoginSession(ctx context.Context, arg ExtendLoginSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, extendLoginSession, arg.Expiry, arg.Token)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const findConsent = `-- name: FindConsent :one
@@ -100,7 +145,7 @@ func (q *Queries) FindConsent(ctx context.Context, arg FindConsentParams) (FindC
 
 const findLoginSession = `-- name: FindLoginSession :one
 
-SELECT data
+SELECT data, version
 FROM login_sessions
 WHERE token = $1 AND expiry > $2
 `
@@ -110,11 +155,32 @@ type FindLoginSessionParams struct {
 	Now   time.Time
 }
 
+type FindLoginSessionRow struct {
+	Data    []byte
+	Version int64
+}
+
 // Every time is pulsar's, passed in: no query reads the database's clock,
 // so that tests control it.
-func (q *Queries) FindLoginSession(ctx context.Context, arg FindLoginSessionParams) ([]byte, error) {
+func (q *Queries) FindLoginSession(ctx context.Context, arg FindLoginSessionParams) (FindLoginSessionRow, error) {
 	row := q.db.QueryRow(ctx, findLoginSession, arg.Token, arg.Now)
-	var data []byte
-	err := row.Scan(&data)
-	return data, err
+	var i FindLoginSessionRow
+	err := row.Scan(&i.Data, &i.Version)
+	return i, err
+}
+
+const insertLoginSession = `-- name: InsertLoginSession :exec
+INSERT INTO login_sessions (token, data, expiry)
+VALUES ($1, $2, $3)
+`
+
+type InsertLoginSessionParams struct {
+	Token  string
+	Data   []byte
+	Expiry time.Time
+}
+
+func (q *Queries) InsertLoginSession(ctx context.Context, arg InsertLoginSessionParams) error {
+	_, err := q.db.Exec(ctx, insertLoginSession, arg.Token, arg.Data, arg.Expiry)
+	return err
 }

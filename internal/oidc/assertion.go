@@ -25,9 +25,9 @@ const jwtBearer = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" //nol
 const maxAssertionLifetime = time.Hour
 
 // nbfLeeway is how far ahead of pulsar's clock a client assertion's nbf
-// may be, for clock skew between the Client and pulsar. exp gets none, so
-// that a jti is kept exactly as long as its assertion could be accepted;
-// nbf can have some without that cost.
+// may be, for clock skew between the Client and pulsar. exp gets none:
+// skew on it would lengthen how long a jti must be kept, and skew on nbf
+// does not.
 const nbfLeeway = time.Minute
 
 // authenticateAssertion authenticates a Client registered for
@@ -107,8 +107,7 @@ func (p *Provider) verifyAssertion(raw string, now time.Time) (*registry.Client,
 	case len(claims.Audience) != 1 || claims.Audience[0] != p.issuer.String():
 		return nil, nil, false
 	// Core §9: "on or after which the JWT MUST NOT be accepted". No clock
-	// skew is allowed, so that a jti is kept exactly as long as its
-	// assertion could be accepted.
+	// skew is allowed (see nbfLeeway).
 	case claims.Expiry == nil || !now.Before(claims.Expiry.Time()):
 		return nil, nil, false
 	case claims.Expiry.Time().After(now.Add(maxAssertionLifetime)):

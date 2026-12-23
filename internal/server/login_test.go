@@ -283,6 +283,27 @@ func TestLoginFailure(t *testing.T) {
 	}
 }
 
+// A login form that cannot be read, or is larger than any the page sends,
+// is malformed.
+func TestLoginFormMalformed(t *testing.T) {
+	t.Parallel()
+
+	handler := newLoginHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
+	for name, body := range map[string]string{
+		"not form-encoded": "username=%zz",
+		"too large":        "username=alice&password=" + strings.Repeat("a", 64<<10),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://op.example"+loginPath, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			if resp := (&browser{t: t, handler: handler}).do(req); resp.status != http.StatusBadRequest {
+				t.Errorf("POST %s with a form %s status = %d, want %d", loginPath, name, resp.status, http.StatusBadRequest)
+			}
+		})
+	}
+}
+
 // Credentials in the query string are not read, so that a password never
 // travels in a URL, where logs and the Referer header keep it.
 func TestLoginIgnoresQuery(t *testing.T) {
