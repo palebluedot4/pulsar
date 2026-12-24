@@ -208,7 +208,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, _ io.Re
 
 	// pulsar serves before it migrates, which may wait minutes for another
 	// replica's lock: /livez answers meanwhile, and /readyz answers 503
-	// until ready is closed, once the signing keys are loaded too.
+	// until ready is closed, once the signing keys are loaded too. Why, and
+	// why the shutdown below is as it is: docs/research/server-lifecycle.md.
 	ready := make(chan struct{})
 	srv := &http.Server{
 		Handler:           server.New(logger, cfg.Issuer, pool, keys, reg, guessing.New(pool, cfg.Secret[:]), ready),

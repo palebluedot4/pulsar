@@ -31,7 +31,8 @@ Client, End-User, Login Session and Refresh Token Family are defined in
 | Preflight cache (`Access-Control-Max-Age`)    | 1 hour                                                      | Keycloak and node-oidc-provider use the same; a browser may impose less                                                                                | `internal/oidc/cors.go`         |
 | Expired records deleted                       | Every 15 minutes, by each replica (see [Cleanup](#cleanup)) | Keycloak's default; every endpoint checks expiry itself, so this bounds only how long a record is kept                                                 | `cmd/pulsar/main.go`            |
 
-How to rotate the signing key is in
+What the specifications and other providers say of most of these values is in
+[the research](research/lifetimes.md). How to rotate the signing key is in
 [operations.md](operations.md#rotating-the-signing-key). An End-User may have
 any number of Login Sessions at once, one in each browser.
 
