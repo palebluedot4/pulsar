@@ -174,4 +174,7 @@ other RPs has no one to notify, and `sid` is neither issued nor read.
 
 Every statement of RP-Initiated Logout 1.0 with a BCP 14 keyword was read
 against this list. Those without an ID are the RP's; about `sid` (§2),
-which pulsar does not issue; or about TLS (§5), as for RFC 6749.
+which pulsar does not issue; said again elsewhere, as the scheme of the
+URIs an RP registers (§3.1, as REQ-LOGOUT-14); or leave the OP a choice or
+nothing new: that it may show an error message and ask whether to log out
+(§4), and that it implements what is required (§5).
