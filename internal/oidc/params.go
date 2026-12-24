@@ -6,6 +6,8 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"strings"
+	"unicode/utf8"
 )
 
 // maxFormSize bounds the form-encoded body of a request.
@@ -51,6 +53,14 @@ func nonEmpty(values url.Values) url.Values {
 		}
 	}
 	return params
+}
+
+// storable reports whether PostgreSQL can store s as text: whether it is
+// valid UTF-8 and holds no NUL. A percent-encoded parameter may be neither,
+// so one that reaches a query is checked first, and refused as the
+// Client's error rather than failing as pulsar's own.
+func storable(s string) bool {
+	return utf8.ValidString(s) && !strings.Contains(s, "\x00")
 }
 
 // repeated returns the first of names that params holds more than once,

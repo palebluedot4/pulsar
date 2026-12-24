@@ -795,6 +795,18 @@ func TestAuthorizationErrorRedirect(t *testing.T) {
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
+			name:      "nonce with a NUL",
+			edit:      func(v url.Values) { v.Set("nonce", "n\x00") },
+			want:      url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
+			describes: "nonce",
+		},
+		{
+			name:      "nonce that is not UTF-8",
+			edit:      func(v url.Values) { v.Set("nonce", "n\xff") },
+			want:      url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
+			describes: "nonce",
+		},
+		{
 			name: "negative max_age",
 			edit: func(v url.Values) { v.Set("max_age", "-1") },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
@@ -968,6 +980,16 @@ func TestTokenErrors(t *testing.T) {
 		{
 			name: "another redirect_uri", clientID: "rp", secret: rpSecret,
 			edit:       func(v url.Values) { v.Set("redirect_uri", rpQueryRedirectURI) },
+			wantStatus: http.StatusBadRequest, wantError: "invalid_grant",
+		},
+		{
+			name: "redirect_uri with a NUL", clientID: "rp", secret: rpSecret,
+			edit:       func(v url.Values) { v.Set("redirect_uri", rpRedirectURI+"\x00") },
+			wantStatus: http.StatusBadRequest, wantError: "invalid_grant",
+		},
+		{
+			name: "redirect_uri that is not UTF-8", clientID: "rp", secret: rpSecret,
+			edit:       func(v url.Values) { v.Set("redirect_uri", rpRedirectURI+"\xff") },
 			wantStatus: http.StatusBadRequest, wantError: "invalid_grant",
 		},
 		{

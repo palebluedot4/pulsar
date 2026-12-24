@@ -559,6 +559,11 @@ func parseAuthorizationRequest(reg *registry.Registry, client *registry.Client, 
 		scopes = slices.DeleteFunc(scopes, func(s string) bool { return s == login.OfflineAccess })
 	}
 
+	nonce := params.Get("nonce")
+	if !storable(nonce) {
+		return req, errInvalidRequest, "The parameter nonce must be UTF-8 text without a NUL character."
+	}
+
 	maxAge := int64(-1)
 	if v := params.Get("max_age"); v != "" {
 		if strings.Trim(v, "0123456789") != "" {
@@ -614,7 +619,7 @@ func parseAuthorizationRequest(reg *registry.Registry, client *registry.Client, 
 		redirectURI: redirectURI,
 		resource:    resource,
 		scopes:      scopes,
-		nonce:       params.Get("nonce"),
+		nonce:       nonce,
 		challenge:   challenge,
 		prompt:      prompt,
 		maxAge:      maxAge,

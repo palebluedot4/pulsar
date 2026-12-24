@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/palebluedot4/pulsar/internal/registry"
 )
@@ -230,6 +231,10 @@ func parseClaimsParameter(raw string) (req claimsRequest, subjects []string, err
 				}
 				continue
 			}
+			// PostgreSQL cannot store a string with a NUL, so a value that
+			// holds one is left out, as a value no claim matches is no error
+			// (§5.5.1).
+			r.Values = slices.DeleteFunc(r.Values, holdsNUL)
 			if _, ok := claimScope[name]; !ok || (r.Values != nil && len(r.Values) == 0) {
 				continue
 			}
@@ -240,4 +245,22 @@ func parseClaimsParameter(raw string) (req claimsRequest, subjects []string, err
 		}
 	}
 	return req, subjects, nil
+}
+
+// holdsNUL reports whether v, a decoded JSON value, holds a string or a
+// member name with a NUL, which JSON can write as \u0000.
+func holdsNUL(v any) bool {
+	switch v := v.(type) {
+	case string:
+		return strings.Contains(v, "\x00")
+	case []any:
+		return slices.ContainsFunc(v, holdsNUL)
+	case map[string]any:
+		for name, member := range v {
+			if holdsNUL(name) || holdsNUL(member) {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -659,6 +659,30 @@ func (c *secretCollector) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(rec.Body.Bytes()) // The writer is another recorder's.
 }
 
+// The logout confirmed twice at once, as by a double click, ends one Login
+// Session, and is logged once: the request that finds it already ended logs
+// nothing.
+func TestLogoutConfirmedTwiceAtOnceLoggedOnce(t *testing.T) {
+	t.Parallel()
+
+	pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
+	handler, log := newLoggedHandler(t, pool, flowRegistry(t))
+	b := &browser{t: t, handler: handler}
+	b.login("alice", alicePassword, nil)
+	page := b.logout(http.MethodGet, nil)
+	log.take(t)
+	confirm := func(b *browser) response { return b.answerLogout(page, confirmLogout) }
+	for _, resp := range b.atOnce(pool, lockLoginSessionRows, confirm, confirm) {
+		if got, want := outcome(t, resp), "You are signed out."; got != want {
+			t.Errorf("logout confirmed twice at once: outcome = %q, want %q", got, want)
+		}
+	}
+	want := []logLine{informed("logged out", logLine{"subject": aliceSubject})}
+	if diff := cmp.Diff(want, log.take(t)); diff != "" {
+		t.Errorf("log of a logout confirmed twice at once mismatch (-want +got):\n%s", diff)
+	}
+}
+
 // No value that gives access, and nothing an End-User typed, is ever
 // logged: not by a login, a consent, a code exchange, a refresh, a
 // revocation, a request to UserInfo or a logout, nor by the failures of

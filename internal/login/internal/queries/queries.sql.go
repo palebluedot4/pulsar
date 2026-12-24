@@ -90,14 +90,17 @@ func (q *Queries) DeleteEndedLoginSessions(ctx context.Context, now time.Time) e
 	return err
 }
 
-const deleteLoginSession = `-- name: DeleteLoginSession :exec
+const deleteLoginSession = `-- name: DeleteLoginSession :execrows
 DELETE FROM login_sessions
 WHERE token = $1
 `
 
-func (q *Queries) DeleteLoginSession(ctx context.Context, token string) error {
-	_, err := q.db.Exec(ctx, deleteLoginSession, token)
-	return err
+func (q *Queries) DeleteLoginSession(ctx context.Context, token string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteLoginSession, token)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const extendLoginSession = `-- name: ExtendLoginSession :execrows

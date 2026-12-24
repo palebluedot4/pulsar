@@ -46,7 +46,7 @@ type stored struct {
 type storedKey struct{}
 
 // withStored returns ctx with a place for FindCtx to note the session it
-// finds, for CommitCtx and extend to read.
+// finds, for CommitCtx, extend and end to read.
 func withStored(ctx context.Context) context.Context {
 	return context.WithValue(ctx, storedKey{}, new(stored))
 }
@@ -125,7 +125,16 @@ func staleIfNone(rows int64, err error) error {
 
 // DeleteCtx deletes a session, if it exists.
 func (s *store) DeleteCtx(ctx context.Context, token string) error {
-	return s.queries.DeleteLoginSession(ctx, token)
+	_, err := s.queries.DeleteLoginSession(ctx, token)
+	return err
+}
+
+// end deletes the session the request found, if it found one, and reports
+// whether it did: false if the session had already ended, as when another
+// request deleted it first.
+func (s *store) end(ctx context.Context) (bool, error) {
+	n, err := s.queries.DeleteLoginSession(ctx, storedIn(ctx).token)
+	return n > 0, err
 }
 
 // DeleteEndedSessions deletes from the database behind pool the Login
