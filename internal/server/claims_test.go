@@ -78,6 +78,15 @@ func TestClaimsParameter(t *testing.T) {
 			wantIDToken: none, wantUserInfo: claimsOf(),
 		},
 		{
+			name: "a value with a NUL, beside one that matches", scope: "openid", claims: `{"id_token": {"locale": {"values": ["en-US\u0000", "en-US"]}}}`,
+			wantIDToken: map[string]any{"locale": "en-US"}, wantUserInfo: claimsOf(),
+		},
+		{
+			name: "values with a NUL alone", scope: "openid",
+			claims:      `{"userinfo": {"name": {"value": "\u0000"}}, "id_token": {"address": {"values": [{"\u0000": 1}, {"country": ["\u0000"]}]}}}`,
+			wantIDToken: none, wantUserInfo: claimsOf(),
+		},
+		{
 			name: "number and object values that match", scope: "openid",
 			claims: `{"id_token": {"updated_at": {"value": 1700000000}, "address": {"value": {
 				"formatted": "1 Main St, Springfield, 12345, US", "street_address": "1 Main St",
@@ -168,6 +177,7 @@ func TestClaimsParameterInvalid(t *testing.T) {
 		{name: "a claim given twice", claims: []string{`{"userinfo": {"name": null, "name": {"value": "Bob"}}}`}},
 		{name: "sub with a value that is not a string", claims: []string{`{"id_token": {"sub": {"value": 1}}}`}},
 		{name: "sub with an empty set of values", claims: []string{`{"id_token": {"sub": {"values": []}}}`}},
+		{name: "a value that is not UTF-8", claims: []string{`{"userinfo": {"name": {"value": "Alice` + "\xff" + `"}}}`}},
 		{name: "repeated", claims: []string{`{}`, `{}`}},
 	}
 	for _, tt := range tests {

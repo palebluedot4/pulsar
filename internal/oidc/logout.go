@@ -156,10 +156,10 @@ func (p *Provider) HandleLogoutConfirmation() http.Handler {
 			p.askToLogout(w, r, req, session, true)
 			return
 		}
-		signedOut := true
+		signedOut, ended := true, false
 		if form.Confirmed {
 			// With no Login Session, this clears a cookie for one that ended.
-			err = session.End(w) //nolint:contextcheck // End uses the context of r, which LogoutSession keeps.
+			ended, err = session.End(w) //nolint:contextcheck // End uses the context of r, which LogoutSession keeps.
 		} else {
 			// With no Login Session, or if it has ended since it was loaded,
 			// the End-User is signed out though they declined.
@@ -171,7 +171,9 @@ func (p *Provider) HandleLogoutConfirmation() http.Handler {
 			p.logoutFailed(w, r, err)
 			return
 		}
-		if form.Confirmed && subject != "" {
+		// Only the request that ended the Login Session logs it, if the form
+		// is submitted twice at once.
+		if ended && subject != "" {
 			securitylog.LoggedOut(r.Context(), p.logger, subject)
 		}
 		if req.redirectURI != "" {

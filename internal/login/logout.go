@@ -186,26 +186,31 @@ func (l *LogoutSession) Save() (bool, error) {
 // a new login.
 func (l *LogoutSession) Keep() (bool, error) {
 	if _, ok := l.EndUser(); !ok {
-		return false, l.delete()
+		_, err := l.delete()
+		return false, err
 	}
 	return l.Save()
 }
 
 // End deletes the Login Session, if there is one, and writes to w a cookie
-// that removes it from the browser. It must be called before anything of
-// the response is written.
-func (l *LogoutSession) End(w http.ResponseWriter) error {
-	if err := l.delete(); err != nil {
-		return err
+// that removes it from the browser. It reports whether it ended one, which
+// it did not if the Login Session has ended since it was loaded. It must be
+// called before anything of the response is written.
+func (l *LogoutSession) End(w http.ResponseWriter) (bool, error) {
+	ended, err := l.delete()
+	if err != nil {
+		return false, err
 	}
 	l.sessions.manager.WriteSessionCookie(l.r.Context(), w, "", time.Time{})
-	return nil
+	return ended, nil
 }
 
-// delete deletes the Login Session, if there is one.
-func (l *LogoutSession) delete() error {
-	if err := l.sessions.manager.Destroy(l.r.Context()); err != nil {
-		return fmt.Errorf("end the Login Session: %w", err)
+// delete deletes the Login Session, if there is one, and reports whether it
+// did.
+func (l *LogoutSession) delete() (bool, error) {
+	ended, err := l.sessions.store.end(l.r.Context())
+	if err != nil {
+		return false, fmt.Errorf("end the Login Session: %w", err)
 	}
-	return nil
+	return ended, nil
 }

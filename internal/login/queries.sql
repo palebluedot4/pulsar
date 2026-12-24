@@ -27,7 +27,7 @@ UPDATE login_sessions
 SET expiry = @expiry
 WHERE token = @token AND expiry > @now;
 
--- name: DeleteLoginSession :exec
+-- name: DeleteLoginSession :execrows
 DELETE FROM login_sessions
 WHERE token = @token;
 

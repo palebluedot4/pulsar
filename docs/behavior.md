@@ -78,6 +78,8 @@ may ([ADR 0002](adr/0002-pkce-required-for-public-clients-only.md)). A
 - `prompt` acts on `none`, `login`, `consent` and `select_account`, and
   ignores other values; `none` combined with another value is refused with
   `invalid_request`.
+- `nonce` must be UTF-8 text without a NUL character, so that it can be
+  stored; any other is refused with `invalid_request`.
 - `max_age` asks the End-User to log in again once it has passed.
 - `id_token_hint`, and a value for `sub` requested in the ID token through
   the `claims` parameter, name the End-User the response may be about. If

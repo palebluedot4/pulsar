@@ -199,6 +199,9 @@ func (p *Provider) exchangeCode(r *http.Request, params url.Values) (*tokenRespo
 	if verifier != "" && !validPKCEValue(verifier) {
 		return nil, badRequest(errInvalidGrant, "The code_verifier must be 43 to 128 unreserved characters.")
 	}
+	if !storable(redirectURI) {
+		return nil, badRequest(errInvalidGrant, "The redirect_uri is not one a code is issued for.")
+	}
 	if tokErr := resourceOnce(params); tokErr != nil {
 		return nil, tokErr
 	}
