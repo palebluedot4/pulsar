@@ -476,7 +476,7 @@
           ]
         },
         {
-          "comment": "No parameters: the End-User confirms, and pulsar shows that they are signed out (REQ-LOGOUT-8, REQ-LOGOUT-11); that page fills the module's placeholder.",
+          "comment": "No parameters: the End-User confirms, and pulsar shows that they are signed out (REQ-LOGOUT-8); that page fills the module's placeholder.",
           "match": "https://pulsar:9443/logout*",
           "tasks": [
             {

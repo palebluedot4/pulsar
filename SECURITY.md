@@ -6,16 +6,16 @@ correct.
 
 ## Reporting a vulnerability
 
-Development is paused, and the repository is archived until it resumes; until
-then, reports are not answered and no fix is released.
+Nothing more is planned for pulsar. While the repository is archived, no
+report is answered and no fix is released.
 
-Once development resumes, report a vulnerability privately through
+While it is not archived, report a vulnerability privately through
 [GitHub's private vulnerability reporting](https://github.com/palebluedot4/pulsar/security/advisories/new),
 not in a public issue. Include the affected endpoint or package, the steps to
 reproduce, and, where it applies, the specification clause (for example
-RFC 9700 §2.1) the behavior violates. A report is answered within 3 working
-days. A confirmed vulnerability gets a GitHub Security Advisory, and the
-project follows a 90-day disclosure timeline.
+RFC 9700 §2.1) the behavior violates. A report is then answered within 3
+working days. A confirmed vulnerability gets a GitHub Security Advisory, and
+the project follows a 90-day disclosure timeline.
 
 ## Conformance test files
 
@@ -45,5 +45,4 @@ publishes pulsar's port on the host's loopback interface alone.
 
 ## Supported versions
 
-None while the repository is archived; once development resumes, only the
-`main` branch.
+Only the `main` branch, and none while the repository is archived.

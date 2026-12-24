@@ -3,47 +3,34 @@
 [![CI](https://github.com/palebluedot4/pulsar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/palebluedot4/pulsar/actions/workflows/ci.yml?query=branch%3Amain)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/palebluedot4/pulsar/badge)](https://scorecard.dev/viewer/?uri=github.com/palebluedot4/pulsar)
 
-An OpenID Provider in Go, built by AI agents under a harness in
+A reference OpenID Provider in Go, built by AI agents under a harness in
 which every control names the evidence behind it. The provider is the
 artifact; the method is the subject. What the specifications require of it
 is quoted under IDs, and a test cites the IDs it proves.
 
 > [!IMPORTANT]
 > pulsar is a reference implementation, not for production use. The scope
-> below is implemented, and no features are planned beyond it. Development
-> paused on 2026-12-04, and the repository is archived until it resumes, so
-> it takes no issues, pull requests or security reports.
+> below is implemented, and nothing more is planned. While the repository is
+> archived, no issue, pull request or security report is answered.
 
 ## Evidence
 
 - **Conformance.** CI runs four plans of the OpenID conformance suite
-  (`release-v5.3.6`) on every pull request and push to `main`. On
-  2026-12-24, in
-  [a run for pull request #143](https://github.com/palebluedot4/pulsar/actions/runs/51502881222),
-  all four finished with no unexpected result:
-  - Config OP: 1 module passed.
-  - Basic OP: 29 of 35 modules passed. One warned, since pulsar never
-    returns `acr`; one was skipped, since pulsar supports no request
-    objects; four ended in `REVIEW`.
-  - Form Post Basic: 29 passed, one warned and four ended in `REVIEW`, as
-    in Basic OP. The request-object module failed: it puts
-    `response_mode` only inside the request object, which pulsar does not
-    read.
-  - RP-Initiated Logout: 3 of 11 modules passed; eight ended in `REVIEW`.
-
-  `REVIEW` leaves a page for a person to judge, and no person has yet
-  reviewed one. Every warning, skip and failure is accepted with its reason
-  in [conformance/](conformance/README.md). That is a result of the suite's
-  checks, not an OpenID certification.
-
-- **Requirements.** 318 requirements from 22 specifications have IDs in
-  [docs/requirements/](docs/requirements/README.md), each quoting its clause;
-  those pulsar departs from say so, with the reason. The gate fails on an ID
-  no test cites. Seven of the specifications were read statement by statement
-  for the list; the others were not, so theirs may miss some.
-- **Mutation testing** of the security-critical packages, with every mutant
-  that lived classed by reading the code:
-  [docs/mutation-testing.md](docs/mutation-testing.md).
+  (`release-v5.3.6`) on every pull request and push to `main`: Config OP,
+  Basic OP, Form Post Basic and RP-Initiated Logout. It fails on any warning,
+  skip or failure not accepted with a reason, and the
+  [recorded run](conformance/README.md#results) had none. Some modules leave a
+  page for a person to judge, which no one has done. This is not an OpenID
+  certification.
+- **Requirements.** Each clause in
+  [docs/requirements/](docs/requirements/README.md) is quoted under an ID,
+  and the gate fails on an ID no test cites. Where pulsar departs from one,
+  the entry says so and why. Not every specification was read statement by
+  statement; that document says which were.
+- **Mutation testing** of security-critical packages, with every mutant that
+  lived classed by reading the code:
+  [docs/mutation-testing.md](docs/mutation-testing.md) has the scores, each of
+  the commit it names.
 - **Interoperability.** [examples/](examples/README.md) holds a web app, an
   API, a command-line app and a worker that use `golang.org/x/oauth2`,
   `go-oidc` and `go-jose` against pulsar over the network, in CI.
@@ -54,9 +41,11 @@ is quoted under IDs, and a test cites the IDs it proves.
 
 ## Quickstart
 
-With Go, openssl and a PostgreSQL 18 database named `pulsar`:
+With Go, openssl and a running PostgreSQL 18:
 
 ```sh
+git clone https://github.com/palebluedot4/pulsar.git && cd pulsar
+createdb -h localhost pulsar
 # Once per database; every later start needs the same value.
 export PULSAR_SECRET="$(openssl rand -base64 32)"
 PULSAR_ISSUER=http://localhost:8080 \
@@ -75,7 +64,8 @@ curl -i localhost:8080/readyz
 
 `conformance/registry.json` lists only the conformance suite's Clients,
 which redirect to the suite, and an End-User whose password is published.
-To sign someone in, name a registry of your own ([configuration.md](docs/configuration.md#the-registry)), or follow
+To sign someone in, name a registry of your own
+([configuration.md](docs/configuration.md#the-registry)), or follow
 [examples/](examples/README.md#running-them-by-hand).
 
 ## What it implements
@@ -83,27 +73,27 @@ To sign someone in, name a registry of your own ([configuration.md](docs/configu
 [docs/behavior.md](docs/behavior.md) describes what pulsar does with each,
 by endpoint.
 
-| Specification                                                                                                  | What pulsar implements                                                                         | Requirements                                                                     |
-| -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html)                               | Authorization code flow, ID token, UserInfo, `prompt`, `max_age`, `claims`; no request objects | [core](docs/requirements/openid-connect-core-1.0.md)                             |
-| [OpenID Connect Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html)                     | The discovery document                                                                         | [discovery](docs/requirements/openid-connect-discovery-1.0.md)                   |
-| [RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html)                        | The logout endpoint, with confirmation every time                                              | [logout](docs/requirements/openid-connect-rpinitiated-1.0.md)                    |
-| [Form Post Response Mode](https://openid.net/specs/oauth-v2-form-post-response-mode-1_0.html)                  | `response_mode=form_post`                                                                      | [form post](docs/requirements/oauth-v2-form-post-response-mode-1.0.md)           |
-| [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749) OAuth 2.0                                                   | Authorization code, refresh token and client credentials grants                                | [rfc6749](docs/requirements/rfc6749.md)                                          |
-| [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750) Bearer Token Usage                                          | Bearer tokens at UserInfo, in the header or the body                                           | [rfc6750](docs/requirements/rfc6750.md)                                          |
-| [RFC 7009](https://www.rfc-editor.org/rfc/rfc7009) Token Revocation                                            | The revocation endpoint                                                                        | [rfc7009](docs/requirements/rfc7009.md)                                          |
-| [RFC 7517](https://www.rfc-editor.org/rfc/rfc7517) JWK, [RFC 7518](https://www.rfc-editor.org/rfc/rfc7518) JWA | The JWK Set; RS256 signing                                                                     | [rfc7517](docs/requirements/rfc7517.md), [rfc7518](docs/requirements/rfc7518.md) |
-| [RFC 7521](https://www.rfc-editor.org/rfc/rfc7521), [RFC 7523](https://www.rfc-editor.org/rfc/rfc7523)         | `private_key_jwt` client authentication; no assertion grants                                   | [rfc7521](docs/requirements/rfc7521.md), [rfc7523](docs/requirements/rfc7523.md) |
-| [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591) Client Metadata                                             | The registry's Client metadata; no dynamic registration                                        | [rfc7591](docs/requirements/rfc7591.md)                                          |
-| [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636) PKCE                                                        | `S256`, required of public Clients                                                             | [rfc7636](docs/requirements/rfc7636.md)                                          |
-| [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) Native Apps                                                 | Any port on a loopback IP redirect URI; no private-use scheme without a period                 | [rfc8252](docs/requirements/rfc8252.md)                                          |
-| [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707) Resource Indicators                                         | One `resource` per request, for registered Resource Servers                                    | [rfc8707](docs/requirements/rfc8707.md)                                          |
-| [RFC 8725](https://www.rfc-editor.org/rfc/rfc8725) JWT Best Current Practices                                  | Verifying client assertions                                                                    | [rfc8725](docs/requirements/rfc8725.md)                                          |
-| [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068) JWT Access Tokens                                           | Access tokens as `at+jwt` JWTs                                                                 | [rfc9068](docs/requirements/rfc9068.md)                                          |
-| [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207) Issuer Identification                                       | `iss` in every authorization response                                                          | [rfc9207](docs/requirements/rfc9207.md)                                          |
-| [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700) OAuth 2.0 Security BCP                                      | The security baseline                                                                          | [rfc9700](docs/requirements/rfc9700.md)                                          |
-| [RFC 10017](https://www.rfc-editor.org/rfc/rfc10017) Browser-Based Apps                                        | Cross-origin requests from public Clients' origins                                             | [rfc10017](docs/requirements/rfc10017.md)                                        |
-| [RFC 10070](https://www.rfc-editor.org/rfc/rfc10070) JWT Client Authentication Updates                         | The issuer as a client assertion's sole audience                                               | [rfc10070](docs/requirements/rfc10070.md)                                        |
+| Specification                                                                                                                                  | What pulsar implements                                                                         | Requirements                                                                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html)                                                               | Authorization code flow, ID token, UserInfo, `prompt`, `max_age`, `claims`; no request objects | [core](docs/requirements/openid-connect-core-1.0.md)                             |
+| [OpenID Connect Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html), [RFC 8414](https://www.rfc-editor.org/rfc/rfc8414) | The discovery document                                                                         | [discovery](docs/requirements/openid-connect-discovery-1.0.md)                   |
+| [RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html)                                                        | The logout endpoint, with confirmation every time                                              | [logout](docs/requirements/openid-connect-rpinitiated-1.0.md)                    |
+| [Form Post Response Mode](https://openid.net/specs/oauth-v2-form-post-response-mode-1_0.html)                                                  | `response_mode=form_post`                                                                      | [form post](docs/requirements/oauth-v2-form-post-response-mode-1.0.md)           |
+| [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749) OAuth 2.0                                                                                   | Authorization code, refresh token and client credentials grants                                | [rfc6749](docs/requirements/rfc6749.md)                                          |
+| [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750) Bearer Token Usage                                                                          | Bearer tokens at UserInfo, in the header or the body                                           | [rfc6750](docs/requirements/rfc6750.md)                                          |
+| [RFC 7009](https://www.rfc-editor.org/rfc/rfc7009) Token Revocation                                                                            | The revocation endpoint                                                                        | [rfc7009](docs/requirements/rfc7009.md)                                          |
+| [RFC 7517](https://www.rfc-editor.org/rfc/rfc7517) JWK, [RFC 7518](https://www.rfc-editor.org/rfc/rfc7518) JWA                                 | The JWK Set; RS256 signing                                                                     | [rfc7517](docs/requirements/rfc7517.md), [rfc7518](docs/requirements/rfc7518.md) |
+| [RFC 7521](https://www.rfc-editor.org/rfc/rfc7521), [RFC 7523](https://www.rfc-editor.org/rfc/rfc7523)                                         | `private_key_jwt` client authentication; no assertion grants                                   | [rfc7521](docs/requirements/rfc7521.md), [rfc7523](docs/requirements/rfc7523.md) |
+| [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591) Client Metadata                                                                             | The registry's Client metadata; no dynamic registration                                        | [rfc7591](docs/requirements/rfc7591.md)                                          |
+| [RFC 7636](https://www.rfc-editor.org/rfc/rfc7636) PKCE                                                                                        | `S256`, required of public Clients                                                             | [rfc7636](docs/requirements/rfc7636.md)                                          |
+| [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) Native Apps                                                                                 | Any port on a loopback IP redirect URI; no private-use scheme without a period                 | [rfc8252](docs/requirements/rfc8252.md)                                          |
+| [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707) Resource Indicators                                                                         | One `resource` per request, for registered Resource Servers                                    | [rfc8707](docs/requirements/rfc8707.md)                                          |
+| [RFC 8725](https://www.rfc-editor.org/rfc/rfc8725) JWT Best Current Practices                                                                  | Verifying client assertions                                                                    | [rfc8725](docs/requirements/rfc8725.md)                                          |
+| [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068) JWT Access Tokens                                                                           | Access tokens as `at+jwt` JWTs                                                                 | [rfc9068](docs/requirements/rfc9068.md)                                          |
+| [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207) Issuer Identification                                                                       | `iss` in every authorization response                                                          | [rfc9207](docs/requirements/rfc9207.md)                                          |
+| [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700) OAuth 2.0 Security BCP                                                                      | The security baseline                                                                          | [rfc9700](docs/requirements/rfc9700.md)                                          |
+| [RFC 10017](https://www.rfc-editor.org/rfc/rfc10017) Browser-Based Apps                                                                        | Cross-origin requests from the origins of Clients' redirect URIs                               | [rfc10017](docs/requirements/rfc10017.md)                                        |
+| [RFC 10070](https://www.rfc-editor.org/rfc/rfc10070) JWT Client Authentication Updates                                                         | The issuer as a client assertion's sole audience                                               | [rfc10070](docs/requirements/rfc10070.md)                                        |
 
 Deliberately not implemented, each with its reason in
 [AGENTS.md](AGENTS.md#deliberately-not-doing):
@@ -122,7 +112,7 @@ Deliberately not implemented, each with its reason in
 | ---------------------------------------------- | -------------------------------------------------------------------------------------- |
 | [docs/behavior.md](docs/behavior.md)           | What each endpoint does, its error codes, and the lifetimes of what pulsar issues      |
 | [docs/configuration.md](docs/configuration.md) | The environment variables, and the registry of Clients, End-Users and Resource Servers |
-| [docs/operations.md](docs/operations.md)       | Starting it, rotating the signing key, making Client secrets, hashing passwords        |
+| [docs/operations.md](docs/operations.md)       | Starting and deploying it, its logs, replacing its keys and secrets, hashing passwords |
 | [docs/adr/](docs/adr/)                         | Decisions, and the options considered                                                  |
 | [GLOSSARY.md](GLOSSARY.md)                     | The terms these documents use                                                          |
 | [conformance/](conformance/README.md)          | How the conformance suite runs, and why each accepted result is accepted               |
@@ -151,8 +141,7 @@ Resource Servers verify access tokens themselves, against the JWK Set.
 [AGENTS.md](AGENTS.md) is the map agents work from.
 [docs/harness.md](docs/harness.md) lists every control on them and the
 evidence for each, and [docs/research/](docs/research/) holds the dated
-surveys the decisions rest on. Since #66, each pull request's description
-but Dependabot's records what its reviews found, fixed and left unchanged.
+surveys the decisions rest on.
 
 ## Verifying it
 
