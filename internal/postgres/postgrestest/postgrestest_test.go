@@ -161,8 +161,7 @@ func TestNewDatabaseDropsStale(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			u.Path = "/" + d.name
-			user, err := pgx.Connect(ctx, u.String())
+			user, err := pgx.Connect(ctx, postgrestest.WithDatabase(u, d.name))
 			if err != nil {
 				t.Fatal(err)
 			}
