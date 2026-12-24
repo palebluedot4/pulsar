@@ -26,8 +26,8 @@ text in the three configurations, as the suite sends them, and as hashes in
 `registry.json`, as pulsar reads them. `pulsar client-secret` made each
 Client's secret, since pulsar accepts no other form. The logout plan's
 `oidcc-rp-initiated-logout-bad-id-token-hint` signs an HS256 hint with
-`conformance-client`'s, and the suite refuses a secret shorter than 32 bytes for that
-(`GenerateJWKsFromClientSecret` at `release-v5.3.5`).
+`conformance-client`'s, and the suite refuses a secret shorter than 32 bytes
+for that (`GenerateJWKsFromClientSecret` at `release-v5.3.5`).
 
 `runner/run.sh` runs the Config OP plan, then the Basic OP plan, then the
 Form Post Basic plan, the last two with the variants
