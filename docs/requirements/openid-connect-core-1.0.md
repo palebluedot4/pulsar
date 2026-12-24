@@ -120,7 +120,7 @@ that pulsar, as an OP, must or should meet.
   with a viewport meta tag, without script but the one that submits the
   form-post page (REQ-FORMPOST-4). This departs from the SHOULDs
   that ask for a popup, touch or feature-phone variant; the pages have no
-  layout to vary, and #11 leaves presentation beyond them out of scope.
+  layout to vary.
 
 - REQ-CORE-22 (§3.1.2.1, `ui_locales`): "An error SHOULD NOT result if some
   or all of the requested locales are not supported by the OpenID
@@ -180,10 +180,11 @@ that pulsar, as an OP, must or should meet.
   releasing information to the Relying Party."
 
   The decision is the End-User's, on the consent page, which names the
-  Client by its `client_id` and lists the scopes it asks for. It is
-  remembered as a Consent per End-User and Client, which a later request
-  for no other scopes reuses. A Consent never includes `offline_access`
-  (REQ-CORE-53). A denial is answered as the consent form is submitted, and
+  Client by its `client_id` and lists the scopes it asks for. For a
+  confidential Client it is remembered as a Consent, which a later request
+  for no other scopes, and no other Resource Server, reuses; a public
+  Client's request asks every time (REQ-OAUTH-28). A Consent never includes
+  `offline_access` (REQ-CORE-53). A denial is answered as the consent form is submitted, and
   never stored, so that a request denied is not answered from a Consent.
 
 ### Response Mode (§3.1.2.1, §3.1.2.5, §3.1.2.6)
@@ -279,7 +280,8 @@ that pulsar, as an OP, must or should meet.
   results in an Access Token being issued."
 
   `code` always issues an access token, so the claims of the scopes
-  granted are returned from UserInfo and never in the ID token. They are
+  granted are returned from UserInfo and never in the ID token, unless the
+  access token is for a Resource Server (REQ-RESOURCE-7). They are
   those §5.4 lists for each scope, which together are every Standard Claim
   (§5.1) but `sub`.
 
@@ -326,8 +328,8 @@ that pulsar, as an OP, must or should meet.
 
   A claim requested individually is released only with the End-User's
   Consent to the scope that requests it (REQ-CORE-28). The consent page
-  asks for that scope, and allowing it remembers it, so the page may ask
-  for more than the request releases, never less. node-oidc-provider keeps
+  asks for that scope, not for the claim, so it may ask for more than the
+  request releases, never less. node-oidc-provider keeps
   Consent per claim instead; Keycloak releases such a claim without Consent
   to its scope ([research](../research/userinfo-and-claims.md)).
 
@@ -494,8 +496,8 @@ are those of `private_key_jwt`.
   is issued, so with their values at that time. A refresh for a scope
   without `openid` still returns one, since the family was granted for an
   OpenID authentication: §12.2 lets the response omit it, and §3.1.2.1
-  leaves a request without `openid` unspecified. Three of the four
-  open-source providers surveyed issue it so; node-oidc-provider omits it
+  leaves a request without `openid` unspecified. Two of the four
+  open-source providers surveyed issue it so, and two omit it
   ([research](../research/refresh-tokens.md#a-refresh-whose-scope-leaves-out-openid)).
 
 - REQ-CORE-64 (§12.3): "If the Refresh Request is invalid or unauthorized,
@@ -526,6 +528,6 @@ are those of `private_key_jwt`.
   allowed. It would be an account page, for which no specification in scope
   says what done is, and no consumer in `examples/` needs one. What bounds a
   grant instead is that an access token ends after ten minutes and offline
-  access 30 days after it was allowed, however often it is refreshed. Until
+  access 30 days after the code was redeemed, however often it is refreshed. Until
   then the Client can revoke it (REQ-REVOKE-1), and the operator can end it
   by removing the End-User from the registry (REQ-OAUTH-35).
