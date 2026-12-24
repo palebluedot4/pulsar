@@ -103,7 +103,7 @@ Deliberately not implemented, each with its reason in
 - introspection, token exchange, and MCP authorization beyond RFC 8707;
 - PAR, DPoP and mTLS;
 - front-channel and back-channel logout, and session management;
-- signing with ES256 or EdDSA;
+- signing with ES256, EdDSA or ML-DSA;
 - sign-up, password reset, MFA, social login, SAML and an admin UI.
 
 ## Documentation

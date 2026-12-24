@@ -27,8 +27,9 @@ One control is neither: the "Reviews" section of a pull request's description
 is a **record**, which checks nothing itself and keeps what the reviews
 found.
 
-This file says what is in force. How it came to be is in the commits and pull
-requests it names. It kept a changelog too until #125;
+This file says what is in force, and which checks were left out. How it came to
+be is in the commits and pull requests it names. It kept a changelog too until
+#125;
 [the version of 71bd813](https://github.com/palebluedot4/pulsar/blob/71bd813/docs/harness.md#changelog)
 has all of it.
 
@@ -496,6 +497,29 @@ ruleset cannot require an approving review. Human review is the maintainer
 reading and merging each pull request; the ruleset guarantees that nothing
 reaches `main` any other way. This holds until there is a second reviewer or
 agents get an identity of their own.
+
+## Checks left out
+
+Each was considered; the survey named has the evidence:
+
+- **A coverage gate.** A covered line may still be unchecked, which mutation
+  testing shows and coverage does not, and a target becomes a ceiling
+  (`docs/research/testing.md`).
+- **OSS-Fuzz.** It takes projects with many users or critical to
+  infrastructure, and pulsar is neither (`docs/research/testing.md`).
+- **Retries of a flaky test.** A retry hides the flake
+  (`docs/research/testing.md`).
+- **An accessibility tool.** Seven small pages that rarely change do not repay
+  a browser in the gate, and neither tool tried reported the login error that
+  a screen reader would not announce (`docs/research/login-pages.md`).
+- **More linters.** Fewer than half of the 30 projects surveyed run `gofumpt`,
+  `unparam`, `wastedassign`, `decorder`, `grouper`, `funcorder` or
+  `paralleltest`, and no authority `AGENTS.md` names asks for them.
+  `gofumpt`, `wastedassign`, `decorder` and `grouper` would report nothing here
+  (`docs/research/linters.md`; the
+  [table of 9a12de6](https://github.com/palebluedot4/pulsar/blob/9a12de6/docs/research/linters.md#adoption)
+  has the count of each linter, and the text below it those of the
+  formatters).
 
 ## Deliberate weakenings
 

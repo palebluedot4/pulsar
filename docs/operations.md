@@ -88,7 +88,9 @@ Migrations hold a session-level advisory lock, which
 covers every port of the host. Whoever terminates TLS for the host should send
 it. pulsar's checks against cross-site form submissions rely on it in a browser
 that sends no `Sec-Fetch-Site`, since they cannot then tell `http` from `https`
-on the same host.
+on the same host. Where pulsar serves TLS itself, it leaves the key exchange to
+Go's defaults, which include the post-quantum hybrid X25519MLKEM768, so there
+is nothing to set for it.
 
 ## Logs
 
