@@ -3,10 +3,14 @@
 Surveyed 2026-12-23. It asks what pulsar logs, whether that is safe, which
 security events an OpenID Provider should record, and whether metrics or
 tracing belong in a reference implementation that is not deployed. No survey
-had asked: the log calls were written as the code needed them. #127 decides.
+had asked: the log calls were written as the code needed them.
 
-The code was read at commit `452d652`, every `log/slog` call outside tests;
-#122 has since moved some of them, and logs no security event.
+The answer: log a short, fixed list of security events with `log/slog`, test
+that no secret is logged, and leave out an access log, request IDs, the remote
+address, metrics and tracing. #127 did all of it, and
+[operations.md](../operations.md#logs) lists what pulsar logs now. What this
+survey says of pulsar is of commit `452d652`, before that.
+
 The guidance is RFC 6749, RFC 9700 and RFC 6819, OWASP ASVS 5.0.0 (tag
 `v5.0.0_release`), OWASP's Logging and Logging Vocabulary cheat sheets at
 commit `43afc3e6`, NIST SP 800-63B-4 and SP 800-92, and Go's `log/slog`. Five
@@ -14,30 +18,18 @@ providers were read in source: Keycloak 26.8.4, Ory Hydra v26.2.0, Zitadel
 v4.23.2, Authelia v4.39.28 and Dex v2.46.1. Anything not confirmed is marked
 **UNVERIFIED**.
 
-## What pulsar logs today
+## What pulsar logged
 
-`cmd/pulsar/main.go` makes one `slog.JSONHandler` on standard output, at Info,
-and sends `net/http`'s own errors through it.
+`cmd/pulsar/main.go` made one `slog.JSONHandler` on standard output, at Info,
+for lifecycle lines, failures of pulsar's own and `net/http`'s errors. No
+security event was logged, not even a code or a refresh token presented twice,
+on which `internal/oidc/token.go` revoked every token that descends from the
+code, silently.
 
-| Kind              | Events                                                                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Lifecycle, Info   | `listening`, `shutting down`, `migrated`, `signing keys loaded`, `signing key stored`                                                      |
-| Failures, Error   | A request that ends in a server error at any endpoint or page; the periodic deletion; reloading signing keys; recording a client assertion |
-| Fatal, plain text | What stops `main`, on standard error                                                                                                       |
-
-No security event is logged. A failed login, a throttled one, a failed Client
-authentication, a consent, a token issued, a logout and a refused cross-origin
-form leave no line. Neither does the clearest sign of theft pulsar can see: a
-code or a refresh token presented twice, on which `internal/oidc/token.go`
-revokes every token that descends from the code, silently.
-
-What is logged is safe, as far as reading each call can show. No call passes a
-code, token, password, secret, cookie or URL query. `config.Secret` redacts
-itself however it is formatted. A PostgreSQL error prints its severity,
-message and SQLSTATE, not the detail that holds a row's values
+No call passed a code, token, password, secret, cookie or URL query, but no
+test checked that. A PostgreSQL error prints its severity, message and
+SQLSTATE, not the detail that holds a row's values
 ([pgx](https://github.com/jackc/pgx/blob/v5.13.0/pgconn/errors.go)).
-`TestSecretDoesNotFormat` in `internal/config/` checks `config.Secret`; no
-test checks what the calls themselves log.
 
 ## Findings
 
@@ -59,7 +51,7 @@ access log that records URLs is a hazard here: authorization requests carry
 From [V16](https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x25-V16-Security-Logging-and-Error-Handling.md).
 All of these are L2; the chapter has no L1 requirement.
 
-| Requirement                                                          | pulsar                                                    |
+| Requirement                                                          | pulsar then                                               |
 | -------------------------------------------------------------------- | --------------------------------------------------------- |
 | 16.1.1 an inventory of what is logged                                | Not met: nothing in `docs/` lists it                      |
 | 16.2.1 when, where, who and what in each entry                       | Partly: no Client or End-User on an error                 |
@@ -147,67 +139,42 @@ Dex uses it too, and adds a request ID with a small `slog.Handler` that reads
 the request's context
 ([logger.go](https://github.com/dexidp/dex/blob/v2.46.1/cmd/dex/logger.go)).
 
-A request ID would tie several lines of one request together. Today a failed
-request logs one line, so there is nothing to tie. If one is added, pulsar
-should make it, not accept one from the caller.
+A request ID would tie several lines of one request together. A failed request
+logged one line, so there was nothing to tie. If one is added, pulsar should
+make it, not accept one from the caller.
 
 ### Metrics and tracing are out of proportion
 
-ASVS's logging chapter asks for neither. Zitadel's exporters are off by default, Authelia's
-metrics are optional, and Dex keeps its own on a separate listener. They answer
-questions about load, latency and calls between services, and pulsar has no
-load, no operator and one dependency, PostgreSQL. OpenTelemetry would add
+ASVS's logging chapter asks for neither. Zitadel's exporters are off by
+default, Authelia's metrics are optional, and Dex keeps its own on a separate
+listener. They answer questions about load, latency and calls between services,
+and pulsar has no load, no operator and one dependency, PostgreSQL. OpenTelemetry would add
 several modules to a program that prefers the standard library. An event logged
 as JSON can be counted later without changing pulsar.
 
-## What this means for pulsar
+## What was recommended
 
-These are recommendations for the maintainer, not decisions. No clause of a
-specification in scope is broken. The gaps are against ASVS 16.1.1 and 16.3.1
-to 16.3.3, all L2.
+No clause of a specification in scope was broken; the gaps were against ASVS
+16.1.1 and 16.3.1 to 16.3.3, all L2.
 
-**1. Log a short, fixed list of security events**, most useful first:
+**Log a short, fixed list of security events**, most useful first: reuse of a
+code or a refresh token, failed Client authentication, failed and throttled
+logins and refused cross-origin forms, at Warn; logins, logouts, consents,
+tokens issued and revoked and a changed signing key, at Info. The first two
+matter most: they are the only evidence that a credential was stolen. A
+legitimate Client that retries causes them too, which is a reason for Warn and
+not Error. An access token is named by its `jti`, an identifier and not the
+token.
 
-| Event                                 | Level | Attributes                                               |
-| ------------------------------------- | ----- | -------------------------------------------------------- |
-| Authorization code replayed, revoking | Warn  | Client, Subject                                          |
-| Refresh token reused, revoking        | Warn  | Client, Subject                                          |
-| Client authentication failed          | Warn  | Client if registered, method, endpoint                   |
-| Login failed                          | Warn  | Subject if the username has one                          |
-| Login throttled                       | Warn  | Subject if the username has one, the wait                |
-| Cross-origin form refused             | Warn  | Path; through `CrossOriginProtection.SetDenyHandler`     |
-| Login succeeded, logout               | Info  | Subject                                                  |
-| Consent allowed or denied             | Info  | Client, Subject, scopes                                  |
-| Tokens issued, token revoked          | Info  | Grant, Client, Subject, scopes; the access token's `jti` |
-| Signing key changed at a reload       | Info  | `kid`                                                    |
+**Test that no secret is logged**, by running the flows and their failures and
+looking for every value they used. This guards 16.2.5 whatever is logged.
 
-Since #122 a denial is answered without looking up who is signed in
-(`HandleDenial` in `internal/oidc/authorize.go`), so its Subject has to be read
-for the log, or left out.
+**Rejected:**
 
-The first two matter most: they are the only evidence that a credential was
-stolen, and today the revocation leaves no trace. A legitimate Client that
-retries causes them too, which is a reason for Warn and not Error. The `jti`
-is an identifier, not the token.
+- An access log: it would repeat the proxy's, and invites the query in.
+- A request ID, until one request logs several lines to tie together.
+- The remote address, until there is a trusted proxy setting.
+- Metrics and tracing, until pulsar is deployed or an operator needs them.
 
-**2. Test that no secret is logged.** Run a login, code exchange, refresh and
-logout, and their failures, with the logger writing to a buffer; fail if any
-code, token, password, secret or cookie value appears in it. This guards 16.2.5
-whatever is decided about the events, and matters more once there are more
-calls.
-
-**3. Add a "Logs" section to `docs/operations.md`** (16.1.1): the events, their
-attributes, that they go to standard output as JSON, and that a proxy in front
-of pulsar should not log the query of the authorization endpoint or of
-Clients' redirect URIs.
-
-**Leave out:** an access log, which would repeat the proxy's and invites the
-query in; a request ID, until one request logs several lines; the remote
-address, until there is a trusted proxy setting; and metrics and tracing. The
-last could be a row in `AGENTS.md`'s "Deliberately not doing", until pulsar is
-deployed or an operator needs it.
-
-**What would change this:** a deployment would make items 1 and 3 necessary
-rather than advisable, and bring back the address and the request ID. If the
-maintainer prefers the least change, log the first two events, and write the
-test.
+**What would change this:** a deployment would make the events necessary rather
+than advisable, and bring back the address and the request ID.
