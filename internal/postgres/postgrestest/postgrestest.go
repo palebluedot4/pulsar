@@ -125,12 +125,19 @@ func WithParam(tb testing.TB, databaseURL, key, value string) string {
 	if err != nil {
 		tb.Fatalf("postgrestest: parse database URL: %v", err)
 	}
-	q := u.Query()
-	q.Set(key, value)
-	// Encode writes a space as "+", which pgx passes on literally, and a
-	// "+" as "%2B".
-	u.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
+	editQuery(u, func(q url.Values) { q.Set(key, value) })
 	return u.String()
+}
+
+// editQuery applies edit to the query of u, a database URL, and keeps every
+// other parameter as pgx reads it. A "+" is itself there, while net/url
+// decodes it as a space and encodes a space as "+".
+func editQuery(u *url.URL, edit func(q url.Values)) {
+	literal := *u
+	literal.RawQuery = strings.ReplaceAll(u.RawQuery, "+", "%2B")
+	q := literal.Query()
+	edit(q)
+	u.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
 }
 
 // ResolveHost returns databaseURL with its host name replaced by the first
@@ -322,10 +329,10 @@ func withDatabase(server *url.URL, name string) string {
 	u := *server
 	u.Path = "/" + name
 	u.RawPath = ""
-	q := u.Query()
-	q.Del("dbname")
-	q.Del("database")
-	u.RawQuery = q.Encode()
+	editQuery(&u, func(q url.Values) {
+		q.Del("dbname")
+		q.Del("database")
+	})
 	return u.String()
 }
 
