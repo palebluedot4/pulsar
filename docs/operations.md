@@ -198,7 +198,7 @@ If only the setting changes, pulsar cannot decrypt its signing keys and exits,
 and `pulsar keys rotate` refuses for the same reason. Replace the keys with the
 secret. Whoever has the old secret and a copy of the `signing_keys` table, a
 backup included, has the private keys, so encrypting the same keys again would
-not end a leak.
+not end a leak ([research](research/secret-rotation.md)).
 
 1. Stop every pulsar that uses the database. One left running goes on
    publishing the old key and signing with it.

@@ -1,17 +1,19 @@
 # UserInfo and the claims parameter: what other providers do
 
 Surveyed 2026-11-06, after #21, to check four of its decisions against other
-providers, and rechecked on 2026-12-23 ([what
-changed](#rechecked-2026-12-23)). Open-source providers were read from their
-source at these release tags: node-oidc-provider v9.16.3, Keycloak 26.8.4,
-Ory Hydra v26.2.0 (module `ory/hydra/v2`, with fosite vendored), and Spring
-Security 7.2.1, which now holds Spring Authorization Server (surveyed at
-1.5.8). Paths are relative to each repository at its tag; line numbers are
-approximate. Hosted providers were read from their documentation and
-discovery documents, and their CORS behavior was observed by sending
-unauthenticated requests from an unregistered origin. The OpenID conformance
-suite was read at `release-v5.3.6`, under
-`src/main/java/net/openid/conformance/`. Anything not confirmed is marked
+providers, and rechecked on 2026-12-23, but for the Auth0 and Okta support
+articles on reused codes. Open-source providers were read from their source
+at these release tags:
+[node-oidc-provider v9.16.3](https://github.com/panva/node-oidc-provider/tree/v9.16.3),
+[Keycloak 26.8.4](https://github.com/keycloak/keycloak/tree/26.8.4), Ory Hydra
+v26.2.0 (module `ory/hydra/v2`, with fosite vendored), and
+[Spring Security 7.2.1](https://github.com/spring-projects/spring-security/tree/7.2.1),
+which now holds Spring Authorization Server (surveyed at 1.5.8). Paths are
+relative to each repository at its tag; line numbers are approximate. Hosted
+providers were read from their documentation and discovery documents, and their
+CORS behavior was observed by sending unauthenticated requests from an
+unregistered origin. The OpenID conformance suite was read at `release-v5.3.6`,
+under `src/main/java/net/openid/conformance/`. Anything not confirmed is marked
 **UNVERIFIED**.
 
 ## Consent to a claim requested through the claims parameter
@@ -77,7 +79,7 @@ Ory Hydra and Spring AS once configured, the others by default. The hosted
 ones allow any origin, relying on the bearer token; the open-source ones
 restrict by Client, most often to the origins of its redirect URIs. Whether
 a hosted provider gates a successful token response by Client was not
-observed (**UNVERIFIED**). This bears on #41's second and third questions.
+observed (**UNVERIFIED**).
 
 ## Revoking tokens when a code is redeemed twice
 
@@ -85,15 +87,15 @@ RFC 6749 §4.1.2: the authorization server "SHOULD revoke (when possible) all
 tokens previously issued based on that authorization code". pulsar does so
 since #22 (REQ-OAUTH-29).
 
-| Provider            | Behavior                                                                                                                                                                                                                                                                                                                                                                              | Source                                                                                                                                                                                                             |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| node-oidc-provider  | Revokes everything under the code's grant ID (access tokens, refresh tokens, codes, and the Grant if its policy allows), then `invalid_grant`.                                                                                                                                                                                                                                        | `lib/helpers/grant_source.js`, `lib/helpers/revoke.js`, `lib/actions/grants/authorization_code.js`                                                                                                                 |
-| Keycloak            | If the code is presented by its own Client (since 26.8.3, CVE-2026-119605; before, by any), detaches the client session from the user session, persisted past the error's rollback, then `invalid_grant`. UserInfo and refresh then fail, since both look the session up by the Client (`services/util/UserSessionUtil.java`, `TokenManager.java`; [recheck](unverified-recheck.md)). | `utils/OAuth2CodeParser.java`, `grants/AuthorizationCodeGrantType.java`                                                                                                                                            |
-| Ory Hydra (fosite)  | Revokes the access and refresh tokens of the code's request ID, then `invalid_grant`.                                                                                                                                                                                                                                                                                                 | `fosite/handler/oauth2/flow_authorize_code_token.go`, `persistence/sql/persister_oauth2.go`                                                                                                                        |
-| Spring AS           | Invalidates the refresh token, which cascades to the access token, or the access token if there is none; then `invalid_grant`. A second redemption that races the first is caught since 7.2.1, 7.1.4 and 7.0.10 (CVE-2026-59402, CVE-2026-59420).                                                                                                                                     | `OAuth2AuthorizationCodeAuthenticationProvider.java`, `OAuth2Authorization.java`                                                                                                                                   |
-| Auth0, Okta, Google | Reuse is refused; revocation is not documented (**UNVERIFIED**).                                                                                                                                                                                                                                                                                                                      | <https://support.auth0.com/center/s/article/auth0-oauth-2-0-authorization-code-expiry-time-and-one-time-use-controls>, <https://support.okta.com/help/s/article/invalid-grant-error-when-accessing-token-endpoint> |
-| Microsoft Entra ID  | Reuse is refused with AADSTS54005, whose text suggests using an existing refresh token, which implies earlier tokens stay valid (an inference).                                                                                                                                                                                                                                       | <https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes>                                                                                                                                  |
-| Conformance suite   | `oidcc-codereuse` and `oidcc-codereuse-30seconds` (both in the Basic OP plan): a second redemption not refused with 400 and `invalid_grant` is a FAILURE; a first access token still accepted after it is a WARNING.                                                                                                                                                                  | `openid/AbstractOIDCCAuthCodeReuse.java`, `openid/OIDCCAuthCodeReuseAfter30Seconds.java`, `openid/OIDCCBasicTestPlan.java`                                                                                         |
+| Provider            | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                              | Source                                                                                                                                                                                                             |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| node-oidc-provider  | Revokes everything under the code's grant ID (access tokens, refresh tokens, codes, and the Grant if its policy allows), then `invalid_grant`.                                                                                                                                                                                                                                                                                                        | `lib/helpers/grant_source.js`, `lib/helpers/revoke.js`, `lib/actions/grants/authorization_code.js`                                                                                                                 |
+| Keycloak            | If the code is presented by its own Client (since 26.8.3, CVE-2026-119605, [issue 54485](https://github.com/keycloak/keycloak/issues/54485); before, by any), detaches the client session from the user session, persisted past the error's rollback, then `invalid_grant`. UserInfo and refresh then fail, since both look the session up by the Client (`services/util/UserSessionUtil.java`, `TokenManager.java`; traced at 26.8.2 on 2026-12-03). | `utils/OAuth2CodeParser.java`, `grants/AuthorizationCodeGrantType.java`                                                                                                                                            |
+| Ory Hydra (fosite)  | Revokes the access and refresh tokens of the code's request ID, then `invalid_grant`.                                                                                                                                                                                                                                                                                                                                                                 | `fosite/handler/oauth2/flow_authorize_code_token.go`, `persistence/sql/persister_oauth2.go`                                                                                                                        |
+| Spring AS           | Invalidates the refresh token, which cascades to the access token, or the access token if there is none; then `invalid_grant`. A second redemption that races the first is caught since 7.2.1, 7.1.4 and 7.0.10 ([CVE-2026-59402](https://spring.io/security/cve-2026-59402), CVE-2026-59420).                                                                                                                                                        | `OAuth2AuthorizationCodeAuthenticationProvider.java`, `OAuth2Authorization.java`                                                                                                                                   |
+| Auth0, Okta, Google | Reuse is refused; revocation is not documented (**UNVERIFIED**).                                                                                                                                                                                                                                                                                                                                                                                      | <https://support.auth0.com/center/s/article/auth0-oauth-2-0-authorization-code-expiry-time-and-one-time-use-controls>, <https://support.okta.com/help/s/article/invalid-grant-error-when-accessing-token-endpoint> |
+| Microsoft Entra ID  | Reuse is refused with AADSTS54005, whose text suggests using an existing refresh token, which implies earlier tokens stay valid (an inference).                                                                                                                                                                                                                                                                                                       | <https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes>                                                                                                                                  |
+| Conformance suite   | `oidcc-codereuse` and `oidcc-codereuse-30seconds` (both in the Basic OP plan): a second redemption not refused with 400 and `invalid_grant` is a FAILURE; a first access token still accepted after it is a WARNING.                                                                                                                                                                                                                                  | `openid/AbstractOIDCCAuthCodeReuse.java`, `openid/OIDCCAuthCodeReuseAfter30Seconds.java`, `openid/OIDCCBasicTestPlan.java`                                                                                         |
 
 Every open-source provider revokes, by keying the tokens a code issues to one
 identifier taken from the code. pulsar's `access_tokens.code_hash` is such a
@@ -107,34 +109,10 @@ or present in the ID token, is a WARNING (`openid/OIDCCClaimsEssential.java`).
 The Config OP plan checks `claims_parameter_supported` at INFO level only
 (`openid/OIDCCDiscoveryEndpointVerification.java`).
 
-## Rechecked 2026-12-23
+## What would change this
 
-What changed, old -> new:
-
-- node-oidc-provider v9.13.3 ->
-  [v9.16.3](https://github.com/panva/node-oidc-provider/tree/v9.16.3);
-  Keycloak 26.8.2 ->
-  [26.8.4](https://github.com/keycloak/keycloak/tree/26.8.4); Spring
-  Authorization Server 1.5.8 ->
-  [Spring Security 7.2.1](https://github.com/spring-projects/spring-security/tree/7.2.1);
-  the conformance suite `release-v5.3.4` ->
-  [`release-v5.3.6`](https://gitlab.com/openid/conformance-suite/-/releases/release-v5.3.6).
-- Keycloak: a code redeemed twice ends its Client's access whoever presents
-  it -> only when its own Client does
-  ([issue 54485](https://github.com/keycloak/keycloak/issues/54485)).
-- Spring: a code redeemed twice at the same moment, undetected -> refused
-  ([CVE-2026-59402](https://spring.io/security/cve-2026-59402)).
-- pulsar: no CORS -> CORS at UserInfo and the token endpoint.
-- The suite's check of `acr`, `ValidateIdTokenACRClaimAgainstRequest`, now
-  requires a match only for an `acr` requested as essential. pulsar's
-  decisions here do not rest on it.
-
-Rechecked and unchanged: the Consent and `sub` tables' rows for the four
-open-source providers, by comparing the files they cite; Hydra v26.2.0,
-still its latest release; the suite's modules named above; the discovery
-documents of Auth0, Okta, Google and Microsoft, none of which has
-`claims_parameter_supported`; the CORS headers those four send an
-unregistered origin, observed again; and the documentation of Google,
-Microsoft, Auth0 and Okta on `claims`, CORS and AADSTS54005. Not rechecked:
-the Auth0 and Okta support articles on reused codes, whose text the pages
-load by script.
+- A Client that needs Consent to a single claim: Consent would be stored per
+  claim rather than per scope.
+- A release of the conformance suite that requests a `sub` value or checks the
+  `Access-Control-*` headers, where pulsar has only other providers to compare
+  itself with.

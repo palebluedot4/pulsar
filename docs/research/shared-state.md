@@ -1,7 +1,9 @@
 # Shared state: whether OpenID Providers need Redis
 
 Surveyed 2026-11-05, rechecked 2026-12-23, from official documentation and
-release notes. Anything not confirmed is marked **UNVERIFIED**.
+release notes, for
+[ADR 0004](../adr/0004-postgresql-is-the-only-shared-state.md), which keeps all
+shared state in PostgreSQL.
 
 | Product        | Redis                                                                                                                                                                                                                                                                  | Source                                                                                                                                                                                                                   |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -10,6 +12,9 @@ release notes. Anything not confirmed is marked **UNVERIFIED**.
 | Authelia       | Optional; the default session store is in memory, and Redis is what "we highly recommend" for production                                                                                                                                                               | <https://www.authelia.com/configuration/session/redis/>                                                                                                                                                                  |
 | Keycloak       | Not used; user sessions are persisted in its database by default since Keycloak 26, with embedded Infinispan as a cache. Since 26.8.0 login failures are in the database too, and a supported "stateless" feature puts authentication sessions and action tokens there | <https://www.keycloak.org/2024/10/keycloak-2600-released>, <https://www.keycloak.org/server/caching>, <https://github.com/keycloak/keycloak/blob/26.8.4/docs/documentation/upgrading/topics/changes/changes-26_8_0.adoc> |
 | Ory Hydra, Dex | Not used                                                                                                                                                                                                                                                               | <https://www.ory.com/docs/self-hosted/deployment>, <https://dexidp.io/docs/configuration/storage/>                                                                                                                       |
+
+Hydra's and Dex's "Not used" rests on their storage pages, which do not mention
+Redis.
 
 ## Conclusion
 
@@ -20,16 +25,7 @@ PostgreSQL. pulsar's design keeps Login Sessions in PostgreSQL (#11), so
 neither reason applies. The direction since then is the same: Keycloak moved
 more of its state from a cache into its database.
 
-## Rechecked 2026-12-23
+## What would change this
 
-- Keycloak: user sessions in the database -> also login failures, by
-  default, and with a supported feature [authentication sessions and action
-  tokens](https://github.com/keycloak/keycloak/blob/26.8.4/docs/documentation/upgrading/topics/changes/changes-26_8_0.adoc).
-- Authelia: Redis recommended for high availability -> [highly recommended
-  for production](https://www.authelia.com/configuration/session/redis/).
-- Zitadel: the database-backed cache connector is on by default, and Redis
-  works only as a [standalone
-  server](https://zitadel.com/docs/self-hosting/manage/cache).
-
-Confirmed unchanged: authentik without Redis since 2025.10, and Ory's and
-Dex's storage pages, which do not mention it. The Conclusion stands.
+A measurement that shows PostgreSQL to be a latency or connection bottleneck,
+or a need PostgreSQL cannot meet (ADR 0004).

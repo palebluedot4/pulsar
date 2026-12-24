@@ -4,9 +4,10 @@ What the specifications in scope, the OpenID Foundation, the conformance
 suite and other providers say about the `aud` of a `private_key_jwt`
 client assertion, after the audience injection attack disclosed in
 January 2025 (#39). Surveyed 2026-11-09 from specifications, official
-documentation and official source code, and rechecked on 2026-12-23
-([what changed](#rechecked-2026-12-23)). Anything not confirmed is marked
-**UNVERIFIED**.
+documentation and official source code, and rechecked on 2026-12-23. pulsar
+accepts its issuer identifier as the sole audience
+([ADR 0006](../adr/0006-client-assertions-name-the-issuer-as-sole-audience.md)).
+Anything not confirmed is marked **UNVERIFIED**.
 
 ## The attack
 
@@ -73,8 +74,8 @@ Sources: <https://www.rfc-editor.org/rfc/rfc10070>,
 
 ## The conformance suite
 
-At `release-v5.3.6` (2026-12-22), and the same at `release-v5.3.5`, the
-version pulsar runs:
+At `release-v5.3.6` (2026-12-22), the version pulsar runs, and the same at
+`release-v5.3.5`:
 
 - `oidcc-basic-certification-test-plan` (`OIDCCBasicTestPlan.java`) fixes
   `client_auth_type` to `client_secret_basic`, with one module run with
@@ -141,26 +142,6 @@ Sources: <https://www.keycloak.org/docs/latest/upgrading/>,
 - The Basic OP and Config OP plans do not use `private_key_jwt`, so
   restricting the audience does not change their results.
 
-## Rechecked 2026-12-23
-
-Changed:
-
-- OAuth 2.1: -17, citing the 7523bis draft -> -18, citing RFC 10070 with the
-  same MUST.
-- RFC 10070 is said to update RFC 7521, 7522, 7523 and 9126, not RFC 7523
-  alone ([RFC 10070](https://www.rfc-editor.org/rfc/rfc10070)).
-- Conformance suite: read at `release-v5.3.4` -> `release-v5.3.6`. The plans
-  behave as described at both. The node-oidc-provider issue cited for the
-  Dynamic OP plan no longer resolves, so that sentence now rests on the
-  suite's source.
-- Providers: read again at their latest releases. Duende 7.2 -> 8.1, whose
-  strict check also requires the `typ`; Okta's sentence reworded by Okta;
-  Authelia and Dex added; Authlete's default narrowed to what its client
-  library shows.
-- RFC 9700's update draft added.
-
-Confirmed unchanged: every quotation from RFC 10070, OpenID Connect Core,
-FAPI 2.0, OpenID Federation and CIBA; RFC 10070 has no errata; errata set 3
-is unapproved. No published source argues against the conclusion above. Not
-confirmed: the ePrint paper's recommendations and Authlete's service
-default.
+What would change this: errata set 3, or Connect 1.1, being published, to be
+checked for whether it still refuses an array of one. RFC 10070 had no errata on
+2026-12-23.

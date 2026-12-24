@@ -7,7 +7,8 @@ about bounding the memory that concurrent Argon2id verifications take
 official documentation and official source code, on the second date at the
 latest releases: Keycloak 26.8.4, Authelia v4.39.28, authentik
 version/2026.11.1, Zitadel v4.23.2, Ory Kratos and Hydra v26.2.0 and Dex
-v2.46.1. Anything not confirmed is marked **UNVERIFIED**.
+v2.46.1. [ADR 0005](../adr/0005-logins-throttled-per-end-user-by-delay.md) is
+the decision. Anything not confirmed is marked **UNVERIFIED**.
 
 ## Normative text
 
@@ -186,33 +187,16 @@ Source:
   and Auth0 do by default ([client secrets](client-secrets.md)), and as
   `pulsar client-secret` does. pulsar's registry holds only hashes, so
   pulsar cannot check the entropy of a secret made elsewhere.
-- Client secrets share the cap on concurrent hashing only because they are
-  hashed with Argon2id. If they moved to a fast hash, which [client
-  secrets](client-secrets.md) finds sufficient, the cap would concern logins
-  alone, and token requests could no longer fill it.
+- Client secrets shared the cap on concurrent hashing only because they were
+  hashed with Argon2id. Since #128 they have a fast hash
+  ([ADR 0008](../adr/0008-client-secrets-hashed-with-sha-256.md)), so the cap
+  concerns logins alone, and token requests cannot fill it.
 
-## Rechecked 2026-12-23
+## What would change this
 
-- Keycloak's state: **UNVERIFIED** -> its database, by default since
-  [26.8.0](https://github.com/keycloak/keycloak/blob/26.8.4/docs/documentation/upgrading/topics/changes/changes-26_8_0.adoc);
-  the key of its count: **UNVERIFIED** -> the internal user identifier.
-- Zitadel's response: lockout only, off -> also [a
-  tarpit](https://github.com/zitadel/zitadel/blob/v4.23.2/cmd/defaults.yaml),
-  on by default; its state: **UNVERIFIED** -> events in PostgreSQL.
-- Hydra throttling client authentication: **UNVERIFIED** -> none found.
-- Authelia: its token endpoint's default limits added.
-- Auth0: "10 failures", "30 days" and `too_many_attempts` are not on the
-  [page](https://auth0.com/docs/secure/attack-protection/brute-force-protection)
-  now -> marked or removed.
-- Ory Kratos: its server monitors the memory of hashing -> its [calibration
-  and load-test
-  commands](https://github.com/ory/kratos/tree/v26.2.0/cmd/hashers/argon2)
-  do.
-- OWASP's Authentication Cheat Sheet: quotation updated to its present
-  wording.
-
-Confirmed unchanged: the quoted clauses of the RFCs, NIST SP 800-63B-4
-§3.2.2 and ASVS 5.0; the defaults of Keycloak's brute force detection, of
-Authelia's regulation and of authentik; Keycloak's semaphore; and Dex's open
-issues. The advisories that Keycloak, Zitadel and authentik published since
-the survey do not bear on this design.
+- A deployment that needs a measure against password spraying, which a count
+  per End-User does not give: a count per address beside it, once pulsar has a
+  trusted proxy setting to take the address from
+  ([ADR 0005](../adr/0005-logins-throttled-per-end-user-by-delay.md)).
+- Having to meet NIST SP 800-63B-4 §3.2.2, which pulsar does not claim to: it
+  requires disabling an authenticator after at most 100 consecutive failures.
