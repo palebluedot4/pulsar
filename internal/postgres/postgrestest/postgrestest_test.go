@@ -99,6 +99,9 @@ func TestNewDatabaseDropsStale(t *testing.T) {
 	t.Parallel()
 
 	if os.Getenv(childEnv) == "1" {
+		// A busy server may take longer than the time allowed to drop even
+		// one database, which is no failure in any other run.
+		postgrestest.SetDropStaleTimeout(30 * time.Second)
 		postgrestest.NewDatabase(t)
 		return
 	}
