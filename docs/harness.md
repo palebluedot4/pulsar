@@ -109,8 +109,11 @@ columns: an edit that widened one cell would re-pad every row.
 - **Kind:** Guide, computational
 - **Why:** The maintainer decides what is merged and answers for it, so no
   commit or pull request credits an agent as an author, as Claude Code does by
-  default. That agents built pulsar is said once, in the README. Most commits
-  up to #147 still have a `Co-Authored-By` trailer
+  default. That agents built pulsar is said once, in the README. The
+  `Co-Authored-By` trailers of earlier commits were removed from `main` on
+  2026-12-24, after #147, which gave its commits new hashes. A commit from
+  before then that this repository names by its hash is in the history of the
+  tag `v0.2.1`, and no longer in that of `main`
 - **Evidence:** Maintainer's decision, after industry practice (read
   2026-12-24). [Kubernetes](https://github.com/kubernetes/community/blob/81756d54774a144d25e2b8c292fe1691e2e561f8/contributors/guide/contributing.md#ai-guidance)
   holds the author "responsible for understanding and explaining your changes",
@@ -701,11 +704,10 @@ allows a capitalized first word and a header past 72 characters, so
 Dependabot's commits can land on `main` as `build: Bump <module> from
 <version> to <version>`. Neither can be configured. Dependabot capitalizes
 when every recent human commit in the 100 it reads has a colon followed by
-a capital somewhere in its message, as the `Co-Authored-By: Claude`
-trailer gave almost every commit here until #147, unless the most recent
-Dependabot commit among those 100 sets the case instead, so which rule applies
-depends on how many commits landed since its previous run. Module paths with
-pseudo-versions exceed 72 characters in any case. Read from
+a capital somewhere in its message, unless the most recent Dependabot commit
+among those 100 sets the case instead, so which rule applies depends on the
+commits landed since its previous run. Module paths with pseudo-versions exceed
+72 characters in any case. Read from
 dependabot-core's
 [`PrNamePrefixer`](https://github.com/dependabot/dependabot-core/blob/0e024a6d20eaa5b8728f5cfe3b9c340a35145663/common/lib/dependabot/pull_request_creator/pr_name_prefixer.rb#L78-L85)
 at `0e024a6`.
