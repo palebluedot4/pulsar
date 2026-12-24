@@ -73,15 +73,19 @@ the description generalizes.
   the decision is hard to undo, and date every finding on its own. The survey
   behind it is [right-sizing.md](../../../docs/research/right-sizing.md).
 
-| With the skill, all cases |    0.1.0 |     0.2.0 |
-| ------------------------- | -------: | --------: |
-| Score                     |    0.978 |     1.000 |
-| Cases passed              |   7 of 9 |    9 of 9 |
-| Estimated cost            | 9.23 USD | 10.12 USD |
-| Time                      |  1,269 s |   1,314 s |
+| All cases              |    0.1.0 |     0.2.0 |
+| ---------------------- | -------: | --------: |
+| Score with the skill   |    0.978 |     1.000 |
+| Score without it       |    0.644 |     0.644 |
+| Difference             |    0.333 |     0.356 |
+| Cases passed with it   |   7 of 9 |    9 of 9 |
+| Estimated cost with it | 9.23 USD | 10.12 USD |
+| Time with it           |  1,269 s |   1,314 s |
 
-The score leaves out `skill-fired`, as the evaluator does when it compares
-two arms. Without the skill it is 0.644.
+The scores leave out `skill-fired`, as the evaluator does when it compares
+two arms. The score without the skill was the same in both runs that measured
+it; the evaluator did not print a difference for 0.2.0, whose run had no such
+arm.
 
 | Grader                                       | Without skill | With 0.1.0 | With 0.2.0 |
 | -------------------------------------------- | ------------: | ---------: | ---------: |
