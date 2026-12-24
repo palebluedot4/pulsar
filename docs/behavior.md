@@ -223,7 +223,7 @@ revocation endpoint (RFC 7009), authenticating as at the token endpoint.
 - An access token for UserInfo revokes only itself, and UserInfo refuses
   it from then on.
 - An access token for a Resource Server is answered 200 and nothing is
-  revoked, as RFC 7009 §3 allows for a self-contained token.
+  revoked, the case RFC 7009 §3 describes for self-contained tokens.
 - A Resource Server that verifies a JWT itself accepts it until it
   expires, at most ten minutes later, whether or not it was revoked.
 
@@ -237,7 +237,9 @@ or POST (OpenID Connect RP-Initiated Logout 1.0).
   `id_token_hint` or a `client_id` identifies it. Confirming ends the Login
   Session; declining keeps it, unless the registry no longer lists its
   End-User, in which case it ends too. If another End-User has signed in since
-  the page was shown, nothing ends, and pulsar asks them instead.
+  the page was shown, nothing ends, and pulsar asks them instead. A request
+  sent by POST from another site carries no Login Session cookie, so its page
+  names no End-User, and the answer counts for whoever is signed in by then.
 - pulsar then returns the End-User to the `post_logout_redirect_uri`, with
   `state` and nothing else, only if the identified Client registered
   exactly that URI. Otherwise it shows a page that says whether they are
@@ -247,11 +249,8 @@ or POST (OpenID Connect RP-Initiated Logout 1.0).
   refused, or a `client_id` that does not match it, gets an error page and
   logs no one out.
 - The hint may have expired, and may be signed by a key that
-  `pulsar keys rotate` replaced. That key leaves the JWK Set eleven minutes
-  after the new key starts signing. pulsar still accepts hints it signed,
-  and nothing else it signed, until ten hours and a minute after the new
-  key started signing: the longest a Login Session in which the old key
-  signed can last from then, plus a reload interval's margin.
+  `pulsar keys rotate` replaced, for as long as [Lifetimes](#lifetimes) says.
+  Once that key has left the JWK Set, pulsar accepts nothing else it signed.
 - The request is carried in the confirmation form's body, so no URL pulsar
   sends the browser to holds the hint.
 - Logout revokes no refresh token and no access token.
@@ -266,7 +265,8 @@ or POST (OpenID Connect RP-Initiated Logout 1.0).
 - A confidential Client may not call the token and revocation endpoints
   from a browser, since a browser cannot keep its secret. RFC 10017
   recommends a backend-for-frontend, a confidential Client on the server,
-  over a Client that runs in the browser.
+  over a Client that runs in the browser, for business and sensitive
+  applications and those that handle personal data.
 - A request from a browser on an origin the Client may not use is refused
   with 400 and `invalid_request`.
 - Discovery and the JWK Set answer any origin. The authorization endpoint

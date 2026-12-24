@@ -50,8 +50,9 @@ What the tree does not say by itself:
 ID. An entry quotes its source clause:
 
 ```markdown
-- REQ-PKCE-4 (RFC 7636 §4.6): If the values are not equal, an error response
-  indicating "invalid_grant" MUST be returned.
+- REQ-PKCE-4 (§4.6): "If the values are not equal, an error response
+  indicating "invalid_grant" as described in Section 5.2 of [RFC6749] MUST
+  be returned."
 ```
 
 A test cites the IDs it proves in a comment. `repocheck` fails the gate on an
@@ -80,7 +81,7 @@ it changes (sandbox settings, for example, in `docs/harness.md`).
 - Tests are table-driven with `t.Run` where cases share a shape, and
   sequential scenarios where each step depends on the last. They compare with
   `cmp.Diff` and report `Func(args) = got, want`. Clocks use
-  `testing/synctest`; key generation uses
+  `testing/synctest`; a test that needs the same random values each time uses
   `testing/cryptotest.SetGlobalRandom`. Integration tests use a real
   PostgreSQL, never a mock.
 - OAuth and OpenID endpoints answer errors in the form their specification

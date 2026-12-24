@@ -280,8 +280,8 @@ that pulsar, as an OP, must or should meet.
   results in an Access Token being issued."
 
   `code` always issues an access token, so the claims of the scopes
-  granted are returned from UserInfo and never in the ID token, unless the
-  access token is for a Resource Server (REQ-RESOURCE-7). They are
+  granted are returned from UserInfo and never in the ID token. An access
+  token for a Resource Server cannot fetch them (REQ-RESOURCE-7). They are
   those §5.4 lists for each scope, which together are every Standard Claim
   (§5.1) but `sub`.
 

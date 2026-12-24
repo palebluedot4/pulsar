@@ -17,7 +17,8 @@ machine Client's own, such as [the worker's](../worker/README.md), whose
 ## What it checks, and why
 
 RFC 9068 §4 lists what a Resource Server must check of a JWT access token.
-`Verify` makes each check in turn, and any failure refuses the token:
+`Verify` makes each check but the last in turn, and any failure refuses the
+token; the route then checks the scope:
 
 | Check                                                  | Why                                                                                                                                                                                                                            | Clause                               |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
@@ -35,7 +36,7 @@ Bearer scheme:
 | Request                                                                                             | Status | `WWW-Authenticate`                                                                    |
 | --------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------- |
 | No token, or credentials of another scheme                                                          | 401    | `Bearer`, with no error code (§3.1)                                                   |
-| A token that fails any check above                                                                  | 401    | `Bearer error="invalid_token", error_description="The access token is invalid."`      |
+| A token that fails any check of `Verify`                                                            | 401    | `Bearer error="invalid_token", error_description="The access token is invalid."`      |
 | A valid token without the route's scope                                                             | 403    | `Bearer error="insufficient_scope", scope="notes:write"`, naming the scope needed     |
 | A token the API cannot check, because pulsar's JWK Set, which it had to fetch, could not be reached | 503    | none: the token may be valid, and `invalid_token` would tell the Client to discard it |
 
