@@ -77,7 +77,7 @@ type Provider struct {
 // and End-Users of reg, reading Login Sessions from sessions and Consents
 // from consents, signing and verifying with keys, and keeping codes and
 // access tokens in the database behind db. It logs to logger any error
-// that ends a request.
+// that ends a request, and the security events of internal/securitylog.
 func NewProvider(issuer *Issuer, reg *registry.Registry, sessions *login.Sessions, consents *login.Consents, keys JWTKeys, db *pgxpool.Pool, logger *slog.Logger) *Provider {
 	return &Provider{
 		issuer:   issuer,

@@ -38,6 +38,7 @@ import (
 	"github.com/palebluedot4/pulsar/internal/config"
 	"github.com/palebluedot4/pulsar/internal/login"
 	"github.com/palebluedot4/pulsar/internal/oidc"
+	"github.com/palebluedot4/pulsar/internal/securitylog"
 	"github.com/palebluedot4/pulsar/internal/signing/internal/queries"
 )
 
@@ -178,11 +179,17 @@ func (s *KeySet) Load(ctx context.Context) error {
 	return s.reload(ctx)
 }
 
-// Run reloads the key set every [ReloadInterval] until ctx is done. A
-// failed reload is logged and the keys last loaded are kept, so a replica
-// that loses PostgreSQL goes on publishing and signing with them; its
-// readiness check fails meanwhile.
+// Run reloads the key set, which must be loaded, every [ReloadInterval]
+// until ctx is done. A failed reload is logged and the keys last loaded are
+// kept, so a replica that loses PostgreSQL goes on publishing and signing
+// with them; its readiness check fails meanwhile.
+//
+// After each reload, failed or not, Run logs the active key if it is not
+// the one active at the last, or when Run was called. A key becomes active
+// when its time to sign comes ([KeySet.Active]), which no reload marks, so
+// the line follows the change by up to a ReloadInterval.
 func (s *KeySet) Run(ctx context.Context, logger *slog.Logger) {
+	last, _ := s.Active() // Active fails only before the key set is loaded.
 	ticker := time.NewTicker(ReloadInterval)
 	defer ticker.Stop()
 	for {
@@ -192,6 +199,10 @@ func (s *KeySet) Run(ctx context.Context, logger *slog.Logger) {
 		case <-ticker.C:
 			if err := s.reload(ctx); err != nil && ctx.Err() == nil {
 				logger.ErrorContext(ctx, "reload signing keys", "error", err)
+			}
+			if active, _ := s.Active(); active.KID != last.KID {
+				securitylog.SigningKeyChanged(ctx, logger, active.KID)
+				last = active
 			}
 		}
 	}
