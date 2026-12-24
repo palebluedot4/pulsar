@@ -76,8 +76,8 @@ func (p *Provider) authenticateAssertion(ctx context.Context, params url.Values)
 // with a key that Client registered for that algorithm (RFC 8725 §3.1,
 // §3.8), and its claims are those RFC 7523 §3, as RFC 10070 §4 updates it,
 // and OpenID Connect Core 1.0 §9 require. Otherwise it reports false, and
-// the Client is the one raw claims to be from, or nil if that is not
-// registered: for the log, and not authenticated.
+// the Client is the one raw claims to be from, or nil if raw cannot be read
+// or that Client is not registered: for the log, and not authenticated.
 func (p *Provider) verifyAssertion(raw string, now time.Time) (*registry.Client, *jwt.Claims, bool) {
 	tok, err := jwt.ParseSigned(raw, registry.AssertionAlgorithms())
 	if err != nil {
