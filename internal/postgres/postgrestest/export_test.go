@@ -14,4 +14,7 @@ var (
 	DatabaseName = databaseName
 	// CreatedAt returns when a test's database was created, by its name.
 	CreatedAt = createdAt
+	// WithDatabase returns a server's URL with its database replaced,
+	// however the URL names it.
+	WithDatabase = withDatabase
 )
