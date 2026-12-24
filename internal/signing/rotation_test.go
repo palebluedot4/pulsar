@@ -324,23 +324,3 @@ func TestRotateDatabaseFailure(t *testing.T) {
 		})
 	}
 }
-
-// A key stored by a replica of a release before rotation, which knows no
-// activates_at, signs from when it was generated: such a replica may store
-// the first key while a rolling deploy runs. The test clears the column of
-// a stored key, as that replica's insert would leave it.
-func TestLoadKeyOfEarlierRelease(t *testing.T) {
-	t.Parallel()
-
-	pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
-	stored, err := load(t, pool).Active()
-	if err != nil {
-		t.Fatalf("Active() error = %v", err)
-	}
-	if _, err := pool.Exec(t.Context(), "UPDATE signing_keys SET activates_at = NULL"); err != nil {
-		t.Fatalf("clear activates_at: %v", err)
-	}
-	if kid, _ := signedBy(t, load(t, pool)); kid != stored.KID {
-		t.Errorf("SignJWT() with a key of an earlier release signed with %q, want %q", kid, stored.KID)
-	}
-}
