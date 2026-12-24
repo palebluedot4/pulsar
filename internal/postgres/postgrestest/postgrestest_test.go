@@ -436,6 +436,26 @@ func TestNewDatabaseIgnoresDatabaseParameter(t *testing.T) {
 	}
 }
 
+// A parameter of the server's URL reaches PostgreSQL as it was given,
+// spaces and plus signs, encoded or not, included.
+func TestWithDatabaseKeepsParameters(t *testing.T) {
+	t.Parallel()
+
+	server, err := url.Parse("postgres://localhost/postgres?options=-c%20statement_timeout%3D1000&application_name=a%2Bb+c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	databaseURL := postgrestest.WithDatabase(server, "pulsar_test")
+	cfg, err := pgx.ParseConfig(databaseURL)
+	if err != nil {
+		t.Fatalf("ParseConfig(%q) error = %v", databaseURL, err)
+	}
+	want := map[string]string{"options": "-c statement_timeout=1000", "application_name": "a+b+c"}
+	if diff := cmp.Diff(want, cfg.RuntimeParams); diff != "" {
+		t.Errorf("run-time parameters of WithDatabase(%q, %q) mismatch (-want +got):\n%s", server, "pulsar_test", diff)
+	}
+}
+
 // A gate that skipped database tests when PostgreSQL was not configured
 // would pass without testing anything, so the helper fails the test instead.
 func TestNewDatabaseFailsUnset(t *testing.T) {
