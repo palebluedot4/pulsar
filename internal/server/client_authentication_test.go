@@ -8,9 +8,11 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -709,33 +711,56 @@ func TestTokenPrivateKeyJWTReplayAcrossClocks(t *testing.T) {
 }
 
 // REQ-JWTAUTH-6, REQ-CORE-33: of token requests that present one assertion
-// at once, each with its own code, at most one authenticates.
+// at once, each with its own code, at most one authenticates, whether its
+// jti is new or that of an assertion that has expired.
 func TestTokenPrivateKeyJWTConcurrentReplay(t *testing.T) {
 	t.Parallel()
 
-	const requests = 8
-	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
-	k := jwtKey(jose.RS256)
-	assertion := signAssertion(t, k.alg, k.key, k.kid, assertionClaims())
-	forms := make([]url.Values, requests)
-	for i := range forms {
-		forms[i] = jwtForm(code(t, handler, clientParams("jwt", jwtRedirectURI)), assertion)
+	const (
+		requests = 8
+		jti      = "presented at once"
+	)
+	// Recording that the assertion has authenticated jwt, until expiry.
+	record := func(expiry time.Time) string {
+		return fmt.Sprintf(`INSERT INTO client_assertions (client_id, jti_hash, expiry)
+			VALUES ('jwt', '\x%x', to_timestamp(%d))`, sha256.Sum256([]byte(jti)), expiry.Unix())
 	}
-	statuses := make([]int, requests)
-	var wg sync.WaitGroup
-	for i := range requests {
-		wg.Go(func() {
-			statuses[i] = postTokenRequest(t, handler, forms[i]).status
+	tests := []struct {
+		name string
+		// recorded is a statement run before the requests, or "".
+		recorded string
+		// held is the statement whose lock the requests wait for.
+		held string
+	}{
+		{name: "new jti", held: record(time.Now().Add(time.Minute))},
+		{name: "jti of an expired assertion", recorded: record(time.Now().Add(-time.Second)), held: "SELECT FROM client_assertions FOR UPDATE"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			handler, databaseURL := newAtOnceHandler(t, requests)
+			k := jwtKey(jose.RS256)
+			claims := assertionClaims()
+			claims["jti"] = jti
+			assertion := signAssertion(t, k.alg, k.key, k.kid, claims)
+			forms := make([]url.Values, requests)
+			for i := range forms {
+				forms[i] = jwtForm(code(t, handler, clientParams("jwt", jwtRedirectURI)), assertion)
+			}
+			if tt.recorded != "" {
+				if _, err := postgrestest.Open(t, databaseURL).Exec(t.Context(), tt.recorded); err != nil {
+					t.Fatal(err)
+				}
+			}
+			counts := map[int]int{}
+			for _, resp := range sendAtOnce(t, databaseURL, tt.held, requests, func(i int) response { return postTokenRequest(t, handler, forms[i]) }) {
+				counts[resp.status]++
+			}
+			want := map[int]int{http.StatusOK: 1, http.StatusUnauthorized: requests - 1}
+			if diff := cmp.Diff(want, counts); diff != "" {
+				t.Errorf("statuses of %d concurrent requests with one assertion mismatch (-want +got):\n%s", requests, diff)
+			}
 		})
-	}
-	wg.Wait()
-	counts := map[int]int{}
-	for _, s := range statuses {
-		counts[s]++
-	}
-	want := map[int]int{http.StatusOK: 1, http.StatusUnauthorized: requests - 1}
-	if diff := cmp.Diff(want, counts); diff != "" {
-		t.Errorf("statuses of %d concurrent requests with one assertion mismatch (-want +got):\n%s", requests, diff)
 	}
 }
 

@@ -196,12 +196,82 @@ func TestAttemptsAtOnce(t *testing.T) {
 	})
 }
 
+// REQ-OAUTH-45: attempts made at once are each counted, though none has
+// been when the last begins. TestAttemptsAtOnce checks how long such
+// attempts must wait, but not that they overlap. Here a transaction locks
+// the Target's row until all of them wait for it, on the real clock, so
+// there are no more than the five that are free.
+func TestAttemptsAtOnceAreEachCounted(t *testing.T) {
+	t.Parallel()
+
+	databaseURL := postgrestest.NewDatabase(t)
+	pool := postgrestest.Open(t, databaseURL)
+	l := guessing.New(pool, []byte("secret"))
+	alice := l.EndUser(subject)
+	attemptFree(t, l, alice, 1)
+
+	release := postgrestest.Hold(t, databaseURL, "SELECT FROM login_attempts FOR UPDATE")
+	errs := make(chan error, 4)
+	for range cap(errs) {
+		go func() {
+			_, err := l.Attempt(t.Context(), alice)
+			errs <- err
+		}()
+	}
+	// By a pool of its own: the attempts may hold every connection of the
+	// other.
+	postgrestest.WaitBlocked(t, postgrestest.Open(t, databaseURL), cap(errs))
+	release()
+	for range cap(errs) {
+		if err := <-errs; err != nil {
+			t.Errorf("Attempt() at once with others error = %v", err)
+		}
+	}
+	var attempts int
+	if err := pool.QueryRow(t.Context(), "SELECT attempts FROM login_attempts").Scan(&attempts); err != nil {
+		t.Fatal(err)
+	}
+	if want := 1 + cap(errs); attempts != want {
+		t.Errorf("attempts counted after one and then %d at once = %d, want %d", cap(errs), attempts, want)
+	}
+}
+
 // REQ-OAUTH-45: an attempt made while another at the same Target is being
-// counted waits for it, and counts on from it, whatever isolation level
-// the server gives a transaction by default.
+// counted waits for it, and counts on from it, whether the other is the
+// Target's first, one more, or a success that clears the count, and
+// whatever isolation level the server gives a transaction by default.
 func TestAttemptWaitsForAnother(t *testing.T) {
 	t.Parallel()
 
+	tests := []struct {
+		name string
+		// before is run before the other attempt, which runs other. $1 in
+		// either is the Target, counted once.
+		before, other string
+		want          int // attempts counted once both have ended
+	}{
+		{
+			name:   "the first",
+			before: "DELETE FROM login_attempts WHERE target = $1",
+			other:  "INSERT INTO login_attempts (target, attempts, next_attempt, delete_after) VALUES ($1, 1, now(), now() + interval '1 day')",
+			want:   2,
+		},
+		{name: "one more", other: "UPDATE login_attempts SET attempts = attempts + 1 WHERE target = $1", want: 3},
+		{name: "a success", other: "DELETE FROM login_attempts WHERE target = $1", want: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			testAttemptWaits(t, tt.before, tt.other, tt.want)
+		})
+	}
+}
+
+// testAttemptWaits makes an attempt at a Target that has been counted once,
+// after running before unless it is "", while a transaction that has run
+// other is in progress, and checks that want attempts are then counted.
+func testAttemptWaits(t *testing.T, before, other string, want int) {
+	t.Helper()
 	u, err := url.Parse(postgrestest.NewDatabase(t))
 	if err != nil {
 		t.Fatal(err)
@@ -213,15 +283,24 @@ func TestAttemptWaitsForAnother(t *testing.T) {
 	l := guessing.New(pool, []byte("secret"))
 	alice := l.EndUser(subject)
 	attemptFree(t, l, alice, 1)
+	var target []byte
+	if err := pool.QueryRow(t.Context(), "SELECT target FROM login_attempts").Scan(&target); err != nil {
+		t.Fatal(err)
+	}
+	if before != "" {
+		if _, err := pool.Exec(t.Context(), before, target); err != nil {
+			t.Fatal(err)
+		}
+	}
 
-	// The other attempt, in progress: it has counted, and not yet
-	// committed.
+	// The other attempt, in progress: it has counted, or cleared the count,
+	// and not yet committed.
 	tx, err := pool.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(context.WithoutCancel(t.Context())) //nolint:errcheck // After Commit it does nothing; before, the test has failed.
-	if _, err := tx.Exec(t.Context(), "UPDATE login_attempts SET attempts = attempts + 1"); err != nil {
+	if _, err := tx.Exec(t.Context(), other, target); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
@@ -240,8 +319,8 @@ func TestAttemptWaitsForAnother(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), "SELECT attempts FROM login_attempts").Scan(&attempts); err != nil {
 		t.Fatal(err)
 	}
-	if attempts != 3 {
-		t.Errorf("attempts counted = %d, want 3", attempts)
+	if attempts != want {
+		t.Errorf("attempts counted = %d, want %d", attempts, want)
 	}
 }
 

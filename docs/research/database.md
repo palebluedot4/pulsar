@@ -6,9 +6,9 @@ requests race, how expired rows are deleted, how the schema and migrations are
 written, how races are tested, and which PostgreSQL versions to support.
 [ADR 0004](../adr/0004-postgresql-is-the-only-shared-state.md) makes
 PostgreSQL the only state replicas share, so its locks are the only thing
-that orders two requests. #121 decided the versions and #122 how races are
-settled and expired rows deleted; #129 decides the migrations and how races
-are tested. What the first two changed is noted where it applies.
+that orders two requests. #121 decided the versions, #122 how races are
+settled and expired rows deleted, and #129 the migrations and how races are
+tested. What each changed is noted where it applies.
 
 pulsar was read at commit `452d652`, before those changes. PostgreSQL's
 documentation was read at version 17, the one pulsar tested then, and at 19
@@ -235,15 +235,18 @@ the record of a token that is still valid.
   directions. GitLab
   [requires](https://docs.gitlab.com/development/migration_style_guide/)
   reversible migrations and tests them in CI, but in production uses "a
-  roll-forward strategy". pulsar has Down sections, and no test runs them.
+  roll-forward strategy". pulsar had Down sections, and no test ran them;
+  #129 removed them.
 - **Squashing.** GitLab
   [squashes](https://docs.gitlab.com/development/database/migration_squashing/)
   "multiple database migrations into a single schema definition" at releases
   every upgrade must pass through. pulsar is deployed nowhere, so any time
   before its first deployment is such a point. Of the 14 migrations it had when
   surveyed, the first is empty, and several column defaults and one nullable
-  column, `signing_keys.activates_at`, exist only so that an older release could
-  keep running beside a newer one.
+  column, `signing_keys.activates_at`, existed only so that an older release
+  could keep running beside a newer one. #129 combined the migrations, 15 by
+  then, into one without them. The schema is otherwise the same but for the
+  order of columns.
 - **One table per migration.** No source read asks for it. What matters is
   that each migration runs in one transaction, which goose does by default.
 
@@ -271,11 +274,30 @@ pulsar already does what authentik does, for code reuse, refresh, revocation
 and the first signing key: the test takes the lock, starts the request, waits
 until PostgreSQL reports a waiter, then commits. #122 added such tests for
 Login Sessions and the count of failed logins, and the helper they share,
-`postgrestest.WaitBlocked`; the three older loops remain. Other tests
-start several goroutines and check the outcome; those can pass without the
-race having happened. Where two requests race across separate
+`postgrestest.WaitBlocked`, which #129 put in place of the three older loops.
+Other tests started several goroutines and checked the outcome; those can pass
+without the race having happened. Where two requests race across separate
 transactions and neither blocks, no waiting is needed: the test runs the steps
 in the order it wants.
+
+Since #129 each race in the first table has a deterministic test:
+
+| Race                     | Before #129                                               | Test                                                                                                             |
+| ------------------------ | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Authorization code       | One for an expired code; goroutines for two redemptions   | `TestTokenConcurrentRedemption` now holds the code's row until all eight requests wait                           |
+| Refresh token            | Two for a revocation; goroutines for two redemptions      | `TestRefreshTokenConcurrentRedemption` now holds the family's row the same way                                   |
+| Client assertion's `jti` | Goroutines                                                | `TestTokenPrivateKeyJWTConcurrentReplay` now holds the row, for a new `jti` and for that of an expired assertion |
+| Failed logins            | One for an attempt during another; goroutines for ten     | `TestAttemptWaitsForAnother` adds the first attempt and a success; `TestAttemptsAtOnceAreEachCounted` is new     |
+| First signing key        | `TestRunConcurrentStartsGenerateOneKey`                   | The same                                                                                                         |
+| Signing key rotation     | None                                                      | `TestRotateAtOnce`                                                                                               |
+| Consent                  | None                                                      | `TestConsentsAllowedAtOnce`, for a first Consent and one widened                                                 |
+| Login Session            | Those of #122, in `internal/server/login_session_test.go` | The same                                                                                                         |
+| Expired rows             | `TestDeleteDueSkipsLocked`, from #122                     | The same                                                                                                         |
+
+Each new or changed test was seen to fail with the condition or lock it is
+about removed. `TestAttemptsAtOnce`, whose ten goroutines race in a
+`synctest` bubble, passed once with the row lock removed, which is why a
+second test holds the row.
 
 [`pg_blocking_pids`](https://www.postgresql.org/docs/17/view-pg-locks.html) is
 what PostgreSQL recommends for asking who blocks whom. In a database the test
@@ -344,12 +366,12 @@ each so far is said at its end.
 5. **Migrations: squash into one before the first deployment**, without the
    defaults and the nullable column kept for older releases. Drop the Down
    sections, or test them by migrating up, down and up again; dropping is
-   less to maintain. After a deployment, only add migrations. #129 takes this
-   up.
+   less to maintain. After a deployment, only add migrations. Done in #129,
+   with the Down sections dropped.
 6. **Tests: make holding the lock and observing the wait the standard**, with
    one helper in `postgrestest` in place of three loops. Add such tests for
    each race in the first table that has only a goroutine test or none. #122
-   added the helper; #129 takes up the rest.
+   added the helper, and #129 did the rest.
 7. **Versions: support the majors PostgreSQL supports, test the oldest and the
    newest.** That is 15 and 19 today, as a CI matrix, with the Compose stacks
    on one of them, and a sentence in the operations guide. If two CI runs are

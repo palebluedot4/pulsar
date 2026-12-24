@@ -36,12 +36,16 @@ type replica struct {
 // keep the bubble's clock from advancing.
 func startReplica(t *testing.T, databaseURL string) replica {
 	t.Helper()
-	ctx, cancel := context.WithCancel(t.Context())
-	pool, err := pgxpool.New(ctx, databaseURL)
+	pool, err := pgxpool.New(t.Context(), databaseURL)
 	if err != nil {
 		t.Fatalf("pgxpool.New() error = %v", err)
 	}
+	// Before loading, so that a load that fails is reported as itself: a
+	// pool left open keeps goroutines in the bubble, which then ends in a
+	// deadlock.
+	t.Cleanup(pool.Close)
 	keys := load(t, pool)
+	ctx, cancel := context.WithCancel(t.Context())
 	reloading := make(chan struct{})
 	go func() {
 		defer close(reloading)
@@ -50,7 +54,6 @@ func startReplica(t *testing.T, databaseURL string) replica {
 	t.Cleanup(func() {
 		cancel()
 		<-reloading
-		pool.Close()
 	})
 	return replica{KeySet: keys, pool: pool}
 }
@@ -270,6 +273,46 @@ func TestRetiredKeyVerifiesOnlyIDTokenHints(t *testing.T) {
 func sleepUntil(t time.Time) {
 	time.Sleep(time.Until(t))
 	synctest.Wait()
+}
+
+// Two rotations at once, as by two operators, each store a key, and the JWK
+// Set publishes both beside the first: neither fails, or takes the other's
+// key for its own. Both have read the keys stored before either stores its
+// own. It cites no requirement: no clause in scope says how an OP stores
+// its keys.
+func TestRotateAtOnce(t *testing.T) {
+	t.Parallel()
+
+	databaseURL := postgrestest.NewDatabase(t)
+	pool := postgrestest.Open(t, databaseURL)
+	want := sortedKids(decodeJWKS(t, getJWKS(t, load(t, pool))))
+
+	// SHARE stops an insert, and lets the keys be read.
+	release := postgrestest.Hold(t, databaseURL, "LOCK TABLE signing_keys IN SHARE MODE")
+	type result struct {
+		signing.Rotated
+		err error
+	}
+	results := make(chan result, 2)
+	for range cap(results) {
+		go func() {
+			rotated, err := signing.New(pool, secret).Rotate(t.Context())
+			results <- result{rotated, err}
+		}()
+	}
+	postgrestest.WaitBlocked(t, pool, cap(results))
+	release()
+	for range cap(results) {
+		r := <-results
+		if r.err != nil {
+			t.Fatalf("Rotate() at once with another error = %v", r.err)
+		}
+		want = append(want, r.KID)
+	}
+	slices.Sort(want)
+	if diff := cmp.Diff(want, sortedKids(decodeJWKS(t, getJWKS(t, load(t, pool))))); diff != "" {
+		t.Errorf("GET /jwks after two rotations at once kids mismatch (-want +got):\n%s", diff)
+	}
 }
 
 // A rotation under a secret other than the one the keys are stored under

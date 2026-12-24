@@ -508,6 +508,53 @@ func TestConsentRemembered(t *testing.T) {
 	wantCode(t, b.decide(resp, "allow"), "prompt=consent, allowed")
 }
 
+// REQ-CORE-16, REQ-CORE-28: what the End-User allows one Client in several
+// browsers at once is all remembered, whether or not a Consent for the
+// Client was stored before: each request sent again skips the consent page.
+func TestConsentsAllowedAtOnce(t *testing.T) {
+	t.Parallel()
+
+	allowed := []url.Values{
+		withScope("openid profile"),
+		withScope("openid email"),
+		requestWith(url.Values{"scope": {"openid orders:read"}, "resource": {ordersServer}}),
+		requestWith(url.Values{"scope": {"openid billing:read"}, "resource": {billingServer}}),
+	}
+	tests := []struct {
+		name   string
+		stored bool   // whether a Consent is stored before
+		held   string // the statement whose lock the requests wait for
+	}{
+		{name: "first Consent", held: "INSERT INTO consents (subject, client_id, scopes, resource_servers) VALUES ('" + aliceSubject + "', 'rp', '{}', '{}')"},
+		{name: "Consent widened", stored: true, held: "SELECT FROM consents FOR UPDATE"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			handler, databaseURL := newAtOnceHandler(t, len(allowed))
+			if tt.stored {
+				b := &browser{t: t, handler: handler}
+				wantCode(t, b.decide(b.signIn(b.authorize(http.MethodGet, withScope("openid"))), "allow"), "first request, allowed")
+			}
+			browsers := make([]*browser, len(allowed))
+			for i, params := range allowed {
+				b := &browser{t: t, handler: handler}
+				page := parseConsentPage(t, b.signIn(b.authorize(http.MethodGet, params)))
+				wantStartsAgain(t, submitDecision(page, "allow")(b), params, "consent form")
+				browsers[i] = b
+			}
+			// The request that follows the decision stores the Consent.
+			resps := sendAtOnce(t, databaseURL, tt.held, len(allowed), func(i int) response {
+				return browsers[i].authorize(http.MethodGet, allowed[i])
+			})
+			for i, params := range allowed {
+				wantCode(t, resps[i], "request allowed: "+params.Encode())
+				wantCode(t, browsers[i].authorize(http.MethodGet, params), "request sent again: "+params.Encode())
+			}
+		})
+	}
+}
+
 // REQ-OAUTH-23, REQ-CORE-27: the consent page cannot be skipped except by
 // the End-User's own submission of its form, in their browser, for the
 // request it was shown for. Parameters added to the authorization request,

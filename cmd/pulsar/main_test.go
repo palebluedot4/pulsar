@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"maps"
 	"math/big"
@@ -524,13 +525,7 @@ func TestRunConcurrentStartsGenerateOneKey(t *testing.T) {
 			if tt.isolation != "" {
 				databaseURL = withParam(t, databaseURL, "default_transaction_isolation", tt.isolation)
 			}
-			tx, err := connect(t, databaseURL).Begin(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := tx.Exec(t.Context(), "SELECT pg_advisory_xact_lock($1)", signing.GenerationLockID); err != nil {
-				t.Fatal(err)
-			}
+			release := postgrestest.Hold(t, databaseURL, fmt.Sprintf("SELECT pg_advisory_xact_lock(%d)", signing.GenerationLockID))
 
 			env := map[string]string{
 				"PULSAR_ISSUER":       loopbackIssuer,
@@ -538,10 +533,10 @@ func TestRunConcurrentStartsGenerateOneKey(t *testing.T) {
 			}
 			replicas := []*pulsar{start(t, env), start(t, env)}
 			addrs := []string{replicas[0].waitListening(), replicas[1].waitListening()}
-			waitForLockWaiters(t, tx, signing.GenerationLockID, 2)
-			if err := tx.Rollback(t.Context()); err != nil {
-				t.Fatal(err)
-			}
+			// The only lock held, so the one both wait for: goose's is only
+			// ever tried.
+			postgrestest.WaitBlocked(t, postgrestest.Open(t, databaseURL), 2)
+			release()
 
 			var published []jwkSet
 			for i, p := range replicas {
@@ -749,32 +744,6 @@ func holdMigrationLock(t *testing.T, databaseURL string) (unlock func()) {
 		if _, err := conn.Exec(t.Context(), "SELECT pg_advisory_unlock($1)", lock.DefaultLockID); err != nil {
 			t.Fatal(err)
 		}
-	}
-}
-
-// waitForLockWaiters waits, polling through tx, until n sessions in its
-// database wait for the advisory lock id.
-func waitForLockWaiters(t *testing.T, tx pgx.Tx, id int64, n int) {
-	t.Helper()
-	deadline := time.Now().Add(logWait)
-	for {
-		var waiting int
-		// PostgreSQL shows a lock on one bigint key with its high half as
-		// classid, its low half as objid and 1 as objsubid.
-		err := tx.QueryRow(t.Context(), `SELECT count(*) FROM pg_locks
-			WHERE locktype = 'advisory' AND NOT granted
-			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-			AND objsubid = 1 AND ((classid::bigint << 32) | objid::bigint) = $1`, id).Scan(&waiting)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if waiting >= n {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%d sessions wait for advisory lock %#x after %v, want %d", waiting, id, logWait, n)
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
 

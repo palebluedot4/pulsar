@@ -9,7 +9,7 @@ Mutation testing, evals and AI practice have their own surveys
 [evals.md](evals.md), [ai-development.md](ai-development.md)) and are linked
 rather than repeated. #122 took up the missing tests of `internal/login`;
 #125 added `make fuzz` and settled which packages mutation testing covers by
-default, and #129 decides what changes in the tests' database.
+default, and #129 changed the tests' database and the tests of races.
 
 pulsar was read at `452d652`, and what is said and counted of it is of that
 commit unless a later issue is named. The guidance is the documentation shipped
@@ -114,13 +114,13 @@ because time stands still while a query is in flight, which is what the
 tests want, and the hazards met so far are written down where they apply
 (`postgrestest.ResolveHost`). A fake database would lose more.
 
-One hazard is not handled. `startReplica` in
-`internal/signing/rotation_test.go` opens its pool, then loads the keys, and
-registers the cleanup that closes the pool only after that. When loading
-fails, the pool's goroutine outlives the bubble and `synctest` panics with
+One hazard was not handled until #129. `startReplica` in
+`internal/signing/rotation_test.go` opened its pool, then loaded the keys, and
+registered the cleanup that closes the pool only after that. When loading
+failed, the pool's goroutine outlived the bubble and `synctest` panicked with
 "deadlock: main bubble goroutine has exited but blocked goroutines remain".
-That ends the test binary, hides the real error among goroutine dumps, and
-leaves the other tests' databases behind. It happened twice in the runs
+That ended the test binary, hid the real error among goroutine dumps, and
+left the other tests' databases behind. It happened twice in the runs
 below.
 
 **`-count=1`** is right, and is Go's "idiomatic way to disable test caching
@@ -171,7 +171,7 @@ leaves its database. Runs that passed left none, but the server held 4,341
 `pulsar_test_` databases, 33 GB, 4,090 of them from 2026-11-10 and
 2026-11-11, the days `docs/mutation-testing.md` records its runs, which is
 the likely cause. `docs/harness.md` explains how to list and drop them by
-hand.
+hand. Since #129 a run drops those over a day old, by the time in their names.
 
 ## Concurrency and failure
 
@@ -182,7 +182,8 @@ uses two:
    token or client assertion; exactly one may succeed. Dex makes 100
    updates of one refresh token at once and checks that none is lost
    ([`transactions.go`](https://github.com/dexidp/dex/blob/v2.46.1/storage/conformance/transactions.go)).
-   It passes by luck if the requests never overlap.
+   It passes by luck if the requests never overlap, so since #129 a lock
+   holds pulsar's eight until all of them wait for it.
 2. **Force the order.** `serveWhileLocked` holds a row in the test's own
    transaction, waits until PostgreSQL reports a backend waiting on a lock,
    then commits. This one is deterministic. No equivalent was seen in the
@@ -370,11 +371,12 @@ the Stop hook would change this.
    accepts that parameter only for pools and `postgrestest` also opens plain
    connections with the same URL. CI needs no change at four CPUs.
 3. **Register `pool.Close` before loading the keys** in `startReplica`, so
-   that a failure is reported as one.
+   that a failure is reported as one. Done in #129.
 4. **Drop stale test databases.** `postgrestest` could drop `pulsar_test_`
    databases older than a day when it takes the template lock, without
    `FORCE`, so that one in use is left alone. Clear the present 33 GB by
-   hand first.
+   hand first. #129 does this for databases named since, which say when they
+   were created.
 5. **Add `make fuzz`**, which runs the three targets in turn for a bounded
    time, a minute each by default. Run it by hand when the code they reach
    changes and before a release, and commit any input it finds. No scheduled

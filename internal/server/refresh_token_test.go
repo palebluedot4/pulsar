@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -601,16 +600,11 @@ func TestRefreshTokenConcurrentRedemption(t *testing.T) {
 	t.Parallel()
 
 	const requests = 8
-	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
+	handler, databaseURL := newAtOnceHandler(t, requests)
 	first := rpNoPKCE.offlineTokens(t, handler, "", nil)
-	resps := make([]response, requests)
-	var wg sync.WaitGroup
-	for i := range requests {
-		wg.Go(func() {
-			resps[i] = rpNoPKCE.refresh(t, handler, first.RefreshToken, "")
-		})
-	}
-	wg.Wait()
+	resps := sendAtOnce(t, databaseURL, "SELECT FROM refresh_token_families FOR NO KEY UPDATE", requests, func(int) response {
+		return rpNoPKCE.refresh(t, handler, first.RefreshToken, "")
+	})
 	counts := map[int]int{}
 	var won tokenResponse
 	for _, r := range resps {
