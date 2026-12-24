@@ -3,8 +3,12 @@
 Surveyed 2026-11-05, rechecked 2026-12-23, from source code and official
 documentation at each project's latest release on the second date: Keycloak
 26.8.4, Ory Hydra v26.2.0, Dex v2.46.1, Zitadel v4.23.2, Authelia v4.39.28,
-node `oidc-provider` v9.16.3 and `luikyv/go-oidc` v0.25.0. Anything not
-confirmed is marked **UNVERIFIED**.
+node `oidc-provider` v9.16.3 and `luikyv/go-oidc` v0.25.0. It asks where
+providers keep the private key, what generates it and what rotates it;
+[ADR 0003](../adr/0003-signing-keys-generated-and-stored-encrypted.md) is the
+decision. Which algorithms to sign with, post-quantum ones included, is in
+[signing algorithms](signing-algorithms.md). Anything not confirmed is marked
+**UNVERIFIED**.
 
 ## What providers do
 
@@ -24,12 +28,14 @@ Server Administration Guide, "Managing realm keys"; Hydra
 <https://www.ory.com/docs/hydra/jwks>; Dex `storage/sql/crud.go`,
 `server/signer/rotation.go`, `cmd/dex/serve.go`,
 <https://dexidp.io/docs/configuration/tokens/>; Zitadel
-`internal/command/command.go`, `internal/crypto/aes.go` (`EncryptAES`),
-`cmd/defaults.yaml`,
+`internal/command/command.go`,
+[`internal/crypto/aes.go`](https://github.com/zitadel/zitadel/blob/v4.23.2/internal/crypto/aes.go)
+(`EncryptAES`), `cmd/defaults.yaml`,
 <https://zitadel.com/docs/guides/integrate/login/oidc/webkeys>;
 Authelia's OpenID Connect provider configuration,
 `identity_providers.oidc.jwks`; oidc-provider
-`lib/helpers/initialize_keystore.js`, `docs/README.md`; luikyv/go-oidc
+`lib/helpers/initialize_keystore.js`, `docs/README.md`;
+[luikyv/go-oidc](https://github.com/luikyv/go-oidc/tree/v0.25.0)
 `provider.WithSigner` and `JWKSFunc`.
 
 Managed services: Auth0 rotation is customer-initiated, with the next key
@@ -76,18 +82,12 @@ pulsar's design, keys generated on first start, sealed with AES-256-GCM and
 rotated by a command (ADR 0003), stays within this practice. Dex's
 six-hour automatic rotation is the exception, not the norm.
 
-## Rechecked 2026-12-23
+Loading keys from files was rejected: pulsar would then need a way to
+distribute and rotate those files across replicas (ADR 0003).
 
-- Zitadel's encryption mode: **UNVERIFIED** -> AES-CFB, in
-  [`internal/crypto/aes.go`](https://github.com/zitadel/zitadel/blob/v4.23.2/internal/crypto/aes.go).
-- `luikyv/go-oidc`'s signer: a `crypto.Signer` -> [a function the host
-  supplies](https://github.com/luikyv/go-oidc/tree/v0.25.0).
-- NIST SP 800-57 Part 1: Rev. 5 -> Rev. 5, with a [draft of Rev.
-  6](https://csrc.nist.gov/pubs/sp/800/57/pt1/r6/ipd).
-- Versions: Keycloak 26.8.1 -> 26.8.4, Zitadel v4.20.1 -> v4.23.2,
-  `oidc-provider` v9.13.3 -> v9.16.3.
+## What would change this
 
-Confirmed unchanged: where each product keeps its keys, what generates and
-what rotates them, Auth0's and Okta's practice, and the KMS algorithm and
-quota. Cognito's schedule remains **UNVERIFIED**. Post-quantum keys are in
-[signing algorithms](signing-algorithms.md).
+- A deployment that must keep private keys in a KMS or an HSM. pulsar signs
+  through `crypto.Signer`, so its callers would not change (ADR 0003).
+- A deployment held to OWASP ASVS level 2, which asks for a longer key; see
+  [signing-algorithms.md](signing-algorithms.md).

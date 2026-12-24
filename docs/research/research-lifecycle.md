@@ -1,32 +1,21 @@
 # How long a survey lives: keeping, trimming, deleting and rechecking
 
-Surveyed 2026-12-23. `docs/research/` has grown past what one maintainer can
-keep current: rechecking its older surveys on this date took more than ten
+Surveyed 2026-12-23. `docs/research/` had grown past what one maintainer can
+keep current: rechecking its older surveys on that date took more than ten
 agents. This asks which surveys to keep, how much of each, what to do with the
 rest, and when to check one again. What stale documents cost agents is surveyed
 in [ai-development.md](ai-development.md) ("Studies of context files and
-harnesses"). #124 commits the surveys whole, #125 wrote the rules for them in
-`.claude/rules/research.md`, and #131 trims them. Sources were read on 2026-12-23, those on GitHub at the
-commit in their link. Anything not confirmed is marked **UNVERIFIED**.
+harnesses"). #124 committed the surveys whole, #125 wrote the rules for them in
+`.claude/rules/research.md`, and #131 trimmed them. Sources were read on
+2026-12-23, those on GitHub at the commit in their link. Anything not confirmed
+is marked **UNVERIFIED**.
 
 ## What pulsar has
 
-Counted in the working tree on 2026-12-23 at 23:22 (UTC+8), with that day's
-uncommitted surveys and before this file; more were being written.
-
-| Measure                                                |                            Count |
-| ------------------------------------------------------ | -------------------------------: |
-| Surveys                                                |          33, of which 9 were new |
-| Lines                                                  |        11,787, about 1 MB in all |
-| Longer than 300 lines                                  | 17, holding 8,687 of those lines |
-| Lines in "Rechecked", "Added" and "Corrected" sections |                              982 |
-| Named by a file outside `docs/research/`               |                               21 |
-| Not named outside, among the 24 older surveys          |                                3 |
-| Links from outside to a section of a survey            |                               18 |
-
-The three are `oidc.md`, `readme-conventions.md` and
-`unverified-recheck.md`. All links between documents resolve, but no gate
-checks that: markdownlint's MD051 looks only within one document.
+On 2026-12-23, before the trim, there were 33 surveys of 11,787 lines in all.
+Of these, 17 were longer than 300 lines, and 982 lines were in "Rechecked",
+"Added" and "Corrected" sections. A file outside `docs/research/` named 21 of
+the surveys, and 18 links led to a section of one.
 
 ## What others do
 
@@ -136,7 +125,7 @@ agents moves too fast to be worth watching: check it when a control changes.
 
 ## What this means for pulsar
 
-A recommendation for the maintainer, not a decision.
+Rules 1 to 3 are in force in `.claude/rules/research.md`, since #125.
 
 **1. A survey's citations are its status,** not a field to maintain:
 
@@ -166,25 +155,19 @@ written or edited (<https://code.claude.com/docs/en/memory>). It holds rules
 where it differs from the code or an ADR, they win.
 
 **5. One `repocheck` rule:** a `docs/research/` path named in a tracked file
-must exist, and so must the heading a link to it names. Trimming and
-deleting are what break the 18 links into sections. `git grep` finds the
-spent ones.
+must exist, and so must the heading a link to it names, since trimming and
+deleting are what break links into sections. #125 added it. `git grep` finds
+the spent surveys.
 
-**6. The order matters once.** Commit the surveys of 2026-12-23 whole, then
-trim in later commits, or the full text is never in history to recover. Trim
-each when its topic is next touched:
-[Diátaxis](https://diataxis.fr/how-to-use-diataxis/) too advises small
-steps.
+**6. The order matters once.** The surveys of 2026-12-23 were committed whole
+and trimmed in later commits, or the full text would never have been in
+history to recover.
 
-**`docs/harness.md` by the same scheme.** Its controls are in force; its
-changelog, 310 of 813 lines when counted, is spent. It does not quite repeat
-the commit messages: of the 47 commits that wrote it, five have no body. But
-all of it, bar the entry #121 has since added, is in the file at tag
-`v0.1.0`. Move what is in force and stated nowhere
-else to its control or "Versions", replace each "(Changelog)" with an issue,
-pull request or commit, link the tagged file once, and delete the section.
-The pull request then explains a change, and the control's Evidence names
-it.
+**`docs/harness.md` went by the same scheme.** Its controls are in force; its
+changelog, 310 of 813 lines when counted, was spent. #125 moved what was in
+force and stated nowhere else to its control or "Versions", named an issue,
+pull request or commit instead, and linked the last version that had the
+changelog.
 
 **Do not build** front matter, an index, an `archive/` directory (agents
 would still search it), expiry dates, a scheduled agent or a length gate.
