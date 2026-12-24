@@ -250,9 +250,11 @@ func TestAttemptWaitsForAnother(t *testing.T) {
 		want          int // attempts counted once both have ended
 	}{
 		{
+			// Its next_attempt is long past, since the server's clock may be
+			// ahead of this host's, by which Attempt compares it.
 			name:   "the first",
 			before: "DELETE FROM login_attempts WHERE target = $1",
-			other:  "INSERT INTO login_attempts (target, attempts, next_attempt, delete_after) VALUES ($1, 1, now(), now() + interval '1 day')",
+			other:  "INSERT INTO login_attempts (target, attempts, next_attempt, delete_after) VALUES ($1, 1, now() - interval '1 hour', now() + interval '1 day')",
 			want:   2,
 		},
 		{name: "one more", other: "UPDATE login_attempts SET attempts = attempts + 1 WHERE target = $1", want: 3},
