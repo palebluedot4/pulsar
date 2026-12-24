@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -329,12 +330,9 @@ func TestTokenCodeReuseWaitsForRedemptionInProgress(t *testing.T) {
 }
 
 // serveWhileLocked serves req on its own goroutine while tx, the test's
-// transaction in progress, holds locks the request must wait for. Once a
-// backend of the test's database waits on a lock, it commits tx, and
-// returns the response. It fails the test if the request finishes first,
-// or does not wait within 10 seconds. The wait is on the real clock, not
-// in a testing/synctest bubble, since what the request waits on is
-// PostgreSQL, which a bubble cannot tell from a goroutine still running.
+// transaction in progress, holds locks the request must wait for. Once it
+// waits for one, serveWhileLocked commits tx, and returns the response. It
+// fails the test if the request does not wait.
 func serveWhileLocked(t *testing.T, pool *pgxpool.Pool, handler http.Handler, req *http.Request, tx pgx.Tx) response {
 	t.Helper()
 	// The request is served on its own goroutine, which must not fail the
@@ -345,24 +343,8 @@ func serveWhileLocked(t *testing.T, pool *pgxpool.Pool, handler http.Handler, re
 		handler.ServeHTTP(rec, req)
 		done <- rec
 	}()
-	ctx := t.Context()
-	deadline := time.Now().Add(10 * time.Second)
-	for waiting := false; !waiting; {
-		select {
-		case rec := <-done:
-			t.Fatalf("%s %s finished while the test's transaction was in progress, want it to wait; body %q", req.Method, req.URL.Path, rec.Body)
-		default:
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%s %s did not wait on a lock within 10s", req.Method, req.URL.Path)
-		}
-		err := pool.QueryRow(ctx, "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')").Scan(&waiting)
-		if err != nil {
-			t.Fatalf("looking for a backend waiting on a lock: %v", err)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if err := tx.Commit(ctx); err != nil {
+	postgrestest.WaitBlocked(t, pool, 1)
+	if err := tx.Commit(t.Context()); err != nil {
 		t.Fatalf("Commit() error = %v", err)
 	}
 	rec := <-done
@@ -392,6 +374,42 @@ func TestTokenCodeReuseRevokesOnlyItsTokens(t *testing.T) {
 	}
 }
 
+// newAtOnceHandler returns a handler as [newFlowHandler] does, and the URL
+// of its database, to which it opens enough connections for each of n
+// requests that [sendAtOnce] sends to wait for a lock on one of its own.
+func newAtOnceHandler(t *testing.T, n int) (handler http.Handler, databaseURL string) {
+	t.Helper()
+	databaseURL = postgrestest.NewDatabase(t)
+	u, err := url.Parse(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("pool_max_conns", strconv.Itoa(n))
+	u.RawQuery = q.Encode()
+	return newFlowHandler(t, postgrestest.Open(t, u.String())), databaseURL
+}
+
+// sendAtOnce sends the n requests that send sends, given 0 to n-1, each on
+// a goroutine of its own, and returns their responses. A transaction that
+// ran statement holds a lock that every one of them needs, until all of
+// them wait for it: each has then done all it does before that point, and
+// none anything after it. The transaction is rolled back, so that statement
+// may insert the row the requests race to insert.
+func sendAtOnce(t *testing.T, databaseURL, statement string, n int, send func(i int) response) []response {
+	t.Helper()
+	release := postgrestest.Hold(t, databaseURL, statement)
+	resps := make([]response, n)
+	var wg sync.WaitGroup
+	for i := range resps {
+		wg.Go(func() { resps[i] = send(i) })
+	}
+	postgrestest.WaitBlocked(t, postgrestest.Open(t, databaseURL), n)
+	release()
+	wg.Wait()
+	return resps
+}
+
 // REQ-OAUTH-16, REQ-OAUTH-29: of token requests that redeem one code at
 // once, at most one succeeds, and the others revoke the access token it
 // issued, whichever order they commit in.
@@ -399,16 +417,11 @@ func TestTokenConcurrentRedemption(t *testing.T) {
 	t.Parallel()
 
 	const requests = 8
-	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
+	handler, databaseURL := newAtOnceHandler(t, requests)
 	form := codeForm(code(t, handler, withScope("openid")))
-	resps := make([]response, requests)
-	var wg sync.WaitGroup
-	for i := range requests {
-		wg.Go(func() {
-			resps[i] = tokenRequest(t, handler, "rp", rpSecret, form)
-		})
-	}
-	wg.Wait()
+	resps := sendAtOnce(t, databaseURL, "SELECT FROM authorization_codes FOR UPDATE", requests, func(int) response {
+		return tokenRequest(t, handler, "rp", rpSecret, form)
+	})
 	counts := map[int]int{}
 	var accessToken string
 	for _, r := range resps {
