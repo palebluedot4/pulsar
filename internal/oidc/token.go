@@ -242,7 +242,8 @@ func (p *Provider) exchangeCode(r *http.Request, params url.Values) (*tokenRespo
 // private_key_jwt; or, if it uses none, identifies a public Client by its
 // client_id. A Client registered for another method fails, so that a
 // weaker one cannot stand in for it. It logs every failure that gets
-// invalid_client, under the method the request tried.
+// invalid_client, under the method the request tried, with the registered
+// Client its credentials name, or else the client_id in its body.
 func (p *Provider) authenticateClient(r *http.Request, params url.Values) (*registry.Client, *tokenError) {
 	// An Authorization header of any scheme is an attempt to authenticate
 	// by it, and an assertion parameter, even alone, one to authenticate by
