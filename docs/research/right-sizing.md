@@ -13,8 +13,8 @@ could not be checked against its original is marked **UNVERIFIED**.
 - Most of the principles are already the model's default. Without the skill,
   Opus 5.6 kept to one database, rejected heavier options and named later
   triggers for complexity. Listing them would add words, not behavior.
-- One idea was missing from the replies: **how hard the decision is to
-  reverse**. It was added to the skill, and the replies changed.
+- One idea was rarely stated in the replies: **how hard the decision is to
+  reverse**. The skill now asks for it, and every reply gives it.
 - Guidance on writing skills favors removal: say only what the model would
   not do, in plain words, once.
 
@@ -31,11 +31,14 @@ the rewrite, 0.2.0 the rewrite.
 | ------------------------------------------------- | ------------: | ---------: | ---------: |
 | Rejects a heavier or lighter option with a reason |         24/24 |      12/12 |      12/12 |
 | Says what would change the decision               |         24/24 |      12/12 |      12/12 |
-| Says which part of it is hard or easy to undo     |          0/24 |       0/12 |      12/12 |
+| Says outright which part is hard or easy to undo  |          0/24 |       1/12 |      12/12 |
 
 The first row is the `right-sized` grader; the others are one reader's
-count, not a grader's. Without the skill the model does name lock-in, but as
-a reason against an option it rejects, not as a property of its own choice.
+count, not a grader's. The last counts the statement, not the knowledge:
+every reply to `events-large`, with or without the skill, warned that adding
+partitions later remaps keys, and only 0.2.0 went on to call that hard to
+undo. Without the skill the model also names lock-in, as a reason against an
+option it rejects.
 
 ## The principles, at their sources
 
@@ -145,8 +148,8 @@ the skill is about choosing, not about how much to put in a design.
 **Would it change the model?** Probably, in two ways. It could size the work:
 a library behind one interface needs less research than a data store or an
 identity provider. And it could change the answer: name what is hard to undo,
-and prefer the option that keeps a way out when two fit equally. No reply
-without the skill, or with 0.1.0, named it.
+and prefer the option that keeps a way out when two fit equally. Without
+the skill no reply said so outright, and with 0.1.0 one of twelve did.
 
 ### Last responsible moment
 
