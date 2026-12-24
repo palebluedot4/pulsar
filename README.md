@@ -22,10 +22,10 @@ is quoted under IDs, and a test cites the IDs it proves.
   [recorded run](conformance/README.md#results) had none. Some modules leave a
   page for a person to judge, which no one has done. This is not an OpenID
   certification.
-- **Requirements.** Each clause in
-  [docs/requirements/](docs/requirements/README.md) is quoted under an ID,
-  and the gate fails on an ID no test cites. Where pulsar departs from one,
-  the entry says so and why. Not every specification was read statement by
+- **Requirements.** Each entry in
+  [docs/requirements/](docs/requirements/README.md) quotes a clause under an
+  ID, and the gate fails on an ID no test cites. Where pulsar departs from
+  one, the entry says so and why. Not every specification was read statement by
   statement; that document says which were.
 - **Mutation testing** of security-critical packages, with every mutant that
   lived classed by reading the code:

@@ -59,7 +59,7 @@ type logoutRequest struct {
 //
 // A Client sends the End-User here from its own site, so the endpoint, like
 // the authorization endpoint, refuses no cross-origin request: it ends
-// nothing itself. A request a Client sends by POST from its own site
+// nothing itself. A request a Client sends by POST from another site
 // arrives without the SameSite=Lax Login Session cookie, so the page it
 // gets names no End-User, and is shown for whoever is signed in when it is
 // answered.

@@ -10,6 +10,10 @@ is the only major version it supports, because it is the only one its tests,
 the conformance suite and the examples run on. pulsar does not check the
 server's version.
 
+A database or a `client_secret_hash` made for `v0.1.0` does not work with a
+later version: one migration has replaced that version's, and the hash has
+another form. Start with an empty database, and make new Client secrets.
+
 It serves at once, and meanwhile applies its migrations and loads its
 signing keys, generating the first one if the database holds none.
 
@@ -90,8 +94,8 @@ on the same host.
 
 pulsar logs to standard output, one JSON object a line, with `time`, `level`
 and `msg`. `msg` is constant for each kind of line but those `net/http` writes,
-so lines can be counted by it, and what varies is in the other members. What stops pulsar is printed on
-standard error, as text.
+so lines can be counted by it, and what varies is in the other members. What
+stops pulsar is printed on standard error, as text.
 
 **Security events.** Each is logged once it has happened: a change that
 PostgreSQL did not record is logged as an error instead.
@@ -102,7 +106,7 @@ PostgreSQL did not record is logged as an error instead.
 | `refresh token reused`         | `WARN`  | A Client sent a refresh token it had redeemed, of a Refresh Token Family still in force, which is now revoked                                 | `client_id`, `subject`                                |
 | `client authentication failed` | `WARN`  | A request to the token or revocation endpoint got `invalid_client`                                                                            | `client_id`, `auth_method`, `endpoint`                |
 | `login failed`                 | `WARN`  | The password was wrong, or no End-User has the username                                                                                       | `subject`                                             |
-| `login throttled`              | `WARN`  | A login came too soon after others that failed, and its password was not checked                                                              | `subject`, `wait_seconds`                             |
+| `login throttled`              | `WARN`  | A login came too soon after five or more without a success; its password was not checked                                                      | `subject`, `wait_seconds`                             |
 | `cross-origin form refused`    | `WARN`  | A page of another origin submitted the login, consent or logout form                                                                          | `path`                                                |
 | `login succeeded`              | `INFO`  | A Login Session started                                                                                                                       | `subject`                                             |
 | `logged out`                   | `INFO`  | The End-User confirmed a logout, and their Login Session ended                                                                                | `subject`                                             |
@@ -120,9 +124,9 @@ the first can also mean that someone tried the code without its verifier. It is
 logged for each replay until the code's record is deleted.
 
 - `client_id` is the registered Client that the request's credentials name, or
-  else the `client_id` in its body. It is left out if neither names one, which
-  includes credentials that cannot be read, an assertion without its type, and
-  an assertion beside another method.
+  else the `client_id` in its body. It is left out if neither names one.
+  Credentials that cannot be read, an assertion without its type, and an
+  assertion beside another method name none.
 - `subject` is the End-User's Subject, never the username. It is left out of
   `login failed` and `login throttled` if no End-User has the username, of
   `tokens issued` for a machine Client, and of `consent denied` if no one was
@@ -180,8 +184,6 @@ So, provided every replica reloads on time and Clients honor
 `Cache-Control`, every replica, and every JWK Set a Client has cached, has
 the new key before it signs anything.
 
-- Run it only once every replica runs a version of pulsar with this
-  schedule, since an earlier one signs with a new key at once.
 - Run it on a host whose clock agrees with the replicas'.
 - It refuses a database pulsar has never started against, and a
   `PULSAR_SECRET` other than the one the keys are stored under.
@@ -244,10 +246,9 @@ output: give `client_secret` to the Client and copy `client_secret_hash`
 into the registry.
 
 The hash is a plain SHA-256, which protects a secret only because the secret
-cannot be guessed. So pulsar accepts no secret of another form than the
-command's, 43 characters of base64url that hold 32 bytes: a Client that sends
-one gets `invalid_client`, even if its hash is in the registry. pulsar
-cannot tell whether the 32 bytes are random, so do not make one by hand
+cannot be guessed. So pulsar accepts only a secret of the command's form
+([behavior.md](behavior.md#token-endpoint)). It cannot tell whether the 32
+bytes are random, so do not make one by hand
 ([ADR 0008](adr/0008-client-secrets-hashed-with-sha-256.md)).
 
 ## Hashing a password

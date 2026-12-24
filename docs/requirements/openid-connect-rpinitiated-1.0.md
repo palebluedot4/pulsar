@@ -11,7 +11,7 @@ other RPs has no one to notify, and `sid` is neither issued nor read.
 - REQ-LOGOUT-1 (§2): "OpenID Providers MUST support the use of the HTTP
   GET and POST methods defined in [...] at the Logout Endpoint."
 
-  A POST a Client sends from its own site arrives without the SameSite=Lax
+  A POST sent from another site arrives without the SameSite=Lax
   Login Session cookie, so its confirmation page names no End-User, and is
   answered for whoever is signed in then. The confirmation form carries the
   request in its body, so no URL pulsar sends the browser to holds the

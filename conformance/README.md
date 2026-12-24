@@ -58,7 +58,7 @@ changes the `redirect_uris` and `post_logout_redirect_uris` in
 
 The runner fails a run when a condition fails or warns without a matching
 entry, when a module is skipped without one, and also when an entry
-matches nothing, so no file can go stale. Each entry is an object in the
+matches nothing, so an entry no plan needs cannot stay. Each entry is an object in the
 suite's own format, with a `comment` giving its reason. `make conformance`
 refuses an entry without one, a failure or warning entry whose
 `expected-result` is not the one its file is named for, and a skip entry

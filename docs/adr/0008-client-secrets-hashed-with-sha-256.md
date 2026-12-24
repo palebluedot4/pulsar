@@ -3,10 +3,10 @@
 The registry holds a Client secret as its SHA-256 hash, without a salt, and
 an End-User's password as an Argon2id hash. This supersedes the part of
 [ADR 0001](0001-clients-and-end-users-from-a-static-file.md) that had one
-hashing scheme serve both, and the part of
+hashing scheme serve both, the part of
 [ADR 0005](0005-logins-throttled-per-end-user-by-delay.md) that had Client
-secrets share the cap on verifications with logins, and accepted one made
-elsewhere.
+secrets share the cap on verifications with logins, and what both said of
+accepting a secret made elsewhere.
 
 A slow hash makes each guess at a password that a person chose cost more. A
 Client secret from `pulsar client-secret` is 256 random bits, so there is

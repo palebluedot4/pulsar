@@ -18,7 +18,7 @@ Where it differs from the code or an ADR, they win. Why these rules:
   the evidence the decision rests on, with sources, versions and dates; the
   alternatives rejected, a line each; and what would change the answer. Git
   keeps the rest, so the full text is committed before it is trimmed.
-  #131 trims those that something cited before this rule did.
+  #131 trimmed those that something cited before this rule did.
 - **An ADR states its reasons itself** and is not edited when a survey
   changes. A survey may be corrected; if that defeats a reason, a new ADR
   supersedes the old one.
