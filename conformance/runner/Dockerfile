@@ -1,5 +1,5 @@
 # The conformance suite's CI runner, scripts/run-test-plan.py, with the two
-# modules it imports, at the commit that release-v5.3.5 tags. Each file is
+# modules it imports, at the commit that release-v5.3.6 tags. Each file is
 # verified against its sha256, and each Python package, with every one of
 # its dependencies, against the hash in requirements.txt.
 #
@@ -12,7 +12,7 @@ FROM python:3.13.18-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a9
 COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r /tmp/requirements.txt
 
-ARG SUITE_SCRIPTS=https://gitlab.com/openid/conformance-suite/-/raw/246b2c14b8562012b02d0ac462d667fe49e1a937/scripts
+ARG SUITE_SCRIPTS=https://gitlab.com/openid/conformance-suite/-/raw/20a8e959e9502c3a48a04c895b06f17afcf9c02e/scripts
 ADD --checksum=sha256:30bffed4f9796701eeb0d78a853010a9fdc16aad7e10a054a14f12bf19b4ef25 ${SUITE_SCRIPTS}/run-test-plan.py /suite/
 ADD --checksum=sha256:660214cc6ca9b3c09297f61908a575db7b1552e8f44eecd5740d1c27fa2cfca8 ${SUITE_SCRIPTS}/conformance.py /suite/
 ADD --checksum=sha256:2b00870b2dc46f1d44d047c715c0ef6978f24ece97a4a9d3b48ceeea8d01830f ${SUITE_SCRIPTS}/test_plan_parser.py /suite/

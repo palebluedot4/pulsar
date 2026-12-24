@@ -7,7 +7,7 @@ against pulsar. The Makefile target says how a run proceeds;
 
 | File                     | Contents                                                                                                                                                                                                      |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `compose.yaml`           | pulsar, its PostgreSQL, the suite's prebuilt images at `release-v5.3.5`, and the suite's CI runner                                                                                                            |
+| `compose.yaml`           | pulsar, its PostgreSQL, the suite's prebuilt images at `release-v5.3.6`, and the suite's CI runner                                                                                                            |
 | `config-op.json`         | The suite's configuration for `oidcc-config-certification-test-plan`                                                                                                                                          |
 | `config-basic.json`      | The suite's configuration for `oidcc-basic-certification-test-plan`: its Clients' credentials, and the browser automation that signs the End-User in and consents                                             |
 | `config-formpost.json`   | The same for `oidcc-formpost-basic-certification-test-plan`, whose browser automation also passes pulsar's form-post page                                                                                     |
@@ -27,7 +27,7 @@ text in the three configurations, as the suite sends them, and as hashes in
 Client's secret, since pulsar accepts no other form. The logout plan's
 `oidcc-rp-initiated-logout-bad-id-token-hint` signs an HS256 hint with
 `conformance-client`'s, and the suite refuses a secret shorter than 32 bytes
-for that (`GenerateJWKsFromClientSecret` at `release-v5.3.5`).
+for that (`GenerateJWKsFromClientSecret` at `release-v5.3.6`).
 
 `runner/run.sh` runs the Config OP plan, then the Basic OP plan, then the
 Form Post Basic plan, the last two with the variants
@@ -46,7 +46,7 @@ browser automation:
 pulsar's form-post page is at its authorization endpoint, which the
 consent task matches, so that task's click is optional. The suite's
 browser automation is HtmlUnit with JavaScript on
-(`frontchannel/BrowserControl.java` at `release-v5.3.5`), so the page's
+(`frontchannel/BrowserControl.java` at `release-v5.3.6`), so the page's
 script submits the form; a further task only waits until the browser
 reaches the callback, and never clicks the page's button, which would
 submit it a second time. The registered redirect URI and post-logout
@@ -131,7 +131,7 @@ the expected-results files names the logout plan.
 
 Each plan signs an End-User in through the suite's browser automation,
 which fills in the login and consent pages and confirms the logout. Some of
-pulsar's behavior no plan in `release-v5.3.5` reaches; only pulsar's own
+pulsar's behavior no plan in `release-v5.3.6` reaches; only pulsar's own
 tests check it:
 
 - **Form post.** The Form Post Basic plan does not check
