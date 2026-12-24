@@ -86,6 +86,64 @@ it. pulsar's checks against cross-site form submissions rely on it in a browser
 that sends no `Sec-Fetch-Site`, since they cannot then tell `http` from `https`
 on the same host.
 
+## Logs
+
+pulsar logs to standard output, one JSON object a line, with `time`, `level`
+and `msg`. `msg` is constant for each kind of line, so lines can be counted by
+it, and what varies is in the other members. What stops pulsar is printed on
+standard error, as text.
+
+**Security events.** Each is logged once it has happened: a change that
+PostgreSQL did not record is logged as an error instead.
+
+| `msg`                          | `level` | When                                                                                                                                          | Other members                                         |
+| ------------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `authorization code replayed`  | `WARN`  | A Client sent a code it had redeemed, with the code's own parameters; every token issued from the code is revoked                             | `client_id`, `subject`                                |
+| `refresh token reused`         | `WARN`  | A Client sent a refresh token it had redeemed; the Refresh Token Family is revoked                                                            | `client_id`, `subject`                                |
+| `client authentication failed` | `WARN`  | A request to the token or revocation endpoint got `invalid_client`                                                                            | `client_id`, `auth_method`, `endpoint`                |
+| `login failed`                 | `WARN`  | The password was wrong, or no End-User has the username                                                                                       | `subject`                                             |
+| `login throttled`              | `WARN`  | A login came too soon after others that failed, and its password was not checked                                                              | `subject`, `wait_seconds`                             |
+| `cross-origin form refused`    | `WARN`  | Another site submitted the login, consent or logout form                                                                                      | `path`                                                |
+| `login succeeded`              | `INFO`  | A Login Session started                                                                                                                       | `subject`                                             |
+| `logged out`                   | `INFO`  | The End-User confirmed a logout, and their Login Session ended                                                                                | `subject`                                             |
+| `consent allowed`              | `INFO`  | The End-User allowed a request on the consent page; a request that an earlier Consent covers logs nothing                                     | `client_id`, `subject`, `scopes`                      |
+| `consent denied`               | `INFO`  | A request was denied on the consent page                                                                                                      | `client_id`, `subject`, `scopes`                      |
+| `tokens issued`                | `INFO`  | The token endpoint issued an access token, and what the grant gives with it                                                                   | `grant_type`, `client_id`, `subject`, `scopes`, `jti` |
+| `access token revoked`         | `INFO`  | A Client revoked an access token that was not yet revoked                                                                                     | `client_id`, `subject`, `scopes`, `jti`               |
+| `refresh token revoked`        | `INFO`  | A Client revoked a refresh token, and with it a Refresh Token Family that was not yet revoked                                                 | `client_id`, `subject`, `scopes`                      |
+| `signing key changed`          | `INFO`  | At a reload, this replica signs with another key than at the one before; the key took over up to a minute earlier, when its time to sign came | `kid`                                                 |
+
+The first two can mean that a code or a refresh token was stolen. A Client
+that sends a request again, because it never got the answer, causes them too.
+
+- `client_id` is left out if the request named no registered Client.
+- `subject` is the End-User's Subject, never the username. It is left out of
+  `login failed` and `login throttled` if no End-User has the username, of
+  `tokens issued` for a machine Client, and of `consent denied` if no one was
+  signed in any more. There it is whoever was signed in when the answer came.
+- `auth_method` is the method the request tried, as the registry names it:
+  `client_secret_basic` for an `Authorization` header of any scheme,
+  `private_key_jwt` for an assertion, even beside another method, and `none`
+  for a request without credentials.
+- `scopes` and `jti` are the access token's, but for a consent, whose
+  `scopes` are those the page asked about, and `refresh token revoked`, whose
+  `scopes` are the family's.
+
+**Other lines.** At `INFO`: `listening`, `migrated`, `signing keys loaded`, with
+the `kid` pulsar starts signing with, `shutting down`, and, from
+`pulsar keys rotate`, `signing key stored`. At `ERROR`: what failed for a reason
+of pulsar's own while it served a request, reloaded the signing keys or ran the
+periodic deletion, with an `error`; and what `net/http` reports of a
+connection, in `msg`.
+
+**What is not logged.** No line holds a code, a token, a password, a Client
+secret or assertion, a cookie, a `code_verifier`, a `state`, a `nonce`, or a
+username as typed, which may be a password typed into the wrong field. pulsar
+keeps no access log. A proxy in front of it that does should leave out every
+query: the authorization endpoint and the login and consent pages have `state`
+and `nonce` in theirs, and the logout endpoint an ID token. So should a
+Client's proxy at its redirect URIs, whose query holds the code.
+
 ## Rotating the signing key
 
 Rotate the signing key at least once a year. NIST SP 800-57 Part 1 gives a
