@@ -499,9 +499,8 @@ const staleAfter = 24 * time.Hour
 
 // dropStaleTimeout bounds dropStale, which runs under the template lock:
 // every other test binary waiting for the lock must get it within
-// setupTimeout. What is not dropped in time is left for the next run. It is
-// a variable for the test of dropStale alone.
-var dropStaleTimeout = 2 * time.Second
+// setupTimeout. What is not dropped in time is left for the next run.
+const dropStaleTimeout = 2 * time.Second
 
 // dropStale drops the tests' databases on conn's server that were created
 // more than staleAfter ago and that nothing is connected to. It only tidies
