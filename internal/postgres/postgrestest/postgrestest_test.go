@@ -99,9 +99,6 @@ func TestNewDatabaseDropsStale(t *testing.T) {
 	t.Parallel()
 
 	if os.Getenv(childEnv) == "1" {
-		// A busy server may take longer than the time allowed to drop even
-		// one database, which is no failure in any other run.
-		postgrestest.SetDropStaleTimeout(30 * time.Second)
 		postgrestest.NewDatabase(t)
 		return
 	}
@@ -174,16 +171,25 @@ func TestNewDatabaseDropsStale(t *testing.T) {
 	}
 	exec(fmt.Sprintf("SELECT pg_advisory_unlock(%d)", postgrestest.TemplateLockID))
 
-	if out, err := runChild(t, "TestNewDatabaseDropsStale", serverURL); err != nil {
-		t.Errorf("NewDatabase() beside a stale database that cannot be dropped: test failed: %v\n%s", err, out)
-	}
-	got := map[string]bool{}
-	for _, d := range databases {
-		var exists bool
-		if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)", d.name).Scan(&exists); err != nil {
-			t.Fatal(err)
+	// On a busy server a run may have no time to drop even one database,
+	// and leaves it for the next, so there are up to ten. Each gives up the
+	// template lock, which a longer run would keep from other test binaries.
+	var got map[string]bool
+	for range 10 {
+		if out, err := runChild(t, "TestNewDatabaseDropsStale", serverURL); err != nil {
+			t.Fatalf("NewDatabase() beside a stale database that cannot be dropped: test failed: %v\n%s", err, out)
 		}
-		got[d.what] = !exists
+		got = map[string]bool{}
+		for _, d := range databases {
+			var exists bool
+			if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)", d.name).Scan(&exists); err != nil {
+				t.Fatal(err)
+			}
+			got[d.what] = !exists
+		}
+		if got["stale"] {
+			break
+		}
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("databases dropped after a NewDatabase() mismatch (-want +got):\n%s", diff)
