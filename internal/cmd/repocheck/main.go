@@ -1,11 +1,21 @@
 // Repocheck enforces the repository conventions that no linter covers:
 //
-//   - every requirement ID defined under docs/requirements is cited, in a
-//     comment of at least one test file, and every requirement ID a test
-//     cites is defined;
-//   - every to-do comment in Go code names its issue, as in TODO(#123).
+//   - every requirement ID is defined once under docs/requirements, by a list
+//     item that starts with it and its clause, as in "- REQ-PKCE-4 (RFC 7636
+//     §4.6): …"; is cited in a comment of at least one test file; and is
+//     defined if a test, or another entry, names it;
+//   - every to-do comment in Go code names its issue, as in TODO(#123);
+//   - every path that AGENTS.md or a file of .claude/rules names in a code
+//     span, from a directory of the root or by its trailing slash or file
+//     extension, exists;
+//   - every relative link in a Markdown file leads to a file, and to a
+//     heading of it if the link names one, and every survey of docs/research
+//     that any file names by its path exists;
+//   - every YAML file that names a postgres image names the same one, so that
+//     the tests, the conformance suite and the examples run on one.
 //
-// It prints one line per violation and exits with status 1 if there are any.
+// It reads the files Git tracks and those it neither tracks nor ignores,
+// prints one line per violation and exits with status 1 if there are any.
 //
 // Usage:
 //
@@ -13,23 +23,38 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"os"
+	"os/exec"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 var (
-	reqID = regexp.MustCompile(`\bREQ-[A-Z0-9]+(?:-[A-Z0-9]+)*\b`)
-	todo  = regexp.MustCompile(`\bTODO\b(\(#[0-9]+\))?`)
+	reqID   = regexp.MustCompile(`\bREQ-[A-Z0-9]+(?:-[A-Z0-9]+)*\b`)
+	reqItem = regexp.MustCompile(`(?m)^[ \t]*- (REQ-[A-Z0-9]+(?:-[A-Z0-9]+)*) \(`)
+	todo    = regexp.MustCompile(`\bTODO\b(\(#[0-9]+\))?`)
+
+	// A survey's path from the root, not the end of a longer path or URL.
+	survey = regexp.MustCompile(`(?:^|[^\w/.-])(docs/research/[\w.-]+\.md)\b`)
+	// The value of an image key in a Compose file or a workflow.
+	image = regexp.MustCompile(`(?m)^\s*(?:-\s+)?image:\s*["']?([^\s"'#]+)`)
 )
 
 func main() {
-	problems, err := check(os.DirFS("."))
+	files, err := listFiles()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "repocheck: %v\n", err)
+		os.Exit(2)
+	}
+	problems, err := check(os.DirFS("."), files)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "repocheck: %v\n", err)
 		os.Exit(2)
@@ -42,87 +67,190 @@ func main() {
 	}
 }
 
-// check walks fsys and returns its violations, sorted.
-func check(fsys fs.FS) ([]string, error) {
-	defined := make(map[string]string) // requirement ID → defining file
-	cited := make(map[string]string)   // requirement ID → first citing test
-	var problems []string
+// listFiles returns the files of the working tree, those Git tracks and the
+// new ones it does not ignore, by their path from the current directory.
+func listFiles() ([]string, error) {
+	out, err := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output() //nolint:noctx // A one-shot command with nothing to cancel it.
+	if err != nil {
+		return nil, fmt.Errorf("git ls-files: %w", err)
+	}
+	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
+}
 
-	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
+// A repository is what the checks have read so far.
+type repository struct {
+	sources  map[string]string // the content of each file read, by path
+	exists   map[string]bool   // every file and every directory that holds one
+	problems []string
+}
+
+func (r *repository) report(format string, args ...any) {
+	r.problems = append(r.problems, fmt.Sprintf(format, args...))
+}
+
+// check reads files, paths in fsys, and returns their violations, sorted.
+// One that is not there, deleted or replaced by a directory or a file in its
+// path but not yet removed from Git's index, is left out, and so is another repository inside this one, which Git lists as
+// a directory with a trailing slash.
+func check(fsys fs.FS, files []string) ([]string, error) {
+	r := &repository{sources: make(map[string]string), exists: make(map[string]bool)}
+	for _, name := range files {
+		if strings.HasSuffix(name, "/") {
+			continue
+		}
+		info, err := fs.Stat(fsys, name)
+		// ENOTDIR: a directory of its path is now a file.
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		for p := name; p != "."; p = path.Dir(p) {
+			r.exists[p] = true
+		}
+		if info.IsDir() || !isText(name) {
+			continue
+		}
+		src, err := fs.ReadFile(fsys, name)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if d.IsDir() {
-			if path != "." && skipDir(d.Name()) {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		switch {
-		case strings.HasPrefix(path, "docs/requirements/") && strings.HasSuffix(path, ".md"):
-			src, err := fs.ReadFile(fsys, path)
-			if err != nil {
-				return err
-			}
-			record(defined, path, src)
-		case strings.HasSuffix(path, ".go"):
-			src, err := fs.ReadFile(fsys, path)
-			if err != nil {
-				return err
-			}
-			var citing map[string]string
-			if strings.HasSuffix(path, "_test.go") {
-				citing = cited
-			}
-			found, err := comments(path, src, citing)
-			if err != nil {
-				return err
-			}
-			problems = append(problems, found...)
-		}
-		return nil
-	})
+		r.sources[name] = string(src)
+	}
+
+	cited, err := r.checkGo()
 	if err != nil {
 		return nil, err
 	}
+	r.checkRequirements(cited)
+	r.checkPaths()
+	r.checkLinks()
+	r.checkPostgres()
+	slices.Sort(r.problems)
+	return r.problems, nil
+}
 
-	for id, path := range defined {
-		if _, ok := cited[id]; !ok {
-			problems = append(problems, fmt.Sprintf("%s: %s is not cited by any test", path, id))
+// isText reports whether a check reads the file at name.
+func isText(name string) bool {
+	switch path.Ext(name) {
+	case ".go", ".json", ".jsonc", ".md", ".sh", ".sql", ".yaml", ".yml":
+		return true
+	}
+	base := path.Base(name)
+	return base == "Makefile" || base == "Dockerfile"
+}
+
+// checkGo checks the to-do comments of every Go file and returns the
+// requirement IDs the comments of the test files cite, each with the first
+// file that does.
+func (r *repository) checkGo() (cited map[string]string, err error) {
+	cited = make(map[string]string)
+	for _, name := range r.sorted() {
+		if path.Ext(name) != ".go" || skipGo(name) {
+			continue
+		}
+		var citing map[string]string
+		if strings.HasSuffix(name, "_test.go") {
+			citing = cited
+		}
+		found, err := comments(name, []byte(r.sources[name]), citing)
+		if err != nil {
+			return nil, err
+		}
+		r.problems = append(r.problems, found...)
+	}
+	return cited, nil
+}
+
+// checkRequirements checks the definitions under docs/requirements against
+// each other and against the IDs the tests cite.
+func (r *repository) checkRequirements(cited map[string]string) {
+	defined := make(map[string]string) // requirement ID → where it is defined
+	named := make(map[string]string)   // requirement ID → where docs/requirements first names it
+	for _, name := range r.sorted() {
+		if !strings.HasPrefix(name, "docs/requirements/") || path.Ext(name) != ".md" {
+			continue
+		}
+		src := r.sources[name]
+		for _, m := range reqItem.FindAllStringSubmatchIndex(src, -1) {
+			id, at := src[m[2]:m[3]], position(name, src, m[2])
+			if first, ok := defined[id]; ok {
+				r.report("%s: %s is already defined at %s", at, id, first)
+				continue
+			}
+			defined[id] = at
+			if _, ok := cited[id]; !ok {
+				r.report("%s: %s is not cited by any test", at, id)
+			}
+		}
+		for _, m := range reqID.FindAllStringIndex(src, -1) {
+			if id := src[m[0]:m[1]]; named[id] == "" {
+				named[id] = position(name, src, m[0])
+			}
 		}
 	}
-	for id, path := range cited {
+	for id, at := range named {
 		if _, ok := defined[id]; !ok {
-			problems = append(problems, fmt.Sprintf("%s: %s is not defined under docs/requirements", path, id))
+			r.report("%s: %s is not defined: no list item starts %q", at, id, "- "+id+" (")
 		}
 	}
-	slices.Sort(problems)
-	return problems, nil
-}
-
-// skipDir reports whether a directory holds nothing the conventions apply
-// to: hidden directories, test fixtures and vendored code.
-func skipDir(name string) bool {
-	return strings.HasPrefix(name, ".") || name == "testdata" || name == "vendor"
-}
-
-// record notes each requirement ID in src against path, keeping the first
-// path seen.
-func record(ids map[string]string, path string, src []byte) {
-	for _, id := range reqID.FindAllString(string(src), -1) {
-		if _, ok := ids[id]; !ok {
-			ids[id] = path
+	for id, name := range cited {
+		if _, ok := defined[id]; !ok {
+			r.report("%s: %s is not defined under docs/requirements", name, id)
 		}
 	}
+}
+
+// checkPostgres checks that every postgres image is the first one's.
+func (r *repository) checkPostgres() {
+	var first, firstAt string
+	for _, name := range r.sorted() {
+		if ext := path.Ext(name); ext != ".yml" && ext != ".yaml" {
+			continue
+		}
+		src := r.sources[name]
+		for _, m := range image.FindAllStringSubmatchIndex(src, -1) {
+			ref := src[m[2]:m[3]]
+			repo, _, _ := strings.Cut(ref, "@")
+			repo, _, _ = strings.Cut(path.Base(repo), ":")
+			switch at := position(name, src, m[2]); {
+			case repo != "postgres":
+			case first == "":
+				first, firstAt = ref, at
+			case ref != first:
+				r.report("%s: the postgres image is %s, but %s at %s", at, ref, first, firstAt)
+			}
+		}
+	}
+}
+
+// sorted returns the names of the files read, sorted.
+func (r *repository) sorted() []string {
+	names := make([]string, 0, len(r.sources))
+	for name := range r.sources {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// skipGo reports whether the Go file at name is in a directory that holds
+// nothing the conventions apply to: a hidden one, test fixtures or vendored
+// code.
+func skipGo(name string) bool {
+	return slices.ContainsFunc(strings.Split(path.Dir(name), "/"), func(dir string) bool {
+		return dir != "." && strings.HasPrefix(dir, ".") || dir == "testdata" || dir == "vendor"
+	})
 }
 
 // comments checks the comments of a Go file. It returns a violation for each
 // to-do comment that does not name an issue and, if cited is non-nil, records
-// the requirement IDs the comments mention. String literals are not comments,
-// so test fixtures cannot cite a requirement by accident.
-func comments(path string, src []byte, cited map[string]string) ([]string, error) {
+// the requirement IDs the comments mention, keeping the first path seen.
+// String literals are not comments, so test fixtures cannot cite a
+// requirement by accident.
+func comments(name string, src []byte, cited map[string]string) ([]string, error) {
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, path, src, parser.ParseComments|parser.SkipObjectResolution)
+	f, err := parser.ParseFile(fset, name, src, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +258,11 @@ func comments(path string, src []byte, cited map[string]string) ([]string, error
 	for _, group := range f.Comments {
 		for _, c := range group.List {
 			if cited != nil {
-				record(cited, path, []byte(c.Text))
+				for _, id := range reqID.FindAllString(c.Text, -1) {
+					if _, ok := cited[id]; !ok {
+						cited[id] = name
+					}
+				}
 			}
 			for _, m := range todo.FindAllStringSubmatch(c.Text, -1) {
 				if m[1] == "" {
@@ -140,4 +272,9 @@ func comments(path string, src []byte, cited map[string]string) ([]string, error
 		}
 	}
 	return problems, nil
+}
+
+// position returns name and the line of src that offset is on.
+func position(name, src string, offset int) string {
+	return fmt.Sprintf("%s:%d", name, 1+strings.Count(src[:offset], "\n"))
 }

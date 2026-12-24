@@ -477,82 +477,93 @@ func TestTokenPrivateKeyJWTRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// sign signs claims with rs, as jwt registered it.
-	sign := func(claims map[string]any) string {
-		return signAssertion(t, rs.alg, rs.key, rs.kid, claims)
+	// Each assertion is signed when its subtest calls for it, not here: a
+	// parallel subtest may start minutes later on a busy machine, and by
+	// then an exp more than an hour away would be less than an hour away,
+	// and the assertion valid.
+	signedBy := func(alg jose.SignatureAlgorithm, key any, kid string) func() string {
+		return func() string { return signAssertion(t, alg, key, kid, assertionClaims()) }
 	}
-	// with returns assertionClaims with name set to value, or removed if
-	// value is nil.
-	with := func(name string, value any) map[string]any {
-		c := assertionClaims()
-		if value == nil {
-			delete(c, name)
-		} else {
-			c[name] = value
+	valid := signedBy(rs.alg, rs.key, rs.kid)
+	// with signs, as jwt registered it, assertionClaims with name set to
+	// value, or removed if value is nil. A time.Duration stands for the
+	// time that long after signing.
+	with := func(name string, value any) func() string {
+		return func() string {
+			c := assertionClaims()
+			switch v := value.(type) {
+			case nil:
+				delete(c, name)
+			case time.Duration:
+				c[name] = time.Now().Add(v).Unix()
+			default:
+				c[name] = v
+			}
+			return signAssertion(t, rs.alg, rs.key, rs.kid, c)
 		}
-		return c
 	}
-	confidential := assertionClaims()
-	confidential["iss"], confidential["sub"] = "rp", "rp"
-	now := time.Now()
-	// The assertions are signed before any subtest runs, and expire a
-	// minute later, long after the last subtest.
 	tests := []struct {
 		name      string
-		assertion string
+		assertion func() string
 		edit      func(form url.Values) // edits the form after the assertion is set
 	}{
-		{name: "an unregistered key under a registered kid", assertion: signAssertion(t, jose.RS256, unregistered, rs.kid, assertionClaims())},
-		{name: "an unregistered key without kid", assertion: signAssertion(t, jose.RS256, unregistered, "", assertionClaims())},
-		{name: "a registered key under a kid jwt did not register", assertion: signAssertion(t, jose.ES256, es.key, "unknown", assertionClaims())},
-		{name: "alg none", assertion: unsigned(t, assertionClaims())},
-		{name: "alg HS256", assertion: signAssertion(t, jose.HS256, []byte("a secret of 32 bytes, as HS256 w"), rs.kid, assertionClaims())},
-		{name: "alg RS384, not allowed", assertion: signAssertion(t, jose.RS384, rs.key, rs.kid, assertionClaims())},
-		{name: "PS256 with the RS256 key", assertion: signAssertion(t, jose.PS256, rs.key, rs.kid, assertionClaims())},
-		{name: "RS256 with the PS256 key", assertion: signAssertion(t, jose.RS256, ps.key, ps.kid, assertionClaims())},
-		{name: "iss another Client", assertion: sign(with("iss", "rp"))},
-		{name: "iss in another case", assertion: sign(with("iss", "JWT"))},
-		{name: "no iss", assertion: sign(with("iss", nil))},
-		{name: "sub another Client", assertion: sign(with("sub", "post"))},
-		{name: "no sub", assertion: sign(with("sub", nil))},
-		{name: "iss and sub a client_secret_basic Client", assertion: sign(confidential)},
-		{name: "aud another server", assertion: sign(with("aud", "https://other.example/token"))},
-		{name: "aud the token endpoint", assertion: sign(with("aud", tokenEndpoint))},
-		{name: "aud an array of the token endpoint alone", assertion: sign(with("aud", []string{tokenEndpoint}))},
-		{name: "aud an array of the issuer and the token endpoint", assertion: sign(with("aud", []string{loginIssuer, tokenEndpoint}))},
-		{name: "aud an array of another server and the issuer", assertion: sign(with("aud", []string{"https://other.example", loginIssuer}))},
-		{name: "aud an empty array", assertion: sign(with("aud", []string{}))},
-		{name: "aud null", assertion: sign(with("aud", json.RawMessage("null")))},
-		{name: "aud an array of the issuer and a number", assertion: sign(with("aud", []any{loginIssuer, 1}))},
-		{name: "aud the issuer with a slash", assertion: sign(with("aud", loginIssuer+"/"))},
-		{name: "aud the issuer in another case", assertion: sign(with("aud", strings.ToUpper(loginIssuer)))},
-		{name: "aud the authorization endpoint", assertion: sign(with("aud", loginIssuer+"/authorize"))},
-		{name: "no aud", assertion: sign(with("aud", nil))},
-		{name: "no exp", assertion: sign(with("exp", nil))},
-		{name: "exp now", assertion: sign(with("exp", now.Unix()))},
-		{name: "exp passed", assertion: sign(with("exp", now.Add(-time.Minute).Unix()))},
-		{name: "exp more than an hour away", assertion: sign(with("exp", now.Add(time.Hour+time.Minute).Unix()))},
-		{name: "exp not a number", assertion: sign(with("exp", "soon"))},
-		{name: "nbf more than a minute away", assertion: sign(with("nbf", now.Add(2*time.Minute).Unix()))},
-		{name: "no jti", assertion: sign(with("jti", nil))},
-		{name: "client_id another Client", assertion: sign(assertionClaims()), edit: func(f url.Values) { f.Set("client_id", "post") }},
+		{name: "an unregistered key under a registered kid", assertion: signedBy(jose.RS256, unregistered, rs.kid)},
+		{name: "an unregistered key without kid", assertion: signedBy(jose.RS256, unregistered, "")},
+		{name: "a registered key under a kid jwt did not register", assertion: signedBy(jose.ES256, es.key, "unknown")},
+		{name: "alg none", assertion: func() string { return unsigned(t, assertionClaims()) }},
+		{name: "alg HS256", assertion: signedBy(jose.HS256, []byte("a secret of 32 bytes, as HS256 w"), rs.kid)},
+		{name: "alg RS384, not allowed", assertion: signedBy(jose.RS384, rs.key, rs.kid)},
+		{name: "PS256 with the RS256 key", assertion: signedBy(jose.PS256, rs.key, rs.kid)},
+		{name: "RS256 with the PS256 key", assertion: signedBy(jose.RS256, ps.key, ps.kid)},
+		{name: "iss another Client", assertion: with("iss", "rp")},
+		{name: "iss in another case", assertion: with("iss", "JWT")},
+		{name: "no iss", assertion: with("iss", nil)},
+		{name: "sub another Client", assertion: with("sub", "post")},
+		{name: "no sub", assertion: with("sub", nil)},
+		{name: "iss and sub a client_secret_basic Client", assertion: func() string {
+			c := assertionClaims()
+			c["iss"], c["sub"] = "rp", "rp"
+			return signAssertion(t, rs.alg, rs.key, rs.kid, c)
+		}},
+		{name: "aud another server", assertion: with("aud", "https://other.example/token")},
+		{name: "aud the token endpoint", assertion: with("aud", tokenEndpoint)},
+		{name: "aud an array of the token endpoint alone", assertion: with("aud", []string{tokenEndpoint})},
+		{name: "aud an array of the issuer and the token endpoint", assertion: with("aud", []string{loginIssuer, tokenEndpoint})},
+		{name: "aud an array of another server and the issuer", assertion: with("aud", []string{"https://other.example", loginIssuer})},
+		{name: "aud an empty array", assertion: with("aud", []string{})},
+		{name: "aud null", assertion: with("aud", json.RawMessage("null"))},
+		{name: "aud an array of the issuer and a number", assertion: with("aud", []any{loginIssuer, 1})},
+		{name: "aud the issuer with a slash", assertion: with("aud", loginIssuer+"/")},
+		{name: "aud the issuer in another case", assertion: with("aud", strings.ToUpper(loginIssuer))},
+		{name: "aud the authorization endpoint", assertion: with("aud", loginIssuer+"/authorize")},
+		{name: "no aud", assertion: with("aud", nil)},
+		{name: "no exp", assertion: with("exp", nil)},
+		{name: "exp now", assertion: with("exp", time.Duration(0))},
+		{name: "exp passed", assertion: with("exp", -time.Minute)},
+		{name: "exp more than an hour away", assertion: with("exp", time.Hour+time.Minute)},
+		{name: "exp not a number", assertion: with("exp", "soon")},
+		{name: "nbf more than a minute away", assertion: with("nbf", 2*time.Minute)},
+		{name: "no jti", assertion: with("jti", nil)},
+		{name: "client_id another Client", assertion: valid, edit: func(f url.Values) { f.Set("client_id", "post") }},
 		{
 			name:      "client_assertion_type another type",
-			assertion: sign(assertionClaims()),
+			assertion: valid,
 			edit: func(f url.Values) {
 				f.Set("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:saml2-bearer")
 			},
 		},
-		{name: "no client_assertion_type", assertion: sign(assertionClaims()), edit: func(f url.Values) { f.Del("client_assertion_type") }},
-		{name: "no client_assertion", edit: func(f url.Values) { f.Del("client_assertion") }},
-		{name: "not a JWT", assertion: "not a JWT"},
-		{name: "two JWTs", assertion: sign(assertionClaims()) + " " + sign(assertionClaims())},
-		{name: "the JWS JSON serialization", assertion: signJWS(t, rs.alg, rs.key, rs.kid, "", assertionClaims()).FullSerialize()},
+		{name: "no client_assertion_type", assertion: valid, edit: func(f url.Values) { f.Del("client_assertion_type") }},
+		{name: "no client_assertion", assertion: valid, edit: func(f url.Values) { f.Del("client_assertion") }},
+		{name: "not a JWT", assertion: func() string { return "not a JWT" }},
+		{name: "two JWTs", assertion: func() string { return valid() + " " + valid() }},
+		{name: "the JWS JSON serialization", assertion: func() string {
+			return signJWS(t, rs.alg, rs.key, rs.kid, "", assertionClaims()).FullSerialize()
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			form := jwtForm(code(t, handler, clientParams("jwt", jwtRedirectURI)), tt.assertion)
+			form := jwtForm(code(t, handler, clientParams("jwt", jwtRedirectURI)), tt.assertion())
 			if tt.edit != nil {
 				tt.edit(form)
 			}

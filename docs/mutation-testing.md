@@ -8,23 +8,28 @@ statement removed, and the tests run against each change. A mutant the tests
 notice is killed; one they do not notice lived, and marks code whose
 behavior no test checks.
 
-It is a measurement, not a gate (#5): a run over the packages below took
-almost six hours on 2026-11-11. Why go-mutesting, and why it replaced
+It is a measurement, not a gate (#5): a run over three of the packages below
+took almost six hours on 2026-11-11. Why go-mutesting, and why it replaced
 gremlins: `docs/research/mutation-testing-tools.md`. Why not a gate:
 `docs/research/evals.md` ("Issue #5").
 
 ## Running it
 
 ```sh
-make mutation
-make mutation MUTATION_PACKAGES=internal/login
+make mutation                                  # those the branch changes
+make mutation MUTATION_PACKAGES=internal/login # one, changed or not
+make mutation-all                              # every one, for the full score
 ```
 
-`MUTATION_PACKAGES` defaults to the packages that hold the security-critical
-code #5 names:
+`make mutation` runs on those of the packages below that hold a file changed
+since the branch left `origin/main`, and says so when there is none. They hold
+the security-critical code #5 names, and since #125 the sessions, the consent
+and the login throttling:
 
 | Package             | What it holds                                                                                                                      |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `internal/guessing` | The throttling of login attempts for each End-User                                                                                 |
+| `internal/login`    | Login Sessions; the login, consent and logout pages                                                                                |
 | `internal/oidc`     | The authorization, token, userinfo, revocation, logout and discovery endpoints; form post; PKCE; private_key_jwt client assertions |
 | `internal/registry` | Redirect URI matching; Client secret and End-User password verification                                                            |
 | `internal/signing`  | The signing keys tokens are signed with, and the JWKS                                                                              |

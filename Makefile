@@ -11,8 +11,7 @@ GO ?= go
 
 # Release binaries, pinned here and installed into ./bin under versioned
 # names, so a bump is a reinstall and local and CI cannot drift. Dependabot
-# cannot see these lines: bump them by hand, with a changelog entry in
-# docs/harness.md.
+# cannot see these lines: they are bumped by hand (docs/harness.md, Versions).
 GOLANGCI_LINT_VERSION ?= v2.16.0
 SHELLCHECK_VERSION ?= v0.12.0
 ZIZMOR_VERSION ?= v1.33.1
@@ -50,8 +49,8 @@ SHELL_SCRIPTS = $(wildcard .claude/hooks/*.sh .githooks/* scripts/*.sh conforman
 .DEFAULT_GOAL := help
 .PHONY: help setup tools node-tools check verify fmt lint format-check \
 	markdown-lint shell-lint spell test tidy-check repocheck workflow-check \
-	sqlc sqlc-check dockerfile-check vulncheck build conformance examples \
-	hooks eval mutation
+	sqlc sqlc-check dockerfile-check vulncheck build fuzz conformance \
+	examples hooks eval mutation mutation-all
 
 help: ## Show the available targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z%-]+:.*## / { printf "  %-14s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -88,13 +87,14 @@ markdown-lint: $(NODE_TOOLS) ## Lint Markdown
 	$(MARKDOWNLINT)
 
 # golangci-lint checks Go's spelling; this checks the prose and config around
-# it, so the common British spellings fail the gate. Untracked files count, as
-# they do for Prettier and markdownlint, so the Stop hook sees a new document;
-# pnpm-lock.yaml is generated and skipped. File names go through -z and
-# xargs -0, so no name is ever read by the shell.
+# it, SQL's comments among it, so the common British spellings fail the gate.
+# Untracked files count, as they do for Prettier and markdownlint, so the Stop
+# hook sees a new document; pnpm-lock.yaml is generated and skipped. File
+# names go through -z and xargs -0, so no name is ever read by the shell.
 spell: ## Catch British spellings and common misspellings outside Go
 	git ls-files -z --cached --others --exclude-standard -- \
-		'*.md' '*.sh' '*.yml' '*.yaml' '*.json' '*.jsonc' Makefile .githooks ':!pnpm-lock.yaml' \
+		'*.md' '*.sh' '*.yml' '*.yaml' '*.json' '*.jsonc' '*.sql' '*.txt' \
+		Makefile Dockerfile '*/Dockerfile' .githooks ':!pnpm-lock.yaml' \
 		| xargs -0 $(TOOL) misspell -locale US -error
 
 shell-lint: $(SHELLCHECK) ## Lint shell scripts and check their formatting
@@ -134,7 +134,7 @@ dockerfile-check: ## Fail if the Dockerfile or another module names another Go r
 			|| { echo "$$m: the go line must be $(GO_MOD_VERSION), the release go.mod names" >&2; exit 1; }; \
 	done
 
-repocheck: ## Requirement traceability and TODO(#N) form
+repocheck: ## Requirement traceability, TODO(#N) form, documented paths and links, one postgres image
 	$(GO) run ./internal/cmd/repocheck
 
 # actionlint checks that workflows are well formed; zizmor checks them, and
@@ -144,17 +144,35 @@ repocheck: ## Requirement traceability and TODO(#N) form
 # offline, ignoring any GitHub token in a developer's shell, unless
 # ZIZMOR_GITHUB_TOKEN is set, as CI sets it in a step of its own; then it
 # also runs the audits that query GitHub, such as impostor commits.
-workflow-check: $(ZIZMOR) ## Lint GitHub Actions workflows for errors and security problems
-	$(TOOL) actionlint
+# actionlint runs ShellCheck on each step's shell, whichever is on PATH, and
+# skips it without a word if none is, so it is given the pinned one.
+workflow-check: $(ZIZMOR) $(SHELLCHECK) ## Lint GitHub Actions workflows for errors and security problems
+	$(TOOL) actionlint -shellcheck=$(CURDIR)/$(SHELLCHECK)
 	$(ZIZMOR) --strict-collection $(if $(ZIZMOR_GITHUB_TOKEN),,--offline) .
 
-vulncheck: ## Vulnerabilities reachable from this code and the examples
-	$(TOOL) govulncheck ./...
-	$(TOOL) govulncheck -C $(EXAMPLES) ./...
+# govulncheck checks the standard library of the Go release it runs with, not
+# of the go line, so on a machine with a newer Go it would pass what the
+# repository still builds with. GOTOOLCHAIN makes it the one go.mod names.
+vulncheck: ## Vulnerabilities reachable from this code and the examples, with the Go release go.mod names
+	GOTOOLCHAIN=go$(GO_MOD_VERSION) $(TOOL) govulncheck ./...
+	GOTOOLCHAIN=go$(GO_MOD_VERSION) $(TOOL) govulncheck -C $(EXAMPLES) ./...
 
 build: ## Build every package, the examples' too
 	$(GO) build ./...
 	$(GO) -C $(EXAMPLES) build ./...
+
+# go test takes one fuzz target at a time. Run these when the code they reach
+# changes and before a release, and commit any input that fails, which go test
+# writes to the package's testdata/fuzz and then runs as a seed. Four workers,
+# since each one of FuzzClientAssertion's opens connections to the test
+# database.
+FUZZTIME ?= 1m
+FUZZ := $(GO) test -run '^$$' -parallel 4 -fuzztime $(FUZZTIME)
+
+fuzz: ## Fuzz the registry parser, authorization requests and client assertions, FUZZTIME=1m each; not a gate
+	$(FUZZ) -fuzz '^FuzzParse$$' ./internal/registry
+	$(FUZZ) -fuzz '^FuzzAuthorizationRequest$$' ./internal/server
+	$(FUZZ) -fuzz '^FuzzClientAssertion$$' ./internal/server
 
 # The OpenID conformance suite against pulsar, in the Docker Compose stack of
 # conformance/compose.yaml, which says what runs. Every run starts from
@@ -307,7 +325,7 @@ node-tools:
 # Claude Code's auto-updates are off during a run, so results compare.
 PLUGIN ?= right-sizing
 EVAL_ABLATION ?= with-without
-EVAL_MODEL ?= claude-sonnet-5-5
+EVAL_MODEL ?= claude-opus-5-6
 EVAL_JUDGE_MODEL ?= claude-sonnet-5-5
 EVAL_MAX_COST_USD ?= 30
 # Extra flags, e.g. --keep-temp to read each run's workspace afterwards. They
@@ -322,10 +340,12 @@ eval: ## Run a plugin's evals (PLUGIN=right-sizing); uses plan usage or API cred
 
 # Mutation testing (#5): go-mutesting changes the code one mutant at a time
 # and scripts/mutation-exec.sh runs the tests; a mutant they do not notice
-# lived. It is a measurement, never a gate: the default packages took almost
-# six hours. The mutants are written over the source, so they run in a
-# working tree of their own, checked out at HEAD and removed afterwards; and
-# one at a time, since nothing else may use the test database meanwhile. The
+# lived. It is a measurement, never a gate: three of these packages took
+# almost six hours. So mutation runs those the branch touches, and
+# mutation-all every one, for the full score. The mutants are written over
+# the source, so they run in a working tree of their own, checked out at HEAD
+# and removed afterwards; and one at a time, since nothing else may use the
+# test database meanwhile. The
 # suite runs once unmutated first: the exec counts any failure as a kill, so
 # a suite that fails without a mutant would count every mutant killed. Why,
 # what the scores mean, and those recorded so far: docs/mutation-testing.md.
@@ -334,11 +354,24 @@ eval: ## Run a plugin's evals (PLUGIN=right-sizing); uses plan usage or API cred
 # not compile as killed. The exec runs the go first on PATH, so $(GO)'s goes
 # first, with its GOROOT, which a GOROOT set for another release, as gvm
 # sets one, would override.
-MUTATION_PACKAGES ?= internal/oidc internal/registry internal/signing
+MUTATION_CRITICAL := internal/guessing internal/login internal/oidc internal/registry internal/signing
+MUTATION_BASE ?= origin/main
+# Set it to run on these packages whatever the branch touches.
+MUTATION_PACKAGES ?=
 
-mutation: ## Mutation testing of the security-critical packages at HEAD; slow, not a gate
+mutation-all: MUTATION_PACKAGES = $(MUTATION_CRITICAL)
+mutation-all: mutation ## Mutation testing of every security-critical package at HEAD; takes hours
+
+mutation: ## Mutation testing of the security-critical packages the branch changes, at HEAD; slow, not a gate
 	@mkdir -p mutation
-	@set -e; GOROOT="$$($(GO) env GOROOT)"; PATH="$$GOROOT/bin:$$PATH"; export GOROOT PATH; \
+	@set -e; packages="$(MUTATION_PACKAGES)"; \
+	if [ -z "$$packages" ]; then \
+		packages=$$(scripts/changed-packages.sh $(MUTATION_BASE) $(MUTATION_CRITICAL)); \
+	fi; \
+	if [ -z "$$packages" ]; then \
+		echo "no security-critical package changed since $(MUTATION_BASE); make mutation-all runs them all"; exit 0; \
+	fi; \
+	GOROOT="$$($(GO) env GOROOT)"; PATH="$$GOROOT/bin:$$PATH"; export GOROOT PATH; \
 	out=$$(pwd)/mutation; tree=$$(mktemp -d "$${TMPDIR:-/tmp}/pulsar-mutation.XXXXXX"); \
 	trap 'git worktree remove --force "$$tree"' EXIT; \
 	trap 'exit 130' INT; trap 'exit 143' TERM; \
@@ -346,7 +379,7 @@ mutation: ## Mutation testing of the security-critical packages at HEAD; slow, n
 	echo "mutating $$(git rev-parse --short HEAD)"; \
 	(cd "$$tree" && $(GO) test -count=1 ./... >"$$out/baseline.log" 2>&1) \
 		|| { echo "the tests fail without a mutant; see mutation/baseline.log" >&2; exit 1; }; \
-	for p in $(MUTATION_PACKAGES); do \
+	for p in $$packages; do \
 		name=$$(basename "$$p"); \
 		echo "$$(date +%H:%M) go-mutesting $$p"; \
 		(cd "$$tree" && $(TOOL) go-mutesting --config=scripts/go-mutesting.yml \

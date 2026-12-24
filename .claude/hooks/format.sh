@@ -5,6 +5,9 @@
 # golangci-lint's formatters; Markdown, YAML and JSON through Prettier, and
 # Markdown then through markdownlint's fixes; shell scripts through shfmt.
 # Anything that cannot be fixed automatically is reported back to Claude.
+#
+# Exit status: 0 if the file is formatted or is not one to format; 2 with the
+# reason on stderr, which Claude is shown, if it is not.
 
 set -euo pipefail
 
@@ -12,7 +15,12 @@ if ! command -v jq >/dev/null; then
 	echo "jq is not installed; the format hook cannot read which file was edited." >&2
 	exit 2
 fi
-file=$(jq -r '.tool_input.file_path // empty')
+# Only exit status 2 shows Claude the reason, so input that names no file,
+# which would leave every edit unformatted, is reported as a missing tool is.
+if ! file=$(jq -er '.tool_input.file_path | strings'); then
+	echo "The format hook cannot read which file was edited from its input; the file was not formatted." >&2
+	exit 2
+fi
 [[ -f ${file} && ${file} == "${CLAUDE_PROJECT_DIR}"/* ]] || exit 0
 cd "${CLAUDE_PROJECT_DIR}"
 

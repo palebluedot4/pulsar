@@ -7,7 +7,7 @@ each normative statement it implements has an ID in `docs/requirements/`,
 quoting its clause, and that a test cites the ID, but nothing says how
 statements were selected, and `repocheck` cannot see one that was left out.
 #123 decided the first and corrected the record, which is noted where it
-applies, and #125 changes `repocheck`. Surveyed 2026-12-23 from the
+applies, and #125 changed `repocheck`. Surveyed 2026-12-23 from the
 specifications and from official source code: Duvet `v0.4.2`, s2n-quic
 `v1.93.0`, the OpenID conformance suite `release-v5.3.6` (`20a8e959`),
 web-platform-tests (`c829875e`) and the Rust Reference (`e88e8314`). pulsar
@@ -235,8 +235,8 @@ Sources: the specifications linked from
 ## What this means for pulsar
 
 These were recommendations for the maintainer, not decisions. #123 took up the
-first four, the second and third for seven specifications, and #125 takes up
-the fifth.
+first four, the second and third for seven specifications, and #125 the
+fifth.
 
 1. **Write the selection rule down**, in `AGENTS.md`'s "Requirements and
    tests" or a README in `docs/requirements/`. It matches what most files

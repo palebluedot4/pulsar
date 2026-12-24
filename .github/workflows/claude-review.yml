@@ -1,14 +1,21 @@
-# Anthropic's code-review plugin on every ready pull request: parallel
-# reviewers, then a separate agent validates each finding before it is posted.
-# Local review uses the review bundled with Claude Code instead (AGENTS.md);
-# #1 decides which one CI runs. This workflow stays off until #1 sets the
-# repository variable AGENT_CI_ENABLED.
+# The review bundled with Claude Code, on a pull request when it opens or
+# becomes ready: the command AGENTS.md has run locally until then, posting its
+# findings as inline comments. A push does not run it again; the repeated
+# rounds stay local, where they cost no API credit.
+#
+# Off until #1 has a budget and sets the repository variable AGENT_CI_ENABLED.
+# It has never run, so all of it is unverified. Anthropic documents the
+# code-review plugin in this action, not the bundled command; if the bundled
+# one posts no comments here, #1 goes back to the plugin.
+#
+# It is not a required check, since a model reports false positives: the
+# ruleset on main already holds a pull request until its threads are resolved.
 
 name: Claude review
 
 on:
   pull_request:
-    types: [opened, synchronize, ready_for_review, reopened]
+    types: [opened, ready_for_review]
 
 permissions: {}
 
@@ -20,9 +27,13 @@ jobs:
   review:
     if: vars.AGENT_CI_ENABLED == 'true' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
+    # What the review workflow in Anthropic's documentation grants
+    # (https://code.claude.com/docs/en/github-actions). id-token is for the Claude
+    # GitHub App, whose own token posts the comments; the App must be
+    # installed on the repository.
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: read
       issues: read
       id-token: write
     timeout-minutes: 30
@@ -32,10 +43,25 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # --allowedTools: the action starts the server that posts inline
+      # comments only if its tool is named here, and the review reads the
+      # pull request with gh.
+      #
+      # --permission-mode default denies what they do not cover. The action's
+      # own default, auto mode, would run it if a safety review passed it: the
+      # pull request's tests, for instance, with the API key in reach.
+      #
+      # --settings overrides .claude/settings.json, which the action takes
+      # from the base branch. Its hooks would run make with the pull request's
+      # own Makefile, outside any sandbox and with the API key in reach; and a
+      # sandbox that cannot start, as on this runner, which lacks its
+      # packages, would stop Claude from starting.
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
-          plugin_marketplaces: https://github.com/anthropics/claude-plugins-official.git
-          plugins: code-review@claude-plugins-official
-          prompt: /code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}
-          claude_args: --max-turns 30 --allowedTools "mcp__github_inline_comment__create_inline_comment"
+          prompt: /code-review high --comment ${{ github.event.pull_request.number }}
+          claude_args: |
+            --max-turns 30
+            --permission-mode default
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
+            --settings '{"disableAllHooks": true, "sandbox": {"failIfUnavailable": false}}'

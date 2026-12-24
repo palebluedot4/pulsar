@@ -4,7 +4,14 @@
 # type, an optional scope, an optional "!", a description that does not open
 # with a capitalized word (an acronym such as JWKS is fine) and has no
 # trailing period, and at most 72 characters. Used by the commit-msg hook
-# and by CI, so the rule has one definition.
+# and, through scripts/check-pull-request.sh, by CI, so the rule has one
+# definition.
+#
+# The hook reads a message Git may not have finished with: it skips the
+# comment lines, and lets through the headers Git writes itself, among them
+# the fixup! commits an autosquash rebase will fold away. With --final, which
+# CI passes for what would land on main, neither is excused: the first line
+# is the header, whatever it starts with.
 #
 # With --dependabot, which CI passes only for pull requests that
 # dependabot[bot] opened, the description may open with a capitalized word
@@ -12,21 +19,36 @@
 # <version> to <version>", and neither its case nor its length can be
 # configured (docs/harness.md). The type and the trailing period are still
 # checked.
+#
+# Exit status: 0 if the header passes, 1 if it does not, 2 for an option it
+# does not know.
 
 set -euo pipefail
 
 dependabot=false
-if [[ ${1:-} == --dependabot ]]; then
-	dependabot=true
+final=false
+while [[ ${1:-} == --* ]]; do
+	case "$1" in
+	--dependabot) dependabot=true ;;
+	--final) final=true ;;
+	*)
+		echo "check-commit-msg.sh: unknown option $1" >&2
+		exit 2
+		;;
+	esac
 	shift
-fi
-readonly dependabot
-readonly message_file="${1:?usage: check-commit-msg.sh [--dependabot] <path-to-commit-message>}"
+done
+readonly dependabot final
+readonly message_file="${1:?usage: check-commit-msg.sh [--final] [--dependabot] <path-to-commit-message>}"
 readonly max_header=72
 readonly types='build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test'
 
-# The first line that is neither a comment nor blank.
-header=$(awk '!/^#/ && NF { print; exit }' "${message_file}")
+# The first line that is not blank nor, unless --final, a comment.
+if ${final}; then
+	header=$(awk 'NF { print; exit }' "${message_file}")
+else
+	header=$(awk '!/^#/ && NF { print; exit }' "${message_file}")
+fi
 
 if [[ -z ${header} ]]; then
 	echo "The commit message is empty." >&2
@@ -34,9 +56,11 @@ if [[ -z ${header} ]]; then
 fi
 
 # Git writes these itself.
-case "${header}" in
-Merge\ * | Revert\ * | fixup!\ * | squash!\ * | amend!\ *) exit 0 ;;
-esac
+if ! ${final}; then
+	case "${header}" in
+	Merge\ * | Revert\ * | fixup!\ * | squash!\ * | amend!\ *) exit 0 ;;
+	esac
+fi
 
 fail() {
 	{
