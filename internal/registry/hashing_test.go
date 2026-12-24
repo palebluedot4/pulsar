@@ -2,6 +2,7 @@ package registry
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"runtime"
@@ -19,36 +20,39 @@ func hashOf(tb testing.TB, password string, memory uint32) string {
 	salt := make([]byte, 16)
 	_, _ = rand.Read(salt) // crypto/rand.Read never returns an error.
 	key := argon2.IDKey([]byte(password), salt, 1, memory, 1, 32)
-	return passwordHash{memory: memory, time: 1, threads: 1, salt: salt, key: key}.encode()
+	enc := base64.RawStdEncoding.EncodeToString
+	return fmt.Sprintf("$argon2id$v=19$m=%d,t=1,p=1$%s$%s", memory, enc(salt), enc(key))
 }
 
-// REQ-OAUTH-44: a registry runs at most as many verifications at once as
-// fill GOMAXPROCS times the memory of its largest hash, here a Client's,
-// which bounds how fast passwords and Client secrets can be guessed. One
-// that finds no room waits for it, for up to two seconds, and is then
-// refused with ErrBusy, whether it is a login, a login with a username no
-// End-User has, or a Client's authentication.
+// A registry runs at most as many password verifications at once as fill
+// GOMAXPROCS times the memory of its largest hash, here bob's. One that
+// finds no room waits for it, for up to two seconds, and is then refused
+// with ErrBusy, whether an End-User has its username or not. A Client's
+// secret is checked at once all the same. It cites no requirement: no
+// clause of the specifications in scope asks for the cap (ADR 0005).
 func TestVerificationCap(t *testing.T) {
 	t.Parallel()
 
 	const (
-		password     = "correct horse battery staple"
-		secret       = "s3cr3t"
-		aliceMemory  = 64  // KiB
-		clientMemory = 128 // KiB, the largest
+		password    = "correct horse battery staple"
+		secret      = "v8tbiIz4Gqd6EAOZkNUKHw4imbQ47qOQlnQnlUnNN3A" //nolint:gosec // G101: a test value, guarding nothing.
+		aliceMemory = 64                                            // KiB
+		bobMemory   = 128                                           // KiB, the largest
 	)
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		reg, err := Parse([]byte(`{
 			"clients": [{"client_id": "rp", "token_endpoint_auth_method": "client_secret_basic",
-				"client_secret_hash": "` + hashOf(t, secret, clientMemory) + `", "redirect_uris": ["https://rp.example/callback"]}],
+				"client_secret_hash": "` + secretHashOf(secret) + `", "redirect_uris": ["https://rp.example/callback"]}],
 			"end_users": [{"sub": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "username": "alice",
-				"password_hash": "` + hashOf(t, password, aliceMemory) + `"}]
+				"password_hash": "` + hashOf(t, password, aliceMemory) + `"},
+				{"sub": "0b5c3c62-1f3e-4f2b-9f43-8c1d2e3f4a5b", "username": "bob",
+				"password_hash": "` + hashOf(t, password, bobMemory) + `"}]
 		}`))
 		if err != nil {
 			t.Fatal(err)
 		}
-		size := int64(runtime.GOMAXPROCS(0)) * clientMemory
+		size := int64(runtime.GOMAXPROCS(0)) * bobMemory
 
 		// Room for exactly one of alice's verifications.
 		if err := reg.hashing.Acquire(ctx, size-aliceMemory); err != nil {
@@ -75,10 +79,6 @@ func TestVerificationCap(t *testing.T) {
 				_, _, err := reg.AuthenticateEndUser(ctx, "carol", password, nil)
 				return err
 			},
-			"AuthenticateClientSecret(rp)": func() error {
-				_, _, err := reg.AuthenticateClientSecret(ctx, ClientSecretBasic, "rp", secret)
-				return err
-			},
 		}
 		for name, attempt := range attempts {
 			start := time.Now()
@@ -88,6 +88,13 @@ func TestVerificationCap(t *testing.T) {
 			if waited := time.Since(start); waited != 2*time.Second {
 				t.Errorf("%s without room waited %v, want %v", name, waited, 2*time.Second)
 			}
+		}
+		start = time.Now()
+		if _, ok := reg.AuthenticateClientSecret(ClientSecretBasic, "rp", secret); !ok {
+			t.Error("AuthenticateClientSecret(rp) without room for a password = false, want true")
+		}
+		if waited := time.Since(start); waited != 0 {
+			t.Errorf("AuthenticateClientSecret(rp) without room for a password waited %v, want 0", waited)
 		}
 		// A login refused for want of room is not admitted, and so not
 		// counted.

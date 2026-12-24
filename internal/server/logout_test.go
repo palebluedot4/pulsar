@@ -312,13 +312,12 @@ func TestLogoutInvalidHint(t *testing.T) {
 	parts := strings.Split(hint, ".")
 	enc := base64.RawURLEncoding.EncodeToString
 	other := jwtKey(jose.RS256)
-	hmacKey := []byte(strings.Repeat(rpSecret, 2)) // rp's secret, long enough for HS256
 	tests := []struct {
 		name string
 		hint string
 	}{
 		{name: "alg none, signature dropped", hint: enc([]byte(`{"alg":"none"}`)) + "." + parts[1] + "."},
-		{name: "HS256 keyed with rp's secret", hint: signAssertion(t, jose.HS256, hmacKey, valid.kid, valid.claims)},
+		{name: "HS256 keyed with rp's secret", hint: signAssertion(t, jose.HS256, []byte(rpSecret), valid.kid, valid.claims)},
 		{name: "signed by another key under the OP's kid", hint: signAssertion(t, other.alg, other.key, valid.kid, valid.claims)},
 		{name: "claims changed after signing", hint: parts[0] + "." + enc([]byte(`{"iss":"`+loginIssuer+`","aud":"other","sub":"`+aliceSubject+`"}`)) + "." + parts[2]},
 		{name: "another issuer", hint: forge(t, keys, "JWT", with("iss", "https://other.example"))},

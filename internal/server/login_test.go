@@ -2,7 +2,9 @@ package server
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"log/slog"
@@ -55,6 +57,12 @@ func hashPassword(tb testing.TB, password string) string {
 	key := argon2.IDKey([]byte(password), salt, 1, 64, 1, 32)
 	enc := base64.RawStdEncoding.EncodeToString
 	return fmt.Sprintf("$argon2id$v=19$m=64,t=1,p=1$%s$%s", enc(salt), enc(key))
+}
+
+// hashSecret returns the client_secret_hash of secret.
+func hashSecret(secret string) string {
+	sum := sha256.Sum256([]byte(secret))
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 // testRegistry returns a registry of two End-Users, alice and bob.

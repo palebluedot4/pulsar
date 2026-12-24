@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -60,8 +59,7 @@ type tokenResponse struct {
 
 // tokenError is a token error response (RFC 6749 §5.2).
 type tokenError struct {
-	status     int
-	retryAfter time.Duration // sent as Retry-After, if not 0
+	status int
 	// client is, for invalid_client, the registered Client the request
 	// named, if it is known. It is for the log, and never sent.
 	client      *registry.Client
@@ -116,9 +114,6 @@ func (p *Provider) writeTokenError(w http.ResponseWriter, tokErr *tokenError) {
 		// RFC 6749 §5.2: the scheme the Client used, or, if it used
 		// none, the one pulsar supports.
 		h.Set("WWW-Authenticate", `Basic realm="`+p.issuer.String()+`"`)
-	}
-	if tokErr.retryAfter > 0 {
-		h.Set("Retry-After", strconv.Itoa(int(tokErr.retryAfter/time.Second)))
 	}
 	writeJSON(w, tokErr.status, tokErr)
 }
@@ -269,7 +264,7 @@ func (p *Provider) authenticateClient(r *http.Request, params url.Values) (*regi
 		client, tokErr = p.authenticateBasic(r, params)
 	case usesBody:
 		method = registry.ClientSecretPost
-		client, tokErr = p.authenticatePost(ctx, params)
+		client, tokErr = p.authenticatePost(params)
 	case usesAssertion:
 		method = registry.PrivateKeyJWT
 		client, tokErr = p.authenticateAssertion(ctx, params)
@@ -338,8 +333,8 @@ func unauthorized(client *registry.Client) *tokenError {
 // client_secret_post by the client_id and client_secret in the request
 // body (RFC 6749 §2.3.1). The body is the only place parameters are read
 // from, so the two are never taken from the request URI.
-func (p *Provider) authenticatePost(ctx context.Context, params url.Values) (*registry.Client, *tokenError) {
-	return p.authenticateSecret(ctx, registry.ClientSecretPost, params.Get("client_id"), params.Get("client_secret"))
+func (p *Provider) authenticatePost(params url.Values) (*registry.Client, *tokenError) {
+	return p.authenticateSecret(registry.ClientSecretPost, params.Get("client_id"), params.Get("client_secret"))
 }
 
 // authenticateBasic authenticates a Client registered for
@@ -358,36 +353,22 @@ func (p *Provider) authenticateBasic(r *http.Request, params url.Values) (*regis
 	if bodyID := params.Get("client_id"); bodyID != "" && bodyID != id {
 		return nil, badRequest(errInvalidRequest, "The client_id does not match the authenticated client.")
 	}
-	return p.authenticateSecret(r.Context(), registry.ClientSecretBasic, id, secret)
+	return p.authenticateSecret(registry.ClientSecretBasic, id, secret)
 }
 
 // authenticateSecret authenticates the Client whose client_id and secret
-// these are, if it registered method. ADR 0005 requires a Client secret
-// of at least 256 random bits, as `pulsar client-secret` makes, so that
+// these are, if it registered method. The registry accepts only a secret
+// of the form `pulsar client-secret` gives one, 256 random bits, so that
 // guessing cannot find one, as RFC 6749 §10.10 and RFC 6819 §5.1.4.2.2
-// have it; pulsar cannot check a secret made elsewhere. Its attempts are
-// not counted, as an End-User's are: a count would let anyone who knows a
-// client_id, which is public, hold up that Client's token requests
-// (docs/adr/0005-logins-throttled-per-end-user-by-delay.md).
-//
-// No error code of RFC 6749 §5.2 is for a request refused for want of
-// capacity to check its secret, so it gets temporarily_unavailable, which
-// §4.1.2.1 defines for the authorization endpoint.
-func (p *Provider) authenticateSecret(ctx context.Context, method registry.AuthMethod, id, secret string) (*registry.Client, *tokenError) {
-	client, ok, err := p.registry.AuthenticateClientSecret(ctx, method, id, secret)
-	switch {
-	case errors.Is(err, registry.ErrBusy):
-		// Too many logins and token requests at once on this replica
-		// (RFC 9110 §15.6.4).
-		return nil, &tokenError{
-			status:      http.StatusServiceUnavailable,
-			retryAfter:  time.Second,
-			Code:        errTemporarilyUnavailable,
-			Description: "The server is too busy to authenticate the client.",
-		}
-	case err != nil:
-		return nil, p.serverError(ctx, err)
-	case !ok:
+// have it. Its attempts are not counted, as an End-User's are: a count
+// would let anyone who knows a client_id, which is public, hold up that
+// Client's token requests
+// (docs/adr/0005-logins-throttled-per-end-user-by-delay.md). Nor does
+// checking one wait for the room passwords are verified in
+// (docs/adr/0008-client-secrets-hashed-with-sha-256.md).
+func (p *Provider) authenticateSecret(method registry.AuthMethod, id, secret string) (*registry.Client, *tokenError) {
+	client, ok := p.registry.AuthenticateClientSecret(method, id, secret)
+	if !ok {
 		named, _ := p.registry.Client(id)
 		return nil, unauthorized(named)
 	}

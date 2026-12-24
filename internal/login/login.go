@@ -454,9 +454,8 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 		h.render(w, r, http.StatusTooManyRequests, page{Username: username, Error: tooManyAttempts(wait)})
 		return
 	case errors.Is(err, registry.ErrBusy):
-		// Too many logins and token requests at once on this replica
-		// (RFC 9110 §15.6.4). The login is not counted, so it may be made
-		// again at once.
+		// Too many logins at once on this replica (RFC 9110 §15.6.4). The
+		// login is not counted, so it may be made again at once.
 		w.Header().Set("Retry-After", "1")
 		h.render(w, r, http.StatusServiceUnavailable, page{Username: username, Error: busy})
 		return

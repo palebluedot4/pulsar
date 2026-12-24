@@ -18,8 +18,8 @@ import (
 
 // The secrets of the machine Clients of machineRegistry that have one.
 const (
-	batchSecret     = "batch secret"
-	batchPostSecret = "batch post secret" //nolint:gosec // G101: a test value, guarding nothing.
+	batchSecret     = "RZI959d6dgTT2-rHPdNQcPJlOaGY8OotfMWvux-iVEw" //nolint:gosec // G101: a test value, guarding nothing.
+	batchPostSecret = "hnEnPQweEZ7Ju4bwFGNYowZxAOLXyaEi7eo6Cnbo58M" //nolint:gosec // G101: a test value, guarding nothing.
 )
 
 // machineRegistry returns flowRegistry with three machine Clients, each
@@ -47,11 +47,11 @@ func machineRegistry(t *testing.T) *registry.Registry {
 	return editedRegistry(t, func(file map[string]any) {
 		file["clients"] = append(file["clients"].([]any),
 			machine("batch", map[string]any{
-				"token_endpoint_auth_method": "client_secret_basic", "client_secret_hash": hashPassword(t, batchSecret),
+				"token_endpoint_auth_method": "client_secret_basic", "client_secret_hash": hashSecret(batchSecret),
 				"resource_servers": []string{ordersServer, billingServer}, "scope": "orders:read orders:write billing:read",
 			}),
 			machine("batch-post", map[string]any{
-				"token_endpoint_auth_method": "client_secret_post", "client_secret_hash": hashPassword(t, batchPostSecret),
+				"token_endpoint_auth_method": "client_secret_post", "client_secret_hash": hashSecret(batchPostSecret),
 			}),
 			machine("batch-jwt", map[string]any{"token_endpoint_auth_method": "private_key_jwt", "jwks": jwks}), //nolint:gosec // G101: a method's name and public keys, not a credential.
 		)
@@ -252,12 +252,12 @@ func TestClientCredentialsErrors(t *testing.T) {
 			form:       url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"x"}},
 			wantStatus: http.StatusBadRequest, wantError: "unauthorized_client",
 		},
-		{name: "wrong secret", basic: credentials{"batch", "wrong"}, form: valid, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "wrong secret", basic: credentials{"batch", otherSecret}, form: valid, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
 		{name: "no authentication", form: valid, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
 		{name: "no resource", basic: batch, form: with(func(v url.Values) { v.Del("resource") }), wantStatus: http.StatusBadRequest, wantError: "invalid_target"},
 		{name: "empty resource", basic: batch, form: with(func(v url.Values) { v.Set("resource", "") }), wantStatus: http.StatusBadRequest, wantError: "invalid_target"},
 		{
-			name: "no resource, wrong secret", basic: credentials{"batch", "wrong"},
+			name: "no resource, wrong secret", basic: credentials{"batch", otherSecret},
 			form:       with(func(v url.Values) { v.Del("resource") }),
 			wantStatus: http.StatusBadRequest, wantError: "invalid_target",
 		},
@@ -276,7 +276,7 @@ func TestClientCredentialsErrors(t *testing.T) {
 		{name: "no scope", basic: batch, form: with(func(v url.Values) { v.Del("scope") }), wantStatus: http.StatusBadRequest, wantError: "invalid_scope"},
 		{name: "blank scope", basic: batch, form: with(func(v url.Values) { v.Set("scope", " ") }), wantStatus: http.StatusBadRequest, wantError: "invalid_scope"},
 		{
-			name: "no scope, wrong secret", basic: credentials{"batch", "wrong"},
+			name: "no scope, wrong secret", basic: credentials{"batch", otherSecret},
 			form:       with(func(v url.Values) { v.Del("scope") }),
 			wantStatus: http.StatusBadRequest, wantError: "invalid_scope",
 		},
