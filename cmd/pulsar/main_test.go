@@ -523,7 +523,7 @@ func TestRunConcurrentStartsGenerateOneKey(t *testing.T) {
 
 			databaseURL := postgrestest.NewDatabase(t)
 			if tt.isolation != "" {
-				databaseURL = withParam(t, databaseURL, "default_transaction_isolation", tt.isolation)
+				databaseURL = postgrestest.WithParam(t, databaseURL, "default_transaction_isolation", tt.isolation)
 			}
 			release := postgrestest.Hold(t, databaseURL, fmt.Sprintf("SELECT pg_advisory_xact_lock(%d)", signing.GenerationLockID))
 
@@ -556,26 +556,6 @@ func TestRunConcurrentStartsGenerateOneKey(t *testing.T) {
 			}
 		})
 	}
-}
-
-// withParam returns databaseURL with the query parameter key added, set to
-// value. pgx sends a parameter it does not know itself to the server as a
-// run-time setting.
-func withParam(t *testing.T, databaseURL, key, value string) string {
-	t.Helper()
-	u, err := url.Parse(databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Escaped by hand: url.Values encodes a space as "+", which pgx passes
-	// on literally.
-	param := url.PathEscape(key) + "=" + url.PathEscape(value)
-	if u.RawQuery == "" {
-		u.RawQuery = param
-	} else {
-		u.RawQuery += "&" + param
-	}
-	return u.String()
 }
 
 // connect opens a connection to databaseURL of the test's own, closed when

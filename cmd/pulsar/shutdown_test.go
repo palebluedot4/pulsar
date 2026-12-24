@@ -122,7 +122,7 @@ func TestRunShutdownTimesOut(t *testing.T) {
 	databaseURL := postgrestest.NewDatabase(t)
 	p := start(t, map[string]string{
 		"PULSAR_ISSUER":       loopbackIssuer,
-		"PULSAR_DATABASE_URL": withParam(t, databaseURL, "application_name", applicationName),
+		"PULSAR_DATABASE_URL": postgrestest.WithParam(t, databaseURL, "application_name", applicationName),
 	})
 	addr := p.waitListening()
 	p.waitKeysLoaded()
