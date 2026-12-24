@@ -12,6 +12,10 @@
 // test ends; templates are kept for the next run (docs/harness.md says how
 // to drop them).
 //
+// A test binary that is killed leaves its tests' databases behind. Each is
+// named by the time it was created, and a test binary that looks for its
+// template also drops those over a day old that nothing is connected to.
+//
 // # Making a statement fail
 //
 // A test of how pulsar handles a failure of PostgreSQL makes PostgreSQL
@@ -59,6 +63,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -352,6 +357,41 @@ func execOn(ctx context.Context, databaseURL, name string, statements ...string)
 	})
 }
 
+// createdLayout is the form of the time in a test database's name: when it
+// was created, in UTC, to the second. PostgreSQL does not record when a
+// database was created.
+const createdLayout = "20060102150405"
+
+// testDatabase matches the name of a test's database: the time it was
+// created and a random part. A name without the time is not matched, so
+// databases named before it was added are left for the maintainer to drop.
+var testDatabase = regexp.MustCompile(`^pulsar_test_([0-9]{14})_[0-9a-f]{16}$`)
+
+// databaseName returns a new name for a test's database created at now.
+func databaseName(now time.Time) string {
+	return "pulsar_test_" + now.UTC().Format(createdLayout) + "_" + randomHex()
+}
+
+// createdAt returns when the test's database called name was created, and
+// whether name is one databaseName makes.
+func createdAt(name string) (time.Time, bool) {
+	m := testDatabase.FindStringSubmatch(name)
+	if m == nil {
+		return time.Time{}, false
+	}
+	created, err := time.Parse(createdLayout, m[1])
+	return created, err == nil
+}
+
+// serverNow returns the time by the server's clock, which dates and judges
+// every test's database, so that hosts that share a server agree, and so
+// does a test in a testing/synctest bubble, whose own clock starts in 2000.
+func serverNow(ctx context.Context, conn *pgx.Conn) (time.Time, error) {
+	var now time.Time
+	err := conn.QueryRow(ctx, "SELECT now()").Scan(&now)
+	return now, err
+}
+
 // create clones tmpl into a new database, dropped when the test ends, and
 // returns its URL.
 func create(tb testing.TB, server *url.URL, tmpl string) string {
@@ -359,8 +399,17 @@ func create(tb testing.TB, server *url.URL, tmpl string) string {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(tb.Context()), setupTimeout)
 	defer cancel()
 
-	name := "pulsar_test_" + randomHex()
-	if err := exec(ctx, server, "CREATE DATABASE "+ident(name)+" TEMPLATE "+ident(tmpl)); err != nil {
+	var name string
+	err := withServer(ctx, server, func(conn *pgx.Conn) error {
+		now, err := serverNow(ctx, conn)
+		if err != nil {
+			return err
+		}
+		name = databaseName(now)
+		_, err = conn.Exec(ctx, "CREATE DATABASE "+ident(name)+" TEMPLATE "+ident(tmpl))
+		return err
+	})
+	if err != nil {
 		tb.Fatalf("postgrestest: create database: %v", err)
 	}
 	tb.Cleanup(func() {
@@ -390,6 +439,9 @@ func template(server *url.URL) (string, error) {
 // binaries starting together build it once. It migrates a database under a
 // temporary name and renames it only when migration has succeeded, so an
 // interrupted build never leaves a template that looks complete.
+//
+// Last, still under the lock, it drops the databases killed runs left, so
+// that test binaries starting together do not drop the same ones.
 func buildTemplate(server *url.URL) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), setupTimeout)
 	defer cancel()
@@ -405,6 +457,7 @@ func buildTemplate(server *url.URL) (string, error) {
 		if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", templateLockID); err != nil {
 			return fmt.Errorf("lock: %w", err)
 		}
+		defer dropStale(ctx, conn)
 		var exists bool
 		if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)", name).Scan(&exists); err != nil {
 			return fmt.Errorf("look up template: %w", err)
@@ -430,6 +483,43 @@ func buildTemplate(server *url.URL) (string, error) {
 		return "", err
 	}
 	return name, nil
+}
+
+// staleAfter is how old a test's database is before another run drops it:
+// far longer than any run takes.
+const staleAfter = 24 * time.Hour
+
+// dropStaleTimeout bounds dropStale, which runs under the template lock:
+// every other test binary waiting for the lock must get it within
+// setupTimeout. What is not dropped in time is left for the next run.
+const dropStaleTimeout = 2 * time.Second
+
+// dropStale drops the tests' databases on conn's server that were created
+// more than staleAfter ago and that nothing is connected to. It only tidies
+// up after runs that were killed, so it ignores every error: a database it
+// cannot drop stays, and no test fails for it. It does not use FORCE, so a
+// database that something connects to meanwhile stays too.
+func dropStale(ctx context.Context, conn *pgx.Conn) {
+	ctx, cancel := context.WithTimeout(ctx, dropStaleTimeout)
+	defer cancel()
+	now, err := serverNow(ctx, conn)
+	if err != nil {
+		return
+	}
+	// DROP DATABASE waits five seconds for connections to a database to
+	// end before it fails, so those in use are not tried.
+	rows, _ := conn.Query(ctx, `SELECT datname FROM pg_database d
+		WHERE NOT EXISTS (SELECT FROM pg_stat_activity a WHERE a.datname = d.datname)
+		ORDER BY datname`) // CollectRows returns Query's error.
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return
+	}
+	for _, name := range names {
+		if created, ok := createdAt(name); ok && now.Sub(created) > staleAfter {
+			_, _ = conn.Exec(ctx, "DROP DATABASE IF EXISTS "+ident(name))
+		}
+	}
 }
 
 func migrate(ctx context.Context, databaseURL string) error {

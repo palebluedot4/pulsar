@@ -1,7 +1,9 @@
 package postgrestest_test
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
 	"net/url"
@@ -12,7 +14,10 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/palebluedot4/pulsar/internal/postgres"
@@ -55,6 +60,125 @@ func TestNewDatabaseGivesEachTestItsOwn(t *testing.T) {
 	a, b := postgrestest.NewDatabase(t), postgrestest.NewDatabase(t)
 	if a == b {
 		t.Errorf("NewDatabase() = %q twice, want two different databases", a)
+	}
+}
+
+// A test's database is named by when it was created, by the server's clock.
+func TestNewDatabaseNamesItsCreation(t *testing.T) {
+	t.Parallel()
+
+	databaseURL := postgrestest.NewDatabase(t)
+	u, err := url.Parse(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := strings.TrimPrefix(u.Path, "/")
+	created, ok := postgrestest.CreatedAt(name)
+	if !ok {
+		t.Fatalf("NewDatabase() names the database %q, which does not say when it was created", name)
+	}
+	var now time.Time
+	if err := postgrestest.Open(t, databaseURL).QueryRow(t.Context(), "SELECT now()").Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+	// Creating it is bounded by a minute.
+	if age := now.Sub(created); age < 0 || age > 2*time.Minute {
+		t.Errorf("NewDatabase() names the database %q, created %v ago, want just now", name, age)
+	}
+}
+
+// A test binary that needs a migrated database first drops the tests'
+// databases created over a day ago that nothing is connected to, which
+// killed runs left. It leaves every other database alone, those whose
+// names do not say when they were created among them, and one it cannot
+// drop neither fails its tests nor stops it from dropping the rest.
+//
+// The databases are the test's own, under names of its own, since other
+// runs may share the server.
+func TestNewDatabaseDropsStale(t *testing.T) {
+	t.Parallel()
+
+	if os.Getenv(childEnv) == "1" {
+		postgrestest.NewDatabase(t)
+		return
+	}
+
+	serverURL := os.Getenv("PULSAR_TEST_DATABASE_URL")
+	conn, err := pgx.Connect(t.Context(), serverURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithoutCancel(t.Context())
+	t.Cleanup(func() { _ = conn.Close(ctx) }) // Closing after use; a failure loses nothing.
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	var now time.Time
+	if err := conn.QueryRow(ctx, "SELECT now()").Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+	_, random, _ := strings.Cut(strings.TrimPrefix(postgrestest.DatabaseName(now), "pulsar_test_"), "_")
+
+	databases := []struct {
+		what     string
+		name     string
+		template bool // PostgreSQL refuses to drop a template
+		inUse    bool
+		dropped  bool
+	}{
+		// The oldest, so that it is tried first.
+		{what: "stale, cannot be dropped", name: postgrestest.DatabaseName(now.Add(-72 * time.Hour)), template: true},
+		{what: "stale", name: postgrestest.DatabaseName(now.Add(-24*time.Hour - time.Minute)), dropped: true},
+		{what: "stale, in use", name: postgrestest.DatabaseName(now.Add(-48 * time.Hour)), inUse: true},
+		{what: "under a day old", name: postgrestest.DatabaseName(now.Add(-23 * time.Hour))},
+		{what: "without a time", name: "pulsar_test_" + random},
+		{what: "not a test's", name: "pulsar_test_20200101000000_mine_" + random},
+	}
+	// Held while the databases are made, so that no other test binary drops
+	// one before it is in use.
+	exec(fmt.Sprintf("SELECT pg_advisory_lock(%d)", postgrestest.TemplateLockID))
+	want := map[string]bool{}
+	for _, d := range databases {
+		want[d.what] = d.dropped
+		id := pgx.Identifier{d.name}.Sanitize()
+		exec(fmt.Sprintf("CREATE DATABASE %s TEMPLATE template0 IS_TEMPLATE %t", id, d.template))
+		t.Cleanup(func() {
+			if d.template {
+				exec("ALTER DATABASE " + id + " IS_TEMPLATE false")
+			}
+			exec("DROP DATABASE IF EXISTS " + id + " WITH (FORCE)")
+		})
+		if d.inUse {
+			u, err := url.Parse(serverURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			u.Path = "/" + d.name
+			user, err := pgx.Connect(ctx, u.String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = user.Close(ctx) }) // Closing after use; a failure loses nothing.
+		}
+	}
+	exec(fmt.Sprintf("SELECT pg_advisory_unlock(%d)", postgrestest.TemplateLockID))
+
+	if out, err := runChild(t, "TestNewDatabaseDropsStale", serverURL); err != nil {
+		t.Errorf("NewDatabase() beside a stale database that cannot be dropped: test failed: %v\n%s", err, out)
+	}
+	got := map[string]bool{}
+	for _, d := range databases {
+		var exists bool
+		if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)", d.name).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		got[d.what] = !exists
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("databases dropped after a NewDatabase() mismatch (-want +got):\n%s", diff)
 	}
 }
 
