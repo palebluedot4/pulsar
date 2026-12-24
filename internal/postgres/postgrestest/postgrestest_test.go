@@ -125,8 +125,8 @@ func TestFailOn(t *testing.T) {
 		sql        string
 		failsUnder []string // the ops of FailOn under which it fails
 	}{
-		{sql: "INSERT INTO consents (subject, client_id, scopes) VALUES ('s', 'c', '{openid}') ON CONFLICT DO NOTHING", failsUnder: []string{"INSERT"}},
-		{sql: "INSERT INTO consents (subject, client_id, scopes) VALUES ('s', 'c', '{openid}') ON CONFLICT (subject, client_id) DO UPDATE SET scopes = excluded.scopes", failsUnder: []string{"INSERT", "UPDATE"}},
+		{sql: "INSERT INTO consents (subject, client_id, scopes, resource_servers) VALUES ('s', 'c', '{openid}', '{}') ON CONFLICT DO NOTHING", failsUnder: []string{"INSERT"}},
+		{sql: "INSERT INTO consents (subject, client_id, scopes, resource_servers) VALUES ('s', 'c', '{openid}', '{}') ON CONFLICT (subject, client_id) DO UPDATE SET scopes = excluded.scopes", failsUnder: []string{"INSERT", "UPDATE"}},
 		{sql: "UPDATE consents SET scopes = '{openid}'", failsUnder: []string{"UPDATE"}},
 		{sql: "DELETE FROM consents", failsUnder: []string{"DELETE"}},
 		{sql: "INSERT INTO other VALUES (1)"},

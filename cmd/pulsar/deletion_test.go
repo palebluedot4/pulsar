@@ -41,12 +41,12 @@ func startDeleting(t *testing.T, pool *pgxpool.Pool, logger *slog.Logger) {
 func insertRecords(t *testing.T, pool *pgxpool.Pool, label string, at time.Time) {
 	t.Helper()
 	statements := []string{
-		`INSERT INTO authorization_codes (code_hash, client_id, redirect_uri, subject, scopes, nonce, auth_time, expiry, delete_after)
-		VALUES (convert_to($1, 'UTF8'), 'rp', 'https://rp.example/callback', 'alice', '{openid}', '', $2, $2, $2)`,
-		`INSERT INTO access_tokens (jti, code_hash, expiry) VALUES ($1, convert_to($1, 'UTF8'), $2)`,
+		`INSERT INTO authorization_codes (code_hash, client_id, redirect_uri, subject, scopes, nonce, code_challenge, claims, resource, auth_time, expiry, delete_after)
+		VALUES (convert_to($1, 'UTF8'), 'rp', 'https://rp.example/callback', 'alice', '{openid}', '', '', '{}', '', $2, $2, $2)`,
+		`INSERT INTO access_tokens (jti, code_hash, userinfo_claims, expiry) VALUES ($1, convert_to($1, 'UTF8'), '{}', $2)`,
 		`WITH f AS (
-			INSERT INTO refresh_token_families (code_hash, client_id, subject, scopes, claims, auth_time, expiry)
-			VALUES (convert_to($1, 'UTF8'), 'rp', 'alice', '{openid,offline_access}', '{}', $2, $2)
+			INSERT INTO refresh_token_families (code_hash, client_id, subject, scopes, claims, resource, auth_time, expiry)
+			VALUES (convert_to($1, 'UTF8'), 'rp', 'alice', '{openid,offline_access}', '{}', '', $2, $2)
 			RETURNING id
 		)
 		INSERT INTO refresh_tokens (token_hash, family_id) SELECT convert_to($1, 'UTF8'), id FROM f`,
