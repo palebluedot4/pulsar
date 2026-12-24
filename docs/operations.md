@@ -89,8 +89,8 @@ on the same host.
 ## Logs
 
 pulsar logs to standard output, one JSON object a line, with `time`, `level`
-and `msg`. `msg` is constant for each kind of line, so lines can be counted by
-it, and what varies is in the other members. What stops pulsar is printed on
+and `msg`. `msg` is constant for each kind of line but those `net/http` writes,
+so lines can be counted by it, and what varies is in the other members. What stops pulsar is printed on
 standard error, as text.
 
 **Security events.** Each is logged once it has happened: a change that
@@ -98,12 +98,12 @@ PostgreSQL did not record is logged as an error instead.
 
 | `msg`                          | `level` | When                                                                                                                                          | Other members                                         |
 | ------------------------------ | ------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `authorization code replayed`  | `WARN`  | A Client sent a code it had redeemed, with the code's own parameters; every token issued from the code is revoked                             | `client_id`, `subject`                                |
-| `refresh token reused`         | `WARN`  | A Client sent a refresh token it had redeemed; the Refresh Token Family is revoked                                                            | `client_id`, `subject`                                |
+| `authorization code replayed`  | `WARN`  | A Client sent a code that was used up, with the code's own parameters; every token issued from the code, if any, is revoked                   | `client_id`, `subject`                                |
+| `refresh token reused`         | `WARN`  | A Client sent a refresh token it had redeemed, of a Refresh Token Family still in force, which is now revoked                                 | `client_id`, `subject`                                |
 | `client authentication failed` | `WARN`  | A request to the token or revocation endpoint got `invalid_client`                                                                            | `client_id`, `auth_method`, `endpoint`                |
 | `login failed`                 | `WARN`  | The password was wrong, or no End-User has the username                                                                                       | `subject`                                             |
 | `login throttled`              | `WARN`  | A login came too soon after others that failed, and its password was not checked                                                              | `subject`, `wait_seconds`                             |
-| `cross-origin form refused`    | `WARN`  | Another site submitted the login, consent or logout form                                                                                      | `path`                                                |
+| `cross-origin form refused`    | `WARN`  | A page of another origin submitted the login, consent or logout form                                                                          | `path`                                                |
 | `login succeeded`              | `INFO`  | A Login Session started                                                                                                                       | `subject`                                             |
 | `logged out`                   | `INFO`  | The End-User confirmed a logout, and their Login Session ended                                                                                | `subject`                                             |
 | `consent allowed`              | `INFO`  | The End-User allowed a request on the consent page; a request that an earlier Consent covers logs nothing                                     | `client_id`, `subject`, `scopes`                      |
@@ -114,9 +114,15 @@ PostgreSQL did not record is logged as an error instead.
 | `signing key changed`          | `INFO`  | At a reload, this replica signs with another key than at the one before; the key took over up to a minute earlier, when its time to sign came | `kid`                                                 |
 
 The first two can mean that a code or a refresh token was stolen. A Client
-that sends a request again, because it never got the answer, causes them too.
+that sends a request again, because it never got the answer, causes them too. A
+code is used up by a redemption or by a `code_verifier` that does not match, so
+the first can also mean that someone tried the code without its verifier. It is
+logged for each replay until the code's record is deleted.
 
-- `client_id` is left out if the request named no registered Client.
+- `client_id` is the registered Client that the request's credentials name, or
+  else the `client_id` in its body. It is left out if neither names one, which
+  includes credentials that cannot be read, an assertion without its type, and
+  an assertion beside another method.
 - `subject` is the End-User's Subject, never the username. It is left out of
   `login failed` and `login throttled` if no End-User has the username, of
   `tokens issued` for a machine Client, and of `consent denied` if no one was
@@ -134,7 +140,7 @@ the `kid` pulsar starts signing with, `shutting down`, and, from
 `pulsar keys rotate`, `signing key stored`. At `ERROR`: what failed for a reason
 of pulsar's own while it served a request, reloaded the signing keys or ran the
 periodic deletion, with an `error`; and what `net/http` reports of a
-connection, in `msg`.
+connection, in `msg`, which can hold the address of the peer.
 
 **What is not logged.** No line holds a code, a token, a password, a Client
 secret or assertion, a cookie, a `code_verifier`, a `state`, a `nonce`, or a

@@ -200,6 +200,7 @@ func (s *KeySet) Run(ctx context.Context, logger *slog.Logger) {
 			if err := s.reload(ctx); err != nil && ctx.Err() == nil {
 				logger.ErrorContext(ctx, "reload signing keys", "error", err)
 			}
+			// As above, Active cannot fail: a failed reload keeps the keys.
 			if active, _ := s.Active(); active.KID != last.KID {
 				securitylog.SigningKeyChanged(ctx, logger, active.KID)
 				last = active

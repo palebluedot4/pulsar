@@ -75,7 +75,7 @@ func event(level, msg string, attrs logLine) logLine {
 	return line
 }
 
-// crossSite are the headers of a form another site submits.
+// crossSite are the headers of a form that a page of another site submits.
 var crossSite = http.Header{"Sec-Fetch-Site": {"cross-site"}, "Origin": {"https://evil.example"}}
 
 // jtiOf returns the jti of accessToken.
@@ -86,9 +86,9 @@ func jtiOf(t *testing.T, handler http.Handler, accessToken string) any {
 
 // Each security event docs/operations.md lists is logged once, when it
 // happens, with its level and attributes and no others; and what is like
-// one but is not, such as a revocation of nothing, is not logged.
-// TestLoginThrottledLogged and internal/signing's TestKeyChangeLogged test
-// the two that need a clock.
+// one but is not, such as a revocation of nothing, is not logged. Three are
+// tested elsewhere: TestClientAuthenticationFailureLogged,
+// TestLoginThrottledLogged and internal/signing's TestKeyChangeLogged.
 func TestSecurityEvents(t *testing.T) {
 	t.Parallel()
 
@@ -322,6 +322,23 @@ func TestSecurityEvents(t *testing.T) {
 				for _, f := range []url.Values{invalid, form} {
 					if got := tokenErrorCode(t, tokenRequest(t, handler, "rp", rpSecret, f), http.StatusBadRequest); got != "invalid_grant" {
 						t.Errorf("code presented again: error = %q, want %q", got, "invalid_grant")
+					}
+				}
+				return []logLine{warned("authorization code replayed", logLine{"client_id": "rp", "subject": aliceSubject})}
+			},
+		},
+		{
+			// The wrong verifier uses the code up, and issues nothing.
+			name: "code presented again after a wrong verifier",
+			run: func(t *testing.T, handler http.Handler, log *logBuffer) []logLine {
+				t.Helper()
+				params := authorizationParams()
+				withPKCE(params)
+				issued := code(t, handler, params)
+				log.take(t)
+				for _, verifier := range []string{wrongVerifier, pkceVerifier} {
+					if got := tokenErrorCode(t, rpPKCE.redeem(t, handler, rpPKCE.form(issued, verifier)), http.StatusBadRequest); got != "invalid_grant" {
+						t.Errorf("code_verifier %q: error = %q, want %q", verifier, got, "invalid_grant")
 					}
 				}
 				return []logLine{warned("authorization code replayed", logLine{"client_id": "rp", "subject": aliceSubject})}
@@ -644,8 +661,8 @@ func (c *secretCollector) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // No value that gives access, and nothing an End-User typed, is ever
 // logged: not by a login, a consent, a code exchange, a refresh, a
-// revocation, a request to UserInfo or a logout, nor by any of their
-// failures, PostgreSQL's included. The values looked for are those the
+// revocation, a request to UserInfo or a logout, nor by the failures of
+// each that this test causes, some of them PostgreSQL's. The values looked for are those the
 // requests and responses of this test carried.
 func TestNoSecretLogged(t *testing.T) {
 	t.Parallel()
@@ -658,7 +675,8 @@ func TestNoSecretLogged(t *testing.T) {
 	}
 
 	// Logins: a password typed as the username; a username, and its
-	// password, that is wrong, until pulsar makes it wait; and none.
+	// password, that is wrong, until pulsar makes it wait; and a right one,
+	// submitted from another site.
 	b := &browser{t: t, handler: c}
 	b.login("hunter2 typed as the username", "an empty mind", nil)
 	for range 10 {

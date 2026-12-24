@@ -172,7 +172,8 @@ looking for every value they used. This guards 16.2.5 whatever is logged.
 **Rejected:**
 
 - An access log: it would repeat the proxy's, and invites the query in.
-- A request ID, until one request logs several lines to tie together.
+- A request ID, until an operator needs to tie the lines of one request
+  together.
 - The remote address, until there is a trusted proxy setting.
 - Metrics and tracing, until pulsar is deployed or an operator needs them.
 

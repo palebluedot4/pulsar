@@ -38,9 +38,10 @@ const (
 	kidKey        = "kid"
 )
 
-// CodeReplayed logs that client presented again an authorization code it
-// had redeemed, issued for the End-User whose Subject is subject, so that
-// the tokens issued from it were revoked (RFC 6749 §4.1.2).
+// CodeReplayed logs that client presented an authorization code that was
+// used up, by a redemption or by a code_verifier that did not match, and
+// was issued for the End-User whose Subject is subject, so that any tokens
+// issued from it were revoked (RFC 6749 §4.1.2).
 func CodeReplayed(ctx context.Context, logger *slog.Logger, client *registry.Client, subject string) {
 	logger.LogAttrs(ctx, slog.LevelWarn, "authorization code replayed", clientAttr(client), subjectAttr(subject))
 }
@@ -53,8 +54,8 @@ func RefreshTokenReused(ctx context.Context, logger *slog.Logger, client *regist
 }
 
 // ClientAuthenticationFailed logs that a request to endpoint failed to
-// authenticate, by method, the Client it named: client, or nil if it named
-// none that is registered.
+// authenticate, by method, the Client it named: client, or nil if no
+// registered Client could be told from it.
 func ClientAuthenticationFailed(ctx context.Context, logger *slog.Logger, client *registry.Client, method registry.AuthMethod, endpoint string) {
 	logger.LogAttrs(ctx, slog.LevelWarn, "client authentication failed",
 		clientAttr(client), slog.String(authMethodKey, string(method)), slog.String(endpointKey, endpoint))
