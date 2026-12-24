@@ -18,7 +18,7 @@
     {
       "client_id": "webapp",
       "token_endpoint_auth_method": "client_secret_basic",
-      "client_secret_hash": "$argon2id$v=19$m=19456,t=2,p=1$zitKszJJSaug0LsAMXdpsw$YR2nZsRUvEAE3KoVwIwGM2uhkL5yJ7uE+vJb2BqsihQ",
+      "client_secret_hash": "sha256:ccda6273d869297106b181ec695308643a5f8dc3e23e62d6c7d4def6f3047901",
       "redirect_uris": ["http://localhost:8082/callback"],
       "post_logout_redirect_uris": ["http://localhost:8082/signed-out"],
       "resource_servers": ["https://api.example/notes"]

@@ -10,7 +10,7 @@
 //	  "clients": [{
 //	    "client_id": "rp",
 //	    "token_endpoint_auth_method": "client_secret_basic",
-//	    "client_secret_hash": "$argon2id$v=19$m=19456,t=2,p=1$...$...",
+//	    "client_secret_hash": "sha256:...",
 //	    "redirect_uris": ["https://rp.example/callback"],
 //	    "post_logout_redirect_uris": ["https://rp.example/signed-out"],
 //	    "resource_servers": ["https://api.example/orders"]
@@ -82,10 +82,16 @@
 // private_key_jwt with the public keys in jwks, or none, for a public
 // Client, with neither. Each key in jwks names in alg the one algorithm it
 // signs with: RS256 or PS256 for an RSA key of at least 2048 bits, ES256
-// for a P-256 key. Secrets and passwords appear only as Argon2id
-// hashes in the PHC string format, such as [NewClientSecret] returns for
-// a secret it generates, and the reference implementation's
-// `argon2 <salt> -id -e` prints for a password.
+// for a P-256 key.
+//
+// Secrets and passwords appear only as hashes. A password's is an Argon2id
+// hash in the PHC string format, such as the reference implementation's
+// `argon2 <salt> -id -e` prints. A Client secret's is "sha256:" and the
+// secret's SHA-256 in lowercase hexadecimal, such as [NewClientSecret]
+// returns with the secret it generates. SHA-256 protects only a secret
+// that cannot be guessed, so a Client authenticates only with one of the
+// form NewClientSecret gives it, 32 bytes in unpadded base64url, whatever
+// hash is registered (docs/adr/0008-client-secrets-hashed-with-sha-256.md).
 //
 // The file is decoded strictly: a member pulsar does not know, a member
 // given twice, or one in another case is an error, so that a misspelled
@@ -97,9 +103,10 @@
 // GOMAXPROCS of the largest, as libsodium advises one per CPU core and
 // Keycloak caps its own at the number of cores, and more of smaller ones.
 // A verification that finds no room waits for it, for up to two seconds,
-// and is then refused with [ErrBusy], so that logins and token requests
-// cannot together take more memory than that
-// (docs/adr/0005-logins-throttled-per-end-user-by-delay.md).
+// and is then refused with [ErrBusy], so that logins cannot together take
+// more memory than that
+// (docs/adr/0005-logins-throttled-per-end-user-by-delay.md). Checking a
+// Client secret takes next to no memory or time, and waits for no room.
 package registry
 
 import (
@@ -131,9 +138,9 @@ import (
 // replica overloaded for longer refuses requests rather than pile them up.
 const hashWait = 2 * time.Second
 
-// ErrBusy is the error of an authentication that found no room to verify
-// its password or secret within two seconds, or whose context ended first.
-var ErrBusy = errors.New("registry: too many passwords and secrets are being verified")
+// ErrBusy is the error of an End-User's authentication that found no room
+// to verify the password within two seconds, or whose context ended first.
+var ErrBusy = errors.New("registry: too many passwords are being verified")
 
 // AuthMethod is a Client's token_endpoint_auth_method.
 type AuthMethod string
@@ -179,7 +186,7 @@ type Registry struct {
 	decoy passwordHash
 
 	// hashing holds, in KiB, the memory the verifications running take,
-	// and is nil if the registry has no hash to verify.
+	// and is nil if the registry has no End-User.
 	hashing *semaphore.Weighted
 }
 
@@ -219,7 +226,7 @@ type Client struct {
 	// for a confidential Client.
 	loopbackRedirectURIs []string
 
-	secretHash *passwordHash // for client_secret_basic and client_secret_post
+	secretHash *clientSecretHash // for client_secret_basic and client_secret_post
 }
 
 // ResourceServer is a registered Resource Server.
@@ -488,15 +495,10 @@ func Parse(data []byte) (*Registry, error) {
 	return r, nil
 }
 
-// largestHash returns the memory, in KiB, of the largest hash in r, or 0
-// if it has none.
+// largestHash returns the memory, in KiB, of the largest password hash in
+// r, or 0 if it has none.
 func (r *Registry) largestHash() int64 {
 	var largest uint32
-	for _, c := range r.clients {
-		if c.secretHash != nil {
-			largest = max(largest, c.secretHash.memory)
-		}
-	}
 	for _, u := range r.endUsers {
 		largest = max(largest, u.passwordHash.memory)
 	}
@@ -566,7 +568,7 @@ func newClient(e clientEntry) (*Client, error) {
 	case !needsSecret && e.ClientSecretHash != "":
 		return nil, fmt.Errorf("client_secret_hash is not allowed for %s", e.TokenEndpointAuthMethod)
 	case needsSecret:
-		h, err := parsePasswordHash(e.ClientSecretHash)
+		h, err := parseClientSecretHash(e.ClientSecretHash)
 		if err != nil {
 			return nil, fmt.Errorf("client_secret_hash: %w", err)
 		}
@@ -1023,17 +1025,14 @@ func (r *Registry) ResourceServer(c *Client, id string) (*ResourceServer, bool) 
 // AuthenticateClientSecret returns the Client whose client_id and secret
 // these are, if it registered method, which must be client_secret_basic
 // or client_secret_post, so that a Client cannot authenticate by a method
-// other than its own. The secret is checked against its Argon2id hash in
-// constant time. The error is ErrBusy if there was no room to check it.
-func (r *Registry) AuthenticateClientSecret(ctx context.Context, method AuthMethod, id, secret string) (*Client, bool, error) {
+// other than its own. A secret not of the form NewClientSecret gives one
+// never matches; any other is compared by its hash, in constant time.
+func (r *Registry) AuthenticateClientSecret(method AuthMethod, id, secret string) (*Client, bool) {
 	c, ok := r.clients[id]
-	if !ok || c.AuthMethod != method || c.secretHash == nil {
-		return nil, false, nil
+	if !ok || c.AuthMethod != method || c.secretHash == nil || !c.secretHash.verify(secret) {
+		return nil, false
 	}
-	if match, err := r.verify(ctx, *c.secretHash, secret, nil); !match {
-		return nil, false, err
-	}
-	return c, true, nil
+	return c, true
 }
 
 // EndUser returns the End-User whose Subject is subject.

@@ -841,7 +841,7 @@ func TestTokenClientSecretNotThrottled(t *testing.T) {
 			clientID:    "rp",
 			redirectURI: rpRedirectURI,
 			wrong: func() response {
-				return tokenRequest(t, handler, "rp", "wrong", codeForm("unknown"))
+				return tokenRequest(t, handler, "rp", otherSecret, codeForm("unknown"))
 			},
 			right: func(code string) response {
 				return tokenRequest(t, handler, "rp", rpSecret, codeForm(code))
@@ -854,7 +854,7 @@ func TestTokenClientSecretNotThrottled(t *testing.T) {
 			wrong: func() response {
 				return postTokenRequest(t, handler, url.Values{
 					"grant_type": {"authorization_code"}, "code": {"unknown"}, "redirect_uri": {postRedirectURI},
-					"client_id": {"post"}, "client_secret": {"wrong"},
+					"client_id": {"post"}, "client_secret": {otherSecret},
 				})
 			},
 			right: func(code string) response {

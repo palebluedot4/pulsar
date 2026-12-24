@@ -15,10 +15,10 @@ import (
 	"github.com/palebluedot4/pulsar/internal/registry"
 )
 
-// fillHashing takes all the room reg has to verify passwords and secrets,
+// fillHashing takes all the room reg has to verify passwords,
 // until the test ends. It does so by logins held where each would be
 // counted, once it has room and before its password is verified. Every
-// hash of flowRegistry takes the same memory, so GOMAXPROCS of them fill
+// password hash of flowRegistry takes the same memory, so GOMAXPROCS of them fill
 // it.
 func fillHashing(t *testing.T, reg *registry.Registry) {
 	t.Helper()
@@ -45,10 +45,12 @@ func fillHashing(t *testing.T, reg *registry.Registry) {
 	})
 }
 
-// REQ-OAUTH-44: a login, a token request and a revocation request that
-// find no room for two seconds to verify the password or secret get 503
-// with Retry-After, and the last two temporarily_unavailable. None needs
-// the database first: here it cannot be reached.
+// A login that finds no room for two seconds to verify the password gets
+// 503 with Retry-After, while a token request and a revocation request
+// authenticate their Client at once, or fail to, since checking a Client's
+// secret needs no room. None needs the database first: here it cannot be
+// reached. It cites no requirement: no clause of the specifications in
+// scope asks for the cap (ADR 0005).
 func TestBusy(t *testing.T) {
 	t.Parallel()
 
@@ -56,56 +58,48 @@ func TestBusy(t *testing.T) {
 		reg := flowRegistry(t)
 		handler := newFlowHandlerWithoutDatabaseFor(t, reg)
 		fillHashing(t, reg)
-		errorCode := func(path string) func(t *testing.T, resp response) {
-			return func(t *testing.T, resp response) {
-				t.Helper()
-				if got := jsonErrorCode(t, path, resp, http.StatusServiceUnavailable); got != "temporarily_unavailable" {
-					t.Errorf("POST %s error = %q, want %q", path, got, "temporarily_unavailable")
-				}
-			}
-		}
-		tests := []struct {
-			path string
-			send func() response
-			want func(t *testing.T, resp response)
-		}{
-			{
-				path: loginPath,
-				send: func() response {
-					return (&browser{t: t, handler: handler}).login("alice", alicePassword, nil)
-				},
-				want: func(t *testing.T, resp response) {
-					t.Helper()
-					const message = "Too many sign-ins are being checked. Try again in a moment."
-					if resp.status != http.StatusServiceUnavailable || !strings.Contains(resp.body, message) {
-						t.Errorf("POST %s status = %d, body %q; want %d and %q", loginPath, resp.status, resp.body, http.StatusServiceUnavailable, message)
-					}
-				},
-			},
-			{
-				path: tokenPath,
-				send: func() response { return tokenRequest(t, handler, "rp", rpSecret, codeForm("unknown")) },
-				want: errorCode(tokenPath),
-			},
-			{
-				path: revocationPath,
-				send: func() response {
-					return (&browser{t: t, handler: handler}).do(newRevocationRequest(t, "rp", rpSecret, revocationForm("unknown", "")))
-				},
-				want: errorCode(revocationPath),
-			},
-		}
-		for _, tt := range tests {
+		// timed returns the response to send, failing the test unless it
+		// takes want.
+		timed := func(name string, want time.Duration, send func() response) response {
 			start := time.Now()
-			resp := tt.send()
-			if got := time.Since(start); got != 2*time.Second {
-				t.Errorf("POST %s was answered after %v, want %v", tt.path, got, 2*time.Second)
+			resp := send()
+			if got := time.Since(start); got != want {
+				t.Errorf("%s was answered after %v, want %v", name, got, want)
 			}
-			tt.want(t, resp)
-			wantHeader := map[string]string{"Retry-After": "1", "Cache-Control": "no-store"}
-			if diff := cmp.Diff(wantHeader, headers(resp.header, wantHeader)); diff != "" {
-				t.Errorf("POST %s headers mismatch (-want +got):\n%s", tt.path, diff)
-			}
+			return resp
+		}
+
+		login := timed("POST "+loginPath, 2*time.Second, func() response {
+			return (&browser{t: t, handler: handler}).login("alice", alicePassword, nil)
+		})
+		const message = "Too many sign-ins are being checked. Try again in a moment."
+		if login.status != http.StatusServiceUnavailable || !strings.Contains(login.body, message) {
+			t.Errorf("POST %s status = %d, body %q; want %d and %q", loginPath, login.status, login.body, http.StatusServiceUnavailable, message)
+		}
+		wantHeader := map[string]string{"Retry-After": "1", "Cache-Control": "no-store"}
+		if diff := cmp.Diff(wantHeader, headers(login.header, wantHeader)); diff != "" {
+			t.Errorf("POST %s headers mismatch (-want +got):\n%s", loginPath, diff)
+		}
+
+		// rp authenticates, and is then refused a grant it is not
+		// registered for.
+		token := timed("POST "+tokenPath, 0, func() response {
+			return tokenRequest(t, handler, "rp", rpSecret, clientCredentialsForm(ordersServer, "orders:read"))
+		})
+		if got := tokenErrorCode(t, token, http.StatusBadRequest); got != "unauthorized_client" {
+			t.Errorf("POST %s error = %q, want %q", tokenPath, got, "unauthorized_client")
+		}
+		token = timed("POST "+tokenPath+" with a wrong secret", 0, func() response {
+			return tokenRequest(t, handler, "rp", otherSecret, codeForm("unknown"))
+		})
+		if got := tokenErrorCode(t, token, http.StatusUnauthorized); got != "invalid_client" {
+			t.Errorf("POST %s with a wrong secret: error = %q, want %q", tokenPath, got, "invalid_client")
+		}
+		revocation := timed("POST "+revocationPath+" with a wrong secret", 0, func() response {
+			return (&browser{t: t, handler: handler}).do(newRevocationRequest(t, "rp", otherSecret, revocationForm("unknown", "")))
+		})
+		if got := revocationErrorCode(t, revocation, http.StatusUnauthorized); got != "invalid_client" {
+			t.Errorf("POST %s with a wrong secret: error = %q, want %q", revocationPath, got, "invalid_client")
 		}
 	})
 }

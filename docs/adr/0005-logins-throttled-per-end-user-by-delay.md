@@ -10,6 +10,11 @@ attempt forgets it. Client secrets are protected by their entropy
 instead, and are not counted. The evidence is in
 [docs/research/login-throttling.md](../research/login-throttling.md).
 
+_Superseded in part by [ADR 0008](0008-client-secrets-hashed-with-sha-256.md):
+Client secrets are no longer hashed with Argon2id, so the cap on
+verifications at once, the last consequence below, bounds logins alone, and
+Client authentications cannot fill it; and a secret that does not have the form of a generated one is refused._
+
 ## Considered options
 
 - **Lockout**, as Keycloak and Zitadel offer: lets anyone who knows a

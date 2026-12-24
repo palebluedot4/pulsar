@@ -534,12 +534,12 @@ func TestRevocationClientSecretNotThrottled(t *testing.T) {
 	}{
 		{
 			clientID: "rp",
-			wrong:    revocationAuth{basic: credentials{"rp", "wrong"}},
+			wrong:    revocationAuth{basic: credentials{"rp", otherSecret}},
 			right:    revocationAuth{basic: credentials{"rp", rpSecret}},
 		},
 		{
 			clientID: "post",
-			wrong:    formAuth(url.Values{"client_id": {"post"}, "client_secret": {"wrong"}}),
+			wrong:    formAuth(url.Values{"client_id": {"post"}, "client_secret": {otherSecret}}),
 			right:    formAuth(url.Values{"client_id": {"post"}, "client_secret": {postSecret}}),
 		},
 	}

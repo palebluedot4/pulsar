@@ -3,7 +3,7 @@
     {
       "client_id": "conformance-client",
       "token_endpoint_auth_method": "client_secret_basic",
-      "client_secret_hash": "$argon2id$v=19$m=19456,t=2,p=1$fkS/I72Slgqx7ubVna+aOw$RYsIP5NQeMQLe8mu1D2FKzgP232x4mwiELSux7DIiYQ",
+      "client_secret_hash": "sha256:d43e7450599042aac8f0a71944858b277fab3f7f1492aac943f68b5368f16e55",
       "redirect_uris": [
         "https://localhost.emobix.co.uk:8443/test/a/pulsar/callback"
       ],
@@ -14,7 +14,7 @@
     {
       "client_id": "conformance-client2",
       "token_endpoint_auth_method": "client_secret_basic",
-      "client_secret_hash": "$argon2id$v=19$m=19456,t=2,p=1$btFZhRfENG+VJQ2lnYba5Q$Bz91sxUqsjDD5ol/e8zD9nFYH1q37oV9VB6sLaRPcpA",
+      "client_secret_hash": "sha256:493cde136a72554cdca30a2107867e9b9f73ef593b01b682aa7452ca55eeba59",
       "redirect_uris": [
         "https://localhost.emobix.co.uk:8443/test/a/pulsar/callback"
       ]
@@ -22,7 +22,7 @@
     {
       "client_id": "conformance-client-secret-post",
       "token_endpoint_auth_method": "client_secret_post",
-      "client_secret_hash": "$argon2id$v=19$m=19456,t=2,p=1$C9+Vn6HhhuQxX1VPKrUsig$fMadRwlApduzm6nw7Kv/KPsUwmBCEKnffXmg0prxiBM",
+      "client_secret_hash": "sha256:f7e1116339713cac9d103fbdcb621d1d1120a84e6e80e741f1260995dfbd122a",
       "redirect_uris": [
         "https://localhost.emobix.co.uk:8443/test/a/pulsar/callback"
       ]

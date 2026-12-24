@@ -15,10 +15,10 @@
 // after another: more than five at once at one End-User wait, even if
 // each would succeed.
 //
-// Client secrets are not counted. ADR 0005 requires each to be at least
-// 256 random bits, as `pulsar client-secret` makes, which guessing cannot
-// find, and a count kept per client_id, which is public, would let anyone
-// hold up that Client's token requests.
+// Client secrets are not counted. ADR 0008 requires each to be the 256
+// random bits `pulsar client-secret` makes, which guessing cannot find, and
+// a count kept per client_id, which is public, would let anyone hold up
+// that Client's token requests.
 package guessing
 
 import (

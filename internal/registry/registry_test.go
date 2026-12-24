@@ -18,12 +18,17 @@ import (
 // Whatever the input, Parse returns either a registry or an error, and
 // never both nor neither.
 func FuzzParse(f *testing.F) {
-	const hash = "$argon2id$v=19$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"
+	const (
+		secretHash = "sha256:3ebd1fc223b7a98c58ef2fd2c0d1b8c6c0a6ca136b116691f5a57d30aa3711ff" //nolint:gosec // G101: a test value, guarding nothing.
+		hash       = "$argon2id$v=19$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"
+	)
 	seeds := []string{
 		`{}`,
 		`{"clients": [], "end_users": []}`,
 		`{"clients": [{"client_id": "rp", "token_endpoint_auth_method": "client_secret_basic",
-			"client_secret_hash": "` + hash + `", "redirect_uris": ["https://rp.example/callback"]}]}`,
+			"client_secret_hash": "` + secretHash + `", "redirect_uris": ["https://rp.example/callback"]}]}`,
+		`{"clients": [{"client_id": "rp", "token_endpoint_auth_method": "client_secret_basic",
+			"client_secret_hash": "sha256:3EBD", "redirect_uris": ["https://rp.example/callback"]}]}`,
 		`{"clients": [{"client_id": "native", "token_endpoint_auth_method": "none",
 			"redirect_uris": ["com.example.app:/oauth2redirect"]}]}`,
 		`{"clients": [{"client_id": "jwt", "token_endpoint_auth_method": "private_key_jwt",
@@ -132,8 +137,8 @@ func TestCommittedRegistries(t *testing.T) {
 		t.Error(`cli.AllowsRedirectURI("http://127.0.0.1:49152/callback") = false, want true`)
 	}
 	const webAppSecret = "fXVx4UH6F0awyDIESJsM21sLdOr_SDTYmQfHerTUPPY" //nolint:gosec // G101: published deliberately, for make examples only (SECURITY.md).
-	if _, ok, err := reg.AuthenticateClientSecret(t.Context(), registry.ClientSecretBasic, "webapp", webAppSecret); !ok || err != nil {
-		t.Errorf("AuthenticateClientSecret(client_secret_basic, webapp, the secret examples/README.md publishes) = %t, %v; want true, nil", ok, err)
+	if _, ok := reg.AuthenticateClientSecret(registry.ClientSecretBasic, "webapp", webAppSecret); !ok {
+		t.Errorf("AuthenticateClientSecret(client_secret_basic, webapp, the secret examples/README.md publishes) = %t, want true", ok)
 	}
 
 	worker, ok := reg.Client("worker")
@@ -185,7 +190,7 @@ func TestCommittedRegistries(t *testing.T) {
 func TestAllowsRedirectURI(t *testing.T) {
 	t.Parallel()
 
-	const hash = "$argon2id$v=19$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"
+	const hash = "sha256:3ebd1fc223b7a98c58ef2fd2c0d1b8c6c0a6ca136b116691f5a57d30aa3711ff"
 	reg, err := registry.Parse([]byte(`{"clients": [
 		{"client_id": "native", "token_endpoint_auth_method": "none", "redirect_uris": ["http://127.0.0.1/callback"]},
 		{"client_id": "confidential", "token_endpoint_auth_method": "client_secret_basic", "client_secret_hash": "` + hash + `",

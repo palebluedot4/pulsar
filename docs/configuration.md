@@ -59,8 +59,13 @@ at startup. The comment of
 [examples/registry.json](../examples/registry.json) are examples
 ([ADR 0001](adr/0001-clients-and-end-users-from-a-static-file.md)).
 
-- Client secrets and passwords appear in it only as Argon2id hashes in the
-  PHC string format; [operations.md](operations.md) says how to make them.
+- Client secrets and passwords appear in it only as hashes: a secret's is
+  SHA-256, as `sha256:` and 64 lowercase hexadecimal digits, and a
+  password's is Argon2id, in the PHC string format
+  ([ADR 0008](adr/0008-client-secrets-hashed-with-sha-256.md)).
+  [operations.md](operations.md) says how to make them.
+- A Client authenticates only with a secret of the form `pulsar client-secret`
+  gives one, whatever hash is registered.
 - A Resource Server is registered by its identifier, an absolute URI
   without a fragment that is not the issuer, with at least one scope, each
   with a description. None of its scopes may be one of OpenID Connect's or
