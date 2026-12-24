@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
@@ -41,8 +42,8 @@ func secretHashOf(secret string) string {
 }
 
 // parseClientSecretHash accepts only the form NewClientSecret returns, and
-// refuses any other, an Argon2id hash included, with an error that names
-// the command that makes one and does not quote the hash.
+// refuses any other, an Argon2id hash included, with one error, which so
+// cannot quote the hash.
 func TestParseClientSecretHash(t *testing.T) {
 	t.Parallel()
 
@@ -76,9 +77,8 @@ func TestParseClientSecretHash(t *testing.T) {
 				}
 				return
 			}
-			const want = "not of the form sha256:<64 lowercase hexadecimal digits>; make a new secret and its hash with `pulsar client-secret`"
-			if err == nil || err.Error() != want {
-				t.Errorf("parseClientSecretHash(%q) error = %v, want %q", tt.hash, err, want)
+			if !errors.Is(err, errNotClientSecretHash) {
+				t.Errorf("parseClientSecretHash(%q) error = %v, want %v", tt.hash, err, errNotClientSecretHash)
 			}
 		})
 	}

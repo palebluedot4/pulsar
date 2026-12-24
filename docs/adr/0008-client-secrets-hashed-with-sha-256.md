@@ -1,20 +1,26 @@
-# Client secrets are hashed with SHA-256, and only generated ones are accepted
+# Client secrets are hashed with SHA-256, and must have the form of a generated one
 
 The registry holds a Client secret as its SHA-256 hash, without a salt, and
 an End-User's password as an Argon2id hash. This supersedes the part of
 [ADR 0001](0001-clients-and-end-users-from-a-static-file.md) that had one
-hashing scheme serve both. A slow hash makes each guess at a password that
-a person chose cost more. A Client secret from `pulsar client-secret` is 256
-random bits, so there is nothing to guess however cheap a guess is, and
-Argon2id only made every token request authenticated by a secret cost 19 MiB,
-and about 16 ms on the machine it was measured on. NIST SP 800-63B-4 §3.1.2.2 and OWASP ASVS 5.0 6.5.2 ask for
+hashing scheme serve both, and the part of
+[ADR 0005](0005-logins-throttled-per-end-user-by-delay.md) that had Client
+secrets share the cap on verifications with logins, and accepted one made
+elsewhere.
+
+A slow hash makes each guess at a password that a person chose cost more. A
+Client secret from `pulsar client-secret` is 256 random bits, so there is
+nothing to guess however cheap a guess is, and Argon2id only made every token
+request authenticated by a secret cost 19 MiB, and about 16 ms on the machine
+it was measured on. NIST SP 800-63B-4 §3.1.2.2 and OWASP ASVS 5.0 6.5.2 ask for
 a password hash only below 112 bits, and OWASP's Multi-Tenant Security Cheat
 Sheet names SHA-256 as enough for a random key. The evidence is in
 [docs/research/client-secrets.md](../research/client-secrets.md).
 
-SHA-256 does not protect a secret that someone chose, and the registry holds
-only hashes, from which pulsar cannot tell. So pulsar checks the secret when
-a Client sends it: one that is not of the form `pulsar client-secret` gives,
+SHA-256 does not protect a secret that someone chose, so an operator must take
+every Client secret from `pulsar client-secret`. The registry holds only
+hashes, from which pulsar cannot tell whether they did. So pulsar checks the
+secret when a Client sends it: one that is not of the form the command gives,
 32 bytes in unpadded base64url, 43 characters, fails to authenticate, even if
 its hash is registered.
 

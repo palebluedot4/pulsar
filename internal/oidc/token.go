@@ -357,12 +357,12 @@ func (p *Provider) authenticateBasic(r *http.Request, params url.Values) (*regis
 }
 
 // authenticateSecret authenticates the Client whose client_id and secret
-// these are, if it registered method. The registry accepts only a secret
-// of the form `pulsar client-secret` gives one, 256 random bits, so that
-// guessing cannot find one, as RFC 6749 §10.10 and RFC 6819 §5.1.4.2.2
-// have it. Its attempts are not counted, as an End-User's are: a count
-// would let anyone who knows a client_id, which is public, hold up that
-// Client's token requests
+// these are, if it registered method. A secret from `pulsar client-secret`
+// is 256 random bits, so that guessing cannot find it, as RFC 6749 §10.10
+// and RFC 6819 §5.1.4.2.2 have it. The registry accepts only one of that
+// form, but cannot check that its bits are random. Its attempts are not
+// counted, as an End-User's are: a count would let anyone who knows a
+// client_id, which is public, hold up that Client's token requests
 // (docs/adr/0005-logins-throttled-per-end-user-by-delay.md). Nor does
 // checking one wait for the room passwords are verified in
 // (docs/adr/0008-client-secrets-hashed-with-sha-256.md).
