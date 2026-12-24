@@ -221,8 +221,8 @@ func (p *Provider) exchangeCode(r *http.Request, params url.Values) (*tokenRespo
 		challenge = codeChallenge(verifier)
 	} else if client.Public() {
 		// A public Client always uses PKCE (ADR 0002), even for a code
-		// issued without a challenge: before migration 00007, or by a
-		// replica not yet upgraded to require one.
+		// issued without a challenge, while the registry still had the
+		// Client as a confidential one.
 		return nil, badRequest(errInvalidRequest, "A public client must send code_verifier.")
 	}
 	resp, err := p.issueTokens(r.Context(), client, code, redirectURI, challenge, params.Get("resource"))
