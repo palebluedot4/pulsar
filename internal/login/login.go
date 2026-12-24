@@ -50,6 +50,7 @@ import (
 	"github.com/palebluedot4/pulsar/internal/guessing"
 	"github.com/palebluedot4/pulsar/internal/login/internal/queries"
 	"github.com/palebluedot4/pulsar/internal/registry"
+	"github.com/palebluedot4/pulsar/internal/securitylog"
 )
 
 // Path is the login page's path, relative to the issuer.
@@ -345,10 +346,23 @@ func (s *Sessions) endUser(r *http.Request) (*registry.EndUser, bool) {
 // (see [Interaction]). Such a page shows the form even to a browser
 // already signed in, and fills its username with the request's
 // login_hint. Any other login sends the browser back to the page. Logins
-// are counted by limiter. It logs to logger any error that ends a request.
+// are counted by limiter. It logs to logger any error that ends a request,
+// and each login, whether it succeeds, fails or comes too soon.
 func (s *Sessions) Handler(path, continuePath string, limiter *guessing.Limiter, logger *slog.Logger) http.Handler {
 	h := &handler{path: path, continuePath: continuePath, sessions: s, limiter: limiter, logger: logger}
-	return http.NewCrossOriginProtection().Handler(h)
+	return ProtectForm(path, h, logger)
+}
+
+// ProtectForm returns h, which serves a form's submission at path, behind
+// [http.CrossOriginProtection]: a submission from another origin gets 403,
+// and is logged to logger.
+func ProtectForm(path string, h http.Handler, logger *slog.Logger) http.Handler {
+	protection := http.NewCrossOriginProtection()
+	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		securitylog.CrossOriginFormRefused(r.Context(), logger, path)
+		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+	}))
+	return protection.Handler(h)
 }
 
 type handler struct {
@@ -412,12 +426,14 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 	// one does, and against the username otherwise. Each is one HMAC, so
 	// neither tells which usernames exist by its time.
 	var (
-		target guessing.Target
-		wait   time.Duration
+		target  guessing.Target
+		wait    time.Duration
+		subject string // of the End-User who has the username, or "" if none does
 	)
 	admit := func(u *registry.EndUser) error {
 		if u != nil {
-			target = h.limiter.EndUser(u.Subject)
+			subject = u.Subject
+			target = h.limiter.EndUser(subject)
 		} else {
 			target = h.limiter.Username(username)
 		}
@@ -433,6 +449,7 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 	u, ok, err := h.sessions.registry.AuthenticateEndUser(ctx, username, r.PostForm.Get("password"), admit)
 	switch {
 	case errors.Is(err, errTooSoon):
+		securitylog.LoginThrottled(ctx, h.logger, subject, wait)
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)))
 		h.render(w, r, http.StatusTooManyRequests, page{Username: username, Error: tooManyAttempts(wait)})
 		return
@@ -447,6 +464,7 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	case !ok:
+		securitylog.LoginFailed(ctx, h.logger, subject)
 		h.render(w, r, http.StatusOK, page{Username: username, Error: failedLogin})
 		return
 	}
@@ -458,6 +476,7 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	securitylog.LoginSucceeded(ctx, h.logger, subject)
 	h.continueAfterLogin(w, r)
 }
 

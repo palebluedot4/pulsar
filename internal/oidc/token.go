@@ -19,6 +19,7 @@ import (
 	"github.com/palebluedot4/pulsar/internal/login"
 	"github.com/palebluedot4/pulsar/internal/oidc/internal/queries"
 	"github.com/palebluedot4/pulsar/internal/registry"
+	"github.com/palebluedot4/pulsar/internal/securitylog"
 )
 
 // tokenParams are the parameters of a token request that pulsar reads,
@@ -59,10 +60,13 @@ type tokenResponse struct {
 
 // tokenError is a token error response (RFC 6749 §5.2).
 type tokenError struct {
-	status      int
-	retryAfter  time.Duration // sent as Retry-After, if not 0
-	Code        string        `json:"error"`
-	Description string        `json:"error_description,omitempty"`
+	status     int
+	retryAfter time.Duration // sent as Retry-After, if not 0
+	// client is, for invalid_client, the registered Client the request
+	// named, if it is known. It is for the log, and never sent.
+	client      *registry.Client
+	Code        string `json:"error"`
+	Description string `json:"error_description,omitempty"`
 }
 
 // HandleToken serves the token endpoint, by POST (RFC 6749 §3.2). It
@@ -237,7 +241,9 @@ func (p *Provider) exchangeCode(r *http.Request, params url.Values) (*tokenRespo
 // one method the request uses: client_secret_basic, client_secret_post or
 // private_key_jwt; or, if it uses none, identifies a public Client by its
 // client_id. A Client registered for another method fails, so that a
-// weaker one cannot stand in for it.
+// weaker one cannot stand in for it. It logs every failure that gets
+// invalid_client, under the method the request tried, with the registered
+// Client its credentials name, or else the client_id in its body.
 func (p *Provider) authenticateClient(r *http.Request, params url.Values) (*registry.Client, *tokenError) {
 	// An Authorization header of any scheme is an attempt to authenticate
 	// by it, and an assertion parameter, even alone, one to authenticate by
@@ -245,22 +251,40 @@ func (p *Provider) authenticateClient(r *http.Request, params url.Values) (*regi
 	usesHeader := r.Header.Get("Authorization") != ""
 	usesBody := params.Has("client_secret")
 	usesAssertion := params.Has("client_assertion") || params.Has("client_assertion_type")
+	ctx := r.Context()
+	var (
+		method registry.AuthMethod
+		client *registry.Client
+		tokErr *tokenError
+	)
 	switch {
 	case usesAssertion && (usesHeader || usesBody):
 		// RFC 7521 §4.2.1.
-		return nil, unauthorized()
+		method, tokErr = registry.PrivateKeyJWT, unauthorized(nil)
 	case usesHeader && usesBody:
 		// RFC 6749 §5.2.
 		return nil, badRequest(errInvalidRequest, "The client must authenticate by one method only.")
 	case usesHeader:
-		return p.authenticateBasic(r, params)
+		method = registry.ClientSecretBasic
+		client, tokErr = p.authenticateBasic(r, params)
 	case usesBody:
-		return p.authenticatePost(r.Context(), params)
+		method = registry.ClientSecretPost
+		client, tokErr = p.authenticatePost(ctx, params)
 	case usesAssertion:
-		return p.authenticateAssertion(r.Context(), params)
+		method = registry.PrivateKeyJWT
+		client, tokErr = p.authenticateAssertion(ctx, params)
 	default:
-		return p.identifyPublic(params)
+		method = registry.None
+		client, tokErr = p.identifyPublic(params)
 	}
+	if tokErr != nil && tokErr.Code == errInvalidClient {
+		named := tokErr.client
+		if named == nil {
+			named, _ = p.registry.Client(params.Get("client_id"))
+		}
+		securitylog.ClientAuthenticationFailed(ctx, p.logger, named, method, endpointName(ctx))
+	}
+	return client, tokErr
 }
 
 // identifyPublic identifies the public Client whose client_id is in the
@@ -271,13 +295,13 @@ func (p *Provider) authenticateClient(r *http.Request, params url.Values) (*regi
 func (p *Provider) identifyPublic(params url.Values) (*registry.Client, *tokenError) {
 	client, ok := p.registry.Client(params.Get("client_id"))
 	if !ok || !client.Public() {
-		return nil, unauthorized()
+		return nil, unauthorized(client)
 	}
 	return client, nil
 }
 
 // endpointKey is the key under which a request's context holds the name of
-// the endpoint serving it, by which serverError logs its failures.
+// the endpoint serving it, by which its failures are logged.
 type endpointKey struct{}
 
 // withEndpoint returns r with name, that of the endpoint serving it, in its
@@ -287,19 +311,27 @@ func withEndpoint(r *http.Request, name string) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), endpointKey{}, name))
 }
 
+// endpointName returns the name of the endpoint serving the request whose
+// context is ctx, as withEndpoint gave it.
+func endpointName(ctx context.Context) string {
+	name, _ := ctx.Value(endpointKey{}).(string)
+	return name
+}
+
 // serverError logs err, which ends a request to the token or revocation
 // endpoint for a reason of pulsar's own, under the name of the endpoint
 // ctx holds (withEndpoint), and returns the answer to the request.
 func (p *Provider) serverError(ctx context.Context, err error) *tokenError {
-	name, _ := ctx.Value(endpointKey{}).(string)
-	p.logger.ErrorContext(ctx, name, "error", err) //nolint:gosec // G706: the name is a constant of this package, and slog's handlers escape the error.
+	p.logger.ErrorContext(ctx, endpointName(ctx), "error", err)
 	return &tokenError{status: http.StatusInternalServerError, Code: errServerError}
 }
 
-// unauthorized returns the answer to a token request whose Client fails
-// to authenticate (RFC 6749 §5.2).
-func unauthorized() *tokenError {
-	return &tokenError{status: http.StatusUnauthorized, Code: errInvalidClient, Description: "Client authentication failed."}
+// unauthorized returns the answer to a token request that fails to
+// authenticate client, or a Client that is not known yet, or not
+// registered, if it is nil (RFC 6749 §5.2). The answer is the same either
+// way; only the log names the Client.
+func unauthorized(client *registry.Client) *tokenError {
+	return &tokenError{status: http.StatusUnauthorized, client: client, Code: errInvalidClient, Description: "Client authentication failed."}
 }
 
 // authenticatePost authenticates a Client registered for
@@ -316,12 +348,12 @@ func (p *Provider) authenticatePost(ctx context.Context, params url.Values) (*re
 func (p *Provider) authenticateBasic(r *http.Request, params url.Values) (*registry.Client, *tokenError) {
 	user, pass, ok := r.BasicAuth()
 	if !ok {
-		return nil, unauthorized()
+		return nil, unauthorized(nil)
 	}
 	id, errID := url.QueryUnescape(user)
 	secret, errSecret := url.QueryUnescape(pass)
 	if errID != nil || errSecret != nil {
-		return nil, unauthorized()
+		return nil, unauthorized(nil)
 	}
 	if bodyID := params.Get("client_id"); bodyID != "" && bodyID != id {
 		return nil, badRequest(errInvalidRequest, "The client_id does not match the authenticated client.")
@@ -356,7 +388,8 @@ func (p *Provider) authenticateSecret(ctx context.Context, method registry.AuthM
 	case err != nil:
 		return nil, p.serverError(ctx, err)
 	case !ok:
-		return nil, unauthorized()
+		named, _ := p.registry.Client(id)
+		return nil, unauthorized(named)
 	}
 	return client, nil
 }
@@ -456,8 +489,10 @@ func (p *Provider) issueTokens(ctx context.Context, client *registry.Client, cod
 	var claims claimsRequest
 	var server *registry.ResourceServer
 	// Whether the code is refused, after the transaction commits what the
-	// refusal changed.
-	var refused bool
+	// refusal changed, and whether that is because it is replayed, which
+	// revokes the tokens issued from stored.
+	var refused, replayed bool
+	var stored queries.LockAuthorizationCodeRow
 	// Read committed whatever the database's default, so that a second
 	// redemption waits for the first and then finds the code redeemed,
 	// rather than failing to serialize.
@@ -478,7 +513,6 @@ func (p *Provider) issueTokens(ctx context.Context, client *registry.Client, cod
 			// progress, so the code's row is locked first: it is then
 			// read, and the tokens looked up, after any redemption in
 			// progress has recorded its own.
-			var stored queries.LockAuthorizationCodeRow
 			stored, err = q.LockAuthorizationCode(ctx, hash)
 			// A code no longer kept cannot show that the request's
 			// parameters are its own, and one never redeemed has issued
@@ -494,6 +528,7 @@ func (p *Provider) issueTokens(ctx context.Context, client *registry.Client, cod
 			if !stored.Redeemed || stored.ClientID != client.ID || stored.RedirectUri != redirectURI || stored.CodeChallenge != challenge {
 				return nil
 			}
+			replayed = true
 			if err := revokeCode(ctx, q, hash); err != nil {
 				return err
 			}
@@ -550,10 +585,14 @@ func (p *Provider) issueTokens(ctx context.Context, client *registry.Client, cod
 	if err != nil {
 		return nil, err
 	}
+	if replayed {
+		securitylog.CodeReplayed(ctx, p.logger, client, stored.Subject)
+	}
 	if refused {
 		return nil, errCodeNotRedeemable
 	}
-	return p.signTokens(client, issuance{
+	return p.signTokens(ctx, client, issuance{
+		grant:         registry.AuthorizationCode,
 		subject:       row.Subject,
 		resource:      server,
 		scopes:        row.Scopes,
@@ -669,10 +708,12 @@ func (p *Provider) issueClientToken(ctx context.Context, client *registry.Client
 	now := time.Now()
 	exp := now.Add(TokenLifetime)
 	scope := strings.Join(scopes, " ")
-	accessToken, err := p.signAccessToken(client.ID, client.ID, server.Identifier, scope, rand.Text(), now, exp)
+	jti := rand.Text()
+	accessToken, err := p.signAccessToken(client.ID, client.ID, server.Identifier, scope, jti, now, exp)
 	if err != nil {
 		return nil, p.serverError(ctx, err)
 	}
+	securitylog.TokensIssued(ctx, p.logger, client, "", registry.ClientCredentials, scopes, jti)
 	return &tokenResponse{
 		AccessToken: accessToken,
 		TokenType:   "Bearer",
@@ -801,12 +842,14 @@ func (p *Provider) refresh(ctx context.Context, client *registry.Client, refresh
 		return nil, err
 	}
 	if reused {
+		securitylog.RefreshTokenReused(ctx, p.logger, client, row.Subject)
 		p.stopKeepingCode(ctx, row.CodeHash, now)
 		return nil, errRefreshTokenNotRedeemable
 	}
 	// The ID token has no nonce, which §12.2 allows only with the value
 	// of the original, and recommends against.
-	return p.signTokens(client, issuance{
+	return p.signTokens(ctx, client, issuance{
+		grant:         registry.RefreshToken,
 		subject:       row.Subject,
 		resource:      server,
 		scopes:        scopes,
@@ -879,6 +922,7 @@ func (p *Provider) stopKeepingCode(ctx context.Context, codeHash []byte, now tim
 // issuance is what a token response is issued for, and the tokens
 // recorded for it that signTokens does not sign.
 type issuance struct {
+	grant   registry.GrantType
 	subject string
 	// resource is the Resource Server the access token is for, or nil if
 	// it is for pulsar's UserInfo.
@@ -911,7 +955,10 @@ type issuance struct {
 // included (RFC 8707 §2, §2.2; RFC 9068 §3; RFC 9700 §2.3); it holds at
 // least one (grantedResource). The token response's scope is the access
 // token's (RFC 6749 §5.1). The ID token is the same either way.
-func (p *Provider) signTokens(client *registry.Client, t issuance, now time.Time) (*tokenResponse, error) {
+//
+// It is called once what it issues is recorded, and logs that the tokens
+// are issued once they are signed.
+func (p *Provider) signTokens(ctx context.Context, client *registry.Client, t issuance, now time.Time) (*tokenResponse, error) {
 	exp := t.expiry
 	audience := p.issuer.String()
 	scopes := t.scopes
@@ -955,6 +1002,7 @@ func (p *Provider) signTokens(client *registry.Client, t issuance, now time.Time
 	if err != nil {
 		return nil, err
 	}
+	securitylog.TokensIssued(ctx, p.logger, client, t.subject, t.grant, scopes, t.jti)
 	return &tokenResponse{
 		AccessToken:  accessToken,
 		TokenType:    "Bearer",

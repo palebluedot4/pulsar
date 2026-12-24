@@ -38,17 +38,17 @@ const nbfLeeway = time.Minute
 // invalid_client (RFC 7521 §4.2.1).
 func (p *Provider) authenticateAssertion(ctx context.Context, params url.Values) (*registry.Client, *tokenError) {
 	if params.Get("client_assertion_type") != jwtBearer {
-		return nil, unauthorized()
+		return nil, unauthorized(nil)
 	}
 	now := time.Now()
 	client, claims, ok := p.verifyAssertion(params.Get("client_assertion"), now)
 	if !ok {
-		return nil, unauthorized()
+		return nil, unauthorized(client)
 	}
 	// RFC 7521 §4.2: a client_id, which is optional, names the Client the
 	// assertion does.
 	if id := params.Get("client_id"); id != "" && id != client.ID {
-		return nil, unauthorized()
+		return nil, unauthorized(client)
 	}
 
 	jtiHash := sha256.Sum256([]byte(claims.ID))
@@ -65,7 +65,7 @@ func (p *Provider) authenticateAssertion(ctx context.Context, params url.Values)
 	if n == 0 {
 		// The assertion, or another of this Client's with its jti, has
 		// authenticated before and not yet expired.
-		return nil, unauthorized()
+		return nil, unauthorized(client)
 	}
 	return client, nil
 }
@@ -75,7 +75,9 @@ func (p *Provider) authenticateAssertion(ctx context.Context, params url.Values)
 // serialization, signed by an algorithm of the allow-list (RFC 8725 §3.2)
 // with a key that Client registered for that algorithm (RFC 8725 §3.1,
 // §3.8), and its claims are those RFC 7523 §3, as RFC 10070 §4 updates it,
-// and OpenID Connect Core 1.0 §9 require.
+// and OpenID Connect Core 1.0 §9 require. Otherwise it reports false, and
+// the Client is the one raw claims to be from, or nil if raw cannot be read
+// or that Client is not registered: for the log, and not authenticated.
 func (p *Provider) verifyAssertion(raw string, now time.Time) (*registry.Client, *jwt.Claims, bool) {
 	tok, err := jwt.ParseSigned(raw, registry.AssertionAlgorithms())
 	if err != nil {
@@ -89,33 +91,33 @@ func (p *Provider) verifyAssertion(raw string, now time.Time) (*registry.Client,
 	}
 	client, ok := p.registry.Client(named.Subject)
 	if !ok || client.AuthMethod != registry.PrivateKeyJWT {
-		return nil, nil, false
+		return client, nil, false
 	}
 	var claims jwt.Claims
 	if !verifyWithClientKey(tok, client.JWKS, &claims) {
-		return nil, nil, false
+		return client, nil, false
 	}
 
 	switch {
 	// Compared as strings (RFC 7523 §3), with client.ID the registered
 	// value.
 	case claims.Issuer != client.ID || claims.Subject != client.ID:
-		return nil, nil, false
+		return client, nil, false
 	// RFC 10070 §4: the issuer is the sole audience, compared as a string,
 	// and the token endpoint URL is refused. A string and an array of one
 	// both decode to one value.
 	case len(claims.Audience) != 1 || claims.Audience[0] != p.issuer.String():
-		return nil, nil, false
+		return client, nil, false
 	// Core §9: "on or after which the JWT MUST NOT be accepted". No clock
 	// skew is allowed (see nbfLeeway).
 	case claims.Expiry == nil || !now.Before(claims.Expiry.Time()):
-		return nil, nil, false
+		return client, nil, false
 	case claims.Expiry.Time().After(now.Add(maxAssertionLifetime)):
-		return nil, nil, false
+		return client, nil, false
 	case claims.NotBefore != nil && now.Add(nbfLeeway).Before(claims.NotBefore.Time()):
-		return nil, nil, false
+		return client, nil, false
 	case claims.ID == "":
-		return nil, nil, false
+		return client, nil, false
 	}
 	return client, &claims, true
 }

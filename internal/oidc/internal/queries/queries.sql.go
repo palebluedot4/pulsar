@@ -10,16 +10,19 @@ import (
 	"time"
 )
 
-const deleteAccessToken = `-- name: DeleteAccessToken :exec
+const deleteAccessToken = `-- name: DeleteAccessToken :execrows
 DELETE FROM access_tokens
 WHERE jti = $1
 `
 
 // Revokes the access token whose jti this is, alone, by deleting its
-// record.
-func (q *Queries) DeleteAccessToken(ctx context.Context, jti string) error {
-	_, err := q.db.Exec(ctx, deleteAccessToken, jti)
-	return err
+// record, and affects no row if it was already revoked.
+func (q *Queries) DeleteAccessToken(ctx context.Context, jti string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAccessToken, jti)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteAccessTokensOfCode = `-- name: DeleteAccessTokensOfCode :exec
@@ -285,7 +288,7 @@ func (q *Queries) InsertRefreshTokenFamily(ctx context.Context, arg InsertRefres
 }
 
 const lockAuthorizationCode = `-- name: LockAuthorizationCode :one
-SELECT client_id, redirect_uri, code_challenge, redeemed
+SELECT client_id, redirect_uri, subject, code_challenge, redeemed
 FROM authorization_codes
 WHERE code_hash = $1
 FOR UPDATE
@@ -294,13 +297,14 @@ FOR UPDATE
 type LockAuthorizationCodeRow struct {
 	ClientID      string
 	RedirectUri   string
+	Subject       string
 	CodeChallenge string
 	Redeemed      bool
 }
 
 // Locks the code's row, if it is still kept, until the transaction ends,
-// and returns the Client, redirect URI and code challenge it was issued
-// for, and whether it has been redeemed. Under read committed, a
+// and returns the Client, redirect URI, End-User and code challenge it was
+// issued for, and whether it has been redeemed. Under read committed, a
 // transaction that has redeemed the code but not yet committed is waited
 // for, so that this sees the code redeemed and a later statement sees the
 // access token it records. The row is selected by its code_hash alone,
@@ -312,6 +316,7 @@ func (q *Queries) LockAuthorizationCode(ctx context.Context, codeHash []byte) (L
 	err := row.Scan(
 		&i.ClientID,
 		&i.RedirectUri,
+		&i.Subject,
 		&i.CodeChallenge,
 		&i.Redeemed,
 	)
