@@ -7,9 +7,9 @@ the decision. The full text is in git at `d488caa`.
 
 The answer: generate 256 random bits in unpadded base64url, and store a plain
 SHA-256 hash, compared in constant time. All the guidance found accepts a fast
-hash for a secret of at least 112 random bits, and reserves slow, salted ones
-for secrets people choose. Since the hash does not show which kind a secret
-is, a fast hash depends on accepting generated secrets only.
+hash for a random secret of that size: NIST and ASVS require a slow, salted
+one only below 112 bits. Since the hash does not show how strong a secret is,
+a fast hash depends on accepting generated secrets only.
 [ADR 0008](../adr/0008-client-secrets-hashed-with-sha-256.md) is the decision.
 
 Sources are specifications, official documentation and official source code,
@@ -78,6 +78,7 @@ Sources: <https://www.rfc-editor.org/rfc/rfc6819#section-5.1.4.1.3>,
 
 Sources:
 <https://github.com/keycloak/keycloak/blob/26.8.4/common/src/main/java/org/keycloak/common/util/SecretGenerator.java>,
+<https://github.com/keycloak/keycloak/blob/26.8.4/docs/documentation/server_admin/topics/clients/oidc/con-confidential-client-credentials.adoc>,
 <https://github.com/ory/hydra/blob/v26.2.0/x/secret.go>,
 <https://github.com/ory/hydra/blob/v26.2.0/client/validator.go>,
 <https://github.com/authelia/authelia/blob/v4.39.28/docs/content/integration/openid-connect/frequently-asked-questions.md>,
@@ -85,6 +86,7 @@ Sources:
 <https://github.com/dexidp/dex/blob/v2.46.1/storage/storage.go>,
 <https://github.com/panva/node-oidc-provider/blob/v9.16.3/lib/helpers/defaults.js>,
 <https://gitlab.com/gitlab-org/gitlab/-/blob/v19.7.0-ee/lib/gitlab/doorkeeper_secret_storing/token/unique_application_token.rb>,
+<https://github.com/okta/okta-sdk-golang/blob/v9.0.0/.generator/okta-management-APIs-oasv3-noEnums-inheritance.yaml>,
 <https://auth0.com/docs/api/management/v2/clients/post-clients>,
 <https://learn.microsoft.com/en-us/graph/api/application-addpassword?view=graph-rest-1.0>,
 <https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_CreateUserPoolClient.html>,
@@ -140,10 +142,10 @@ Read 2026-12-24, to choose the form of `client_secret_hash`:
 
 - **PHC strings** cannot hold a hash without a salt: "the hash output may be
   present only if the salt is present"
-  ([C2SP](https://github.com/C2SP/C2SP/blob/main/phc-strings.md)).
+  ([C2SP](https://github.com/C2SP/C2SP/blob/fc7f312a/phc-strings.md)).
 - **An OCI digest** is an algorithm, a colon and the encoded hash. For
   `sha256`, "the _encoded_ portion MUST match `/[a-f0-9]{64}/`"
-  ([image-spec](https://github.com/opencontainers/image-spec/blob/main/descriptor.md#sha-256)).
+  ([image-spec](https://github.com/opencontainers/image-spec/blob/v1.1.1/descriptor.md#sha-256)).
   pulsar uses this form.
 - Spring puts the algorithm in an `{id}` prefix; Duende stores the hash
   without a name.
