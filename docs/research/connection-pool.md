@@ -2,32 +2,22 @@
 
 Surveyed 2026-12-23. It asks whether pulsar should set pgxpool's settings in
 code, document the `pool_*` connection string parameters, or change nothing;
-and, if code sets a default, how an operator's parameter still wins. pulsar
-opens its pool with `pgxpool.New(ctx, cfg.DatabaseURL)` and so takes every
-default. How the pool is closed is in
-[server-lifecycle.md](server-lifecycle.md). #126 decided both, as recommended
-below; the text describes pulsar before it.
+and, if code sets a default, how an operator's parameter still wins.
+
+The answer, which #126 carried out: `internal/postgres` opens at most 10
+connections unless the connection string has `pool_max_conns`; every other
+setting stays at pgx's default; `docs/configuration.md` documents the
+parameters; and `docs/operations.md` says that PgBouncer needs session pooling.
+How the pool is closed is in [server-lifecycle.md](server-lifecycle.md).
 
 Read from source: pgx v5.13.0, both the version pulsar pins and the latest
-release; Go 1.27.5 (pulsar pinned 1.27.4 until #121); Keycloak 26.8.4, Ory Hydra
+release; Go 1.27.5; Keycloak 26.8.4, Ory Hydra
 v26.2.0, Zitadel v4.23.2, Dex v2.46.1, Authelia v4.39.28, authentik 2026.11.1,
 Coder v2.39.8, OpenFGA v1.23.1, ntfy v2.39.0, Gitea v28.5.0 and Grafana v13.4.1.
 PostgreSQL's documentation was read at version 19. Anything not confirmed is
 marked **UNVERIFIED**.
 
-## What pulsar does now
-
-- `cmd/pulsar/main.go` calls `pgxpool.New` twice: for the server and for
-  `pulsar keys rotate`.
-- `internal/config/config.go` parses `PULSAR_DATABASE_URL` with
-  `pgxpool.ParseConfig` to validate it, and discards the result. A comment
-  there says the string may carry pgxpool settings.
-- `docs/configuration.md` does not mention `pool_*`, so an operator cannot
-  learn of them from pulsar's documentation.
-
-## Findings
-
-### pgxpool's defaults
+## pgxpool's defaults
 
 From [pool.go](https://github.com/jackc/pgx/blob/v5.13.0/pgxpool/pool.go):
 
@@ -44,7 +34,7 @@ From [pool.go](https://github.com/jackc/pgx/blob/v5.13.0/pgxpool/pool.go):
 
 Only the first depends on the machine.
 
-### `runtime.NumCPU` in a container
+## `runtime.NumCPU` in a container
 
 - [`NumCPU`](https://pkg.go.dev/runtime#NumCPU) is "the number of logical CPUs
   usable by the current process", read once at startup. Its documentation
@@ -60,7 +50,7 @@ proposed this default,
 [pgx's maintainer wrote](https://github.com/jackc/pgx/issues/231) that the
 maximum "should usually be determined by the server".
 
-### PostgreSQL's guidance
+## PostgreSQL's guidance
 
 - [`max_connections`](https://www.postgresql.org/docs/current/runtime-config-connection.html)
   is "typically 100", of which `superuser_reserved_connections` keeps 3.
@@ -76,7 +66,7 @@ maximum "should usually be determined by the server".
 Both make the right maximum a property of the database server divided by the
 number of replicas, not of the client's CPU count.
 
-### What others set
+## What others set
 
 | Project   | Maximum open                | Other defaults                           | Operator's setting                                                                                                                                   |
 | --------- | --------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -96,7 +86,7 @@ Most set a fixed number. Hydra derives one from the CPU count, but uses the
 smaller of `GOMAXPROCS` and `NumCPU`, which avoids the container problem.
 None of the entries above that list a lifetime also sets a jitter.
 
-### Lifetime jitter, idle and minimum connections
+## Lifetime jitter, idle and minimum connections
 
 These matter when many connections open together and so expire together, or
 when the cost of opening one shows in latency. pulsar's pool is small, and
@@ -104,7 +94,7 @@ opens connections as requests need them. pgx's defaults already close idle
 and old connections. No source read gives a reason to change them for a
 service of this size.
 
-### Statement and lock timeouts
+## Statement and lock timeouts
 
 [PostgreSQL](https://www.postgresql.org/docs/current/runtime-config-client.html)
 leaves `statement_timeout`, `lock_timeout` and `transaction_timeout` at 0,
@@ -121,7 +111,7 @@ Setting one in code for the whole pool has two costs:
   [rejects startup parameters](https://www.pgbouncer.org/config.html) it does
   not track, unless `ignore_startup_parameters` lists them.
 
-### Behind PgBouncer
+## Behind PgBouncer
 
 - pgx's default mode uses prepared statements, which
   [works in transaction pooling](https://github.com/jackc/pgx/blob/v5.13.0/doc.go#L220)
@@ -136,57 +126,28 @@ Setting one in code for the whole pool has two costs:
 - pulsar's other advisory lock, for generating a signing key, is
   transaction-level, so it does not have this limit.
 
-### Telling an operator's value from a default
+## Telling an operator's value from a default
 
 `pgxpool.ParseConfig` fills in the default and
 [deletes the `pool_*` entries](https://github.com/jackc/pgx/blob/v5.13.0/pgxpool/pool.go#L386),
 so its result cannot tell whether 4 was asked for. `pgx.ParseConfig`, which
-knows nothing of pools, leaves them in `RuntimeParams`. Run that day, this
-gave 10 without the parameter and 3 with `pool_max_conns=3`, for both the URL
-and the keyword/value form, and kept other `pool_*` parameters:
-
-```go
-config, err := pgxpool.ParseConfig(databaseURL)
-// ...
-// pgxpool.ParseConfig does not say whether the string set
-// pool_max_conns; pgx.ParseConfig leaves it among the parameters.
-conn, err := pgx.ParseConfig(databaseURL)
-// ...
-if _, set := conn.RuntimeParams["pool_max_conns"]; !set {
-	config.MaxConns = defaultMaxConns
-}
-```
+knows nothing of pools, leaves them in `RuntimeParams`. Run that day, asking it
+for `pool_max_conns` told the two apart, for both the URL and the keyword/value
+form, and kept other `pool_*` parameters.
 
 Searching the string for `pool_max_conns` would be shorter, but a password or
 database name can contain it. A separate setting such as
 `PULSAR_DATABASE_MAX_CONNS` would give two ways to say one thing.
 
-## What this means for pulsar
+## Why 10, and what would change this
 
-This is **a recommendation for the maintainer, not a decision**.
-
-1. **Set one default in code: at most 10 connections**, unless the connection
-   string has `pool_max_conns`. The size then no longer depends on the node,
-   and matches Zitadel, Coder and ntfy. Nine replicas fit in PostgreSQL's
-   usual 97. The number is a convention, not a measurement: a load test would
-   be the reason to change it. A pool kept full for two seconds also makes
-   `/readyz` answer 503, by design (`internal/server/routes.go`).
-   - Put it in one function in `internal/postgres` that opens the pool, used
-     by the server and by `keys rotate`, with a test for the string with and
-     without the parameter.
-2. **Document `pool_*` in `docs/configuration.md`**: that the connection
-   string takes them, pulsar's default for `pool_max_conns`, a link to
-   pgxpool for the rest, and that replicas times `pool_max_conns` must stay
-   below `max_connections` less the reserved ones, with room for other
-   clients and for the extra replicas of a rolling update.
-3. **Leave lifetime, jitter, idle and minimum connections** at pgx's
-   defaults. Latency spikes at the hourly expiry would change this; the
-   operator can set jitter in the string meanwhile.
-4. **Set no statement or lock timeout in code.** If a query is ever seen to
-   run away, bound that request's context rather than the pool.
-5. **Say in `docs/operations.md` that PgBouncer must use session pooling**,
-   or be bypassed, because of the migration lock.
-
-If the maintainer prefers no code, item 2 alone is a sound smaller step. The
-default would then still follow the node's CPU count, and the documentation
-should say so.
+- **The number is a convention, not a measurement.** It matches Zitadel, Coder
+  and ntfy, and nine replicas fit in PostgreSQL's usual 97. The size no longer
+  depends on the node. A load test would be the reason to change it.
+- **Documentation alone** was the smaller step. The default would still have
+  followed the node's CPU count.
+- **Lifetime, jitter, idle and minimum connections** stay at pgx's defaults.
+  Latency spikes at the hourly expiry would change this; the operator can set
+  jitter in the string meanwhile.
+- **No statement or lock timeout in code.** If a query is ever seen to run
+  away, bound that request's context rather than the pool.

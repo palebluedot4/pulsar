@@ -5,9 +5,8 @@ providers say about answering cross-origin requests at the token endpoint,
 UserInfo and the JWK Set, for #41. Surveyed 2026-11-09 from specifications
 and official source code: node-oidc-provider at commit `3ed87bef`, the
 commit #41 cites, and Keycloak at commit `744bbf1f`. Rechecked on 2026-12-23
-([what changed](#rechecked-2026-12-23)) against the releases
-node-oidc-provider v9.16.3 and Keycloak 26.8.4. What hosted providers
-do, and what the conformance suite checks, was surveyed earlier
+against the releases node-oidc-provider v9.16.3 and Keycloak 26.8.4. What hosted
+providers do, and what the conformance suite checks, was surveyed earlier
 ([UserInfo and the claims parameter](userinfo-and-claims.md#cors-at-userinfo-and-the-token-endpoint)).
 Anything not confirmed is marked **UNVERIFIED**.
 
@@ -111,7 +110,7 @@ The standard library has no CORS helper: Go 1.27.5's source and API files
 have no `Access-Control-*` code. `http.CrossOriginProtection` (Go 1.25) is
 protection against cross-site request forgery: it sets no response header
 and refuses non-safe cross-origin requests, so it must not wrap an endpoint
-that serves them. pulsar uses it on the login and consent pages only. Of
+that serves them. pulsar uses it on the login, consent and logout forms only. Of
 third-party packages, `github.com/rs/cors` is the most imported (9,469
 importers on pkg.go.dev on 2026-12-23, v1.11.1). It decides from the origin
 and the request, as middleware does, before the handler has identified the
@@ -124,8 +123,8 @@ The answers to #41's questions:
 1. **Browser-based public Clients are supported.** Every provider surveyed
    can answer cross-origin requests, RFC 10017 requires the headers of a
    server that supports the architecture, and pulsar already redeems a
-   public Client's code with PKCE. The README states that RFC 10017 puts
-   the backend-for-frontend architecture first.
+   public Client's code with PKCE. `docs/behavior.md` says that RFC 10017
+   recommends a backend-for-frontend over such a Client.
 2. **The origins of the Client's redirect URIs.** The token endpoint
    allows the origin of one of the redirect URIs of a Client registered
    for `none`, as node-oidc-provider's default does, and Keycloak's Web
@@ -145,24 +144,9 @@ The answers to #41's questions:
    only the handler knows.
 4. **The draft is now RFC 10017**, and its §6.3.3.4 is unchanged.
 
-## Rechecked 2026-12-23
+## What would change this
 
-Changed:
-
-- node-oidc-provider: whether a token error keeps
-  `Access-Control-Allow-Origin` was unverified -> it does
-  ([`initialize_app.js`](https://github.com/panva/node-oidc-provider/blob/v9.16.3/lib/helpers/initialize_app.js)).
-- Keycloak: a disallowed origin on an actual request was described only as
-  losing the header -> it is refused. The code was already so at the commit
-  surveyed, which this document had left out
-  ([`DefaultCors.java`](https://github.com/keycloak/keycloak/blob/26.8.4/services/src/main/java/org/keycloak/services/cors/DefaultCors.java)).
-- Fetch: Living Standard of 2026-10-19 -> 2026-12-21; nothing described here
-  changed.
-- Go 1.27.3 -> 1.27.5, still with no CORS helper; `rs/cors` importers 9,677
-  -> 9,469.
-- OAuth 2.1, Dex and Authelia added.
-
-Confirmed unchanged: the quotations from RFC 10017 (no errata), RFC 9700,
-OpenID Connect Core and Discovery, and the rest of both providers' behavior.
-Keycloak's refusal before the endpoint acts is the order pulsar chose too.
-Nothing found argues against what pulsar does.
+- A browser-based Client served from an origin that none of its redirect URIs
+  has: the registry would need a list of origins, as Keycloak's Web Origins
+  are.
+- A successor to RFC 10017 that changes §6.3.3.4.

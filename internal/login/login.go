@@ -113,7 +113,8 @@ const (
 // form: no-referrer with every form, and [http.CrossOriginProtection] would
 // then refuse pulsar's own from a browser that sends no Sec-Fetch-Site;
 // same-origin with the form-post page's, whose Client could then not check
-// that it comes from pulsar.
+// that it comes from pulsar. Which headers are left out, and why, is in
+// docs/research/browser-security.md.
 var pageHeaders = map[string]string{
 	"Content-Type":            "text/html; charset=utf-8",
 	"Cache-Control":           "no-store",
@@ -180,7 +181,8 @@ type page struct {
 // focus, is described by the message.
 //
 // The username is compared exactly, so the browser is asked not to
-// capitalize it or mark its spelling.
+// capitalize it or mark its spelling. The evidence for both is in
+// docs/research/login-pages.md.
 var pageTemplate = template.Must(template.New("login").Parse(`<!doctype html>
 <html lang="en">
 <head>
