@@ -651,7 +651,7 @@ and the condition for removing the override beside it. When the vulnerable
 code is not reachable from how the tool is used, the alert is dismissed as
 "vulnerable code not actually used", with the evidence in the dismissal. So it
 is for katex, whose fix is outside the range micromark-extension-math
-requires, and whose vulnerable code markdownlint never loads.
+requires, and which markdownlint loads with that package but never calls.
 
 Dependabot's commits are checked with `scripts/check-commit-msg.sh
 --dependabot`, which CI passes only for pull requests that `dependabot[bot]`
