@@ -248,6 +248,15 @@ columns: an edit that widened one cell would re-pad every row.
   without it (083a0db); maintainer's decisions for the required
   `make conformance` (#11) and `make examples` (#70)
 
+### `v*` tag ruleset
+
+- **Kind:** Sensor, computational
+- **Why:** A version stays what it was when it was tagged: moving or deleting
+  a tag that starts with `v` is refused, with no bypass. The Go module mirror
+  keeps the first copy it fetched, so a moved tag would name two contents
+- **Evidence:** Industry practice: "Don't change a tagged version of a module
+  after publishing it" ([Go](https://go.dev/doc/modules/publishing)) (#133)
+
 ### `repocheck`
 
 - **Kind:** Sensor, computational
@@ -332,9 +341,9 @@ columns: an edit that widened one cell would re-pad every row.
 ### `golangci-lint` configuration
 
 - **Kind:** Sensor, computational
-- **Why:** Rules a tool can decide live in the tool, not in prose. Each
-  linter is one that most Go projects surveyed run or that an authority
-  `AGENTS.md` names asks for
+- **Why:** Rules a tool can decide live in the tool, not in prose. Most
+  linters are ones that most Go projects surveyed run or that an authority
+  `AGENTS.md` names asks for; the rest stay because they cost nothing here
 - **Evidence:** Vendor practice: deterministic checks over instructions
   (`docs/research/ai-development.md`); a survey of 30 Go projects'
   configurations (`docs/research/linters.md`)
@@ -358,7 +367,8 @@ columns: an edit that widened one cell would re-pad every row.
   pin it can see and is not told to ignore, seven days after it came out, so
   that a compromised one has time to be caught; and a fix for a known
   vulnerability at once. Versions, below, says what it cannot see, and that
-  the distroless image does not wait. The combined pull request has not run yet
+  the distroless image does not wait. Up to 2026-12-24 the combined update
+  had run twice, found nothing to update and opened no pull request
 - **Evidence:** Industry practice: pin, automate the bump, and wait before
   taking it; one group across ecosystems is the maintainer's decision, as one
   comparable OpenID Provider does it (`docs/research/dependency-updates.md`)
@@ -380,7 +390,8 @@ columns: an edit that widened one cell would re-pad every row.
   reads only commits, so it runs after committing
 - **Evidence:** Vendor practice: independent review against the spec by an
   agent that did not write the code (`docs/research/ai-development.md`).
-  Measured here: 309 findings in 22 pull requests, 209 of them fixed
+  Measured here, from #66 to #113: 309 findings in 22 pull requests, 209 of
+  them fixed
   (`docs/research/review-loop.md`). A third-party skill from the frozen
   official marketplace, kept on trust in its source
 
@@ -412,10 +423,12 @@ columns: an edit that widened one cell would re-pad every row.
   (`docs/research/code-review-tools.md`). Three rounds and then a person is
   Anthropic's published practice for its own reviews
   (`docs/research/review-loop.md`). Going from `high` to `medium` is the
-  maintainer's decision; no source found lowers the level. Measured here:
-  `high` reported 154 findings in 21 pull requests, 126 of them fixed. That
-  `medium` finds what `high` left is not shown: by #113 it had run once, and
-  reported three nits
+  maintainer's decision; no source found lowers the level. Measured here,
+  from #66 to #113: `high` reported 154 findings in 21 pull requests, 126 of
+  them fixed. `medium` ran once by #113, and reported three nits; from #134 to
+  #140 it ran six times and reported seven findings, six of them fixed. It
+  also reads the fixes made after `high`, so this does not show how much
+  `high` leaves
 
 ### Claude review workflow (`.github/workflows/claude-review.yml`)
 
@@ -428,7 +441,7 @@ columns: an edit that widened one cell would re-pad every row.
   false positives, and the ruleset already holds a pull request until every
   thread is resolved. It turns off the repository's hooks, whose `make check`
   would run the pull request's own `Makefile`
-- **Evidence:** Maintainer's decision, pending #1. Not one run yet, so
+- **Evidence:** Maintainer's decision; it waits for #1. It has never run, so
   nothing in it is verified, the bundled command inside the action least of
   all: Anthropic documents the `code-review` plugin there
   (`docs/research/code-review-tools.md`)
@@ -445,7 +458,7 @@ columns: an edit that widened one cell would re-pad every row.
   session start (#68)
 - **Evidence:** Eval of 0.2.0 on Opus 5.6: research graders 0/96 → 48/48,
   fired on 18/18 decision questions and 0/9 non-decisions, no regression,
-  about 6.6× estimated cost per decision
+  six to seven times the estimated cost per decision
   (`plugins/right-sizing/evals/results.md`)
 
 ### The maintainer merges every pull request
@@ -458,7 +471,8 @@ columns: an edit that widened one cell would re-pad every row.
 
 - **Kind:** Record
 - **Why:** What each review run found, fixed and left unchanged; step 6 of
-  "Before a pull request" in `AGENTS.md` (#4)
+  "Before a pull request" in `AGENTS.md` (#4). Every pull request since #66
+  but Dependabot's has one
 - **Evidence:** Vendor practice: review agents are judged by what their
   comments lead to, as Anthropic's Code Review counts comments resolved
   because a developer addressed the issue, and OpenAI reports 52.7%
@@ -505,9 +519,9 @@ Each loosening of the sandbox, and the need that forced it:
   file can bind-mount any host path into a container, so this exclusion
   reaches every file an agent could write a compose file to mount. No allow
   rule matches it, so each such command asks first. The exclusion matches
-  the command as written: `make conformance`, `make examples`, or
-  `docker compose` behind a `VAR=value` prefix, still runs inside the
-  sandbox and fails there, so the maintainer runs those two targets. The
+  the command as written: `make conformance`, `make examples`, `make db`,
+  `make db-stop`, or `docker compose` behind a `VAR=value` prefix, still runs
+  inside the sandbox and fails there, so the maintainer runs those targets. The
   setting is read when a session starts.
 - **`network.allowLocalBinding: true`.** Tests start servers on loopback.
 - **`filesystem.allowWrite`: `~/go` and the Go and golangci-lint caches.**
@@ -522,10 +536,11 @@ Each loosening of the sandbox, and the need that forced it:
     test, so code an agent writes runs unsandboxed, with full network, the
     next time it stops. Observed 2026-11-05, when the Stop hook downloaded
     golangci-lint from GitHub, which the sandbox cannot reach.
-  - The format hook, after every edit, evaluates the Makefile, running any
-    `$(shell …)` in it, for the path of golangci-lint. The same risk, more
-    often. The executables it runs, in `bin/` and `node_modules/.bin/`, are
-    the ones agents may not write.
+  - The format hook, after every edit of a Go file, evaluates the Makefile,
+    running any `$(shell …)` in it, for the path of golangci-lint. The same
+    risk, more often. golangci-lint, Prettier and markdownlint are in `bin/`
+    and `node_modules/.bin/`, which agents may not write; shfmt runs through
+    `go tool`, from `tools/go.mod` and Go's caches, which they may.
 
   Accepted for now because these hooks are the harness's main sensors; the
   change that closes the gap is running them inside the sandbox, and it waits

@@ -88,9 +88,9 @@ ends in an unbroken line of kills is checked against the server's log.
   `loop/range_break`. Its negation
   of comparisons, `==` to `!=`, is written but not registered
   ([#55](https://github.com/avito-tech/go-mutesting/issues/55), open as of
-  2026-11-11). The query code under `internal/oidc/internal/queries` and
-  `internal/signing/internal/queries` is in packages of its own, so it is
-  not mutated; sqlc generates it and `make sqlc-check` checks it.
+  2026-11-11). The query code, in each package's `internal/queries`, is in
+  packages of its own, so it is not mutated; sqlc generates it and
+  `make sqlc-check` checks it.
 
 ### Running one mutant again
 
@@ -143,11 +143,16 @@ full database.
 
 ## Results
 
+Each run describes the code at the commit it names: the line numbers, and the
+reasons a mutant is in its class, are that commit's. Later pull requests
+changed these packages, and no run was repeated for them.
+`internal/guessing` has not been measured.
+
 ### 2026-12-24, go-mutesting, `internal/login`
 
 The first run over `internal/login`, for #122. go-mutesting at `9ce5f73`,
 through `scripts/mutation-exec.sh`, Go 1.27.5, PostgreSQL 18.7
-(Postgres.app), at `0231ae9`; 1 hour 10 minutes. The scores are those of the
+(Postgres.app), at `592e59b`; 1 hour 10 minutes. The scores are those of the
 tests before the ones below were added.
 
 | Package          | Killed | Lived | Did not compile | Timed out | Test efficacy |
