@@ -4,6 +4,9 @@ paths:
   - ".githooks/**"
   - "scripts/**"
   - "internal/harness/**"
+  - "conformance/runner/**"
+  - ".github/workflows/**"
+  - "Makefile"
 ---
 
 # Harness scripts and their tests

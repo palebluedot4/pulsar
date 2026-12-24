@@ -158,7 +158,8 @@ but Dependabot's records what its reviews found, fixed and left unchanged.
 
 Install Go, Node.js, pnpm, jq and Claude Code. Set
 `PULSAR_TEST_DATABASE_URL` to a PostgreSQL 18 server, for a role that may
-create databases. Then:
+create databases; `make db` starts one in Docker (Compose v2) and prints its
+URL, and `make db-stop` deletes it. Then:
 
 ```sh
 make setup        # once per clone: pinned tools, git hooks, Claude Code plugins

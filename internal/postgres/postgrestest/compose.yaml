@@ -1,0 +1,36 @@
+# The PostgreSQL `make db` starts for the tests, on a machine that has none
+# or whose own is not to be used. The tests know nothing of it: they use
+# whatever server PULSAR_TEST_DATABASE_URL names, and `make db` prints the
+# URL of this one.
+#
+# The image is pinned by tag and digest: the tag says which release, the
+# digest is what is pulled (docs/harness.md, Versions).
+
+name: pulsar-test-database
+
+services:
+  postgres:
+    # The same image as CI's test database, as make repocheck enforces.
+    image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    # Test binaries run in parallel, each with several databases and pools,
+    # and more than one checkout may be tested at once: the default of 100
+    # can run out, which fails tests with SQLSTATE 53300.
+    command: ["postgres", "-c", "max_connections=300"]
+    environment:
+      # Published on the host's loopback interface alone, and holding
+      # nothing but the tests' databases, so trust authentication, and no
+      # password in this file.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    # Not 5432, where a PostgreSQL of the host's own listens. The port is
+    # also in the Makefile's DB_URL; change them together.
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      # Over TCP, as the tests connect: the image's first start runs a
+      # temporary server on its Unix socket alone, which pg_isready would
+      # otherwise report as ready.
+      test:
+        ["CMD", "pg_isready", "--host", "127.0.0.1", "--username", "postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
