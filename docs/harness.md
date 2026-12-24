@@ -27,9 +27,9 @@ One control is neither: the "Reviews" section of a pull request's description
 is a **record**, which checks nothing itself and keeps what the reviews
 found.
 
-This file says what is in force, and which checks were left out. How it came to
-be is in the commits and pull requests it names. It kept a changelog too until
-#125;
+This file says what is in force, and the main checks that were left out. How it
+came to be is in the commits and pull requests it names. It kept a changelog
+too until #125;
 [the version of 71bd813](https://github.com/palebluedot4/pulsar/blob/71bd813/docs/harness.md#changelog)
 has all of it.
 
@@ -107,13 +107,14 @@ columns: an edit that widened one cell would re-pad every row.
 ### `attribution` in `.claude/settings.json`
 
 - **Kind:** Guide, computational
-- **Why:** The maintainer decides what is merged and answers for it, so no
-  commit or pull request credits an agent as an author, as Claude Code does by
-  default. That agents built pulsar is said once, in the README. The
-  `Co-Authored-By` trailers of earlier commits were removed from `main` on
-  2026-12-24, after #147, which gave its commits new hashes. A commit from
-  before then that this repository names by its hash is in the history of the
-  tag `v0.2.1`, and no longer in that of `main`
+- **Why:** The maintainer decides what is merged and answers for it, so commits
+  and pull requests credit no agent, which Claude Code would do by default. The
+  README says that agents built pulsar. The `Co-Authored-By` trailers of the
+  commits up to #147 were removed from `main` on 2026-12-24, which gave its
+  commits new hashes. A commit from before then that this repository names by
+  its hash is in the history of the tag `v0.2.1`, and no longer in that of
+  `main`. The descriptions of most pull requests before #147 still name Claude
+  Code
 - **Evidence:** Maintainer's decision, after industry practice (read
   2026-12-24). [Kubernetes](https://github.com/kubernetes/community/blob/81756d54774a144d25e2b8c292fe1691e2e561f8/contributors/guide/contributing.md#ai-guidance)
   holds the author "responsible for understanding and explaining your changes",
