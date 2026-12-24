@@ -305,9 +305,9 @@ evaluates only plugins.
   sessions use the released version, not the working copy, and installed at
   project scope by `make setup`; before that install, it did not load at
   session start (#68)
-- **Evidence:** Eval of 0.2.0 on Opus 5.6: research graders 0/96 → 47/48,
+- **Evidence:** Eval of 0.2.0 on Opus 5.6: research graders 0/96 → 48/48,
   fired on 18/18 decision questions and 0/9 non-decisions, no regression,
-  about 6× estimated cost per decision
+  about 6.6× estimated cost per decision
   (`plugins/right-sizing/evals/results.md`)
 
 ### The maintainer merges every pull request
