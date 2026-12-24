@@ -38,8 +38,8 @@ func TestRunClientSecret(t *testing.T) {
 	if err != nil {
 		t.Fatalf("registry.Parse(a registry with the printed client_secret_hash) = %v, want nil", err)
 	}
-	if _, ok, err := reg.AuthenticateClientSecret(t.Context(), registry.ClientSecretBasic, "rp", printed.Secret); !ok || err != nil {
-		t.Errorf("AuthenticateClientSecret(rp, printed client_secret) = %v, %v; want true, nil", ok, err)
+	if _, ok := reg.AuthenticateClientSecret(registry.ClientSecretBasic, "rp", printed.Secret); !ok {
+		t.Errorf("AuthenticateClientSecret(rp, printed client_secret) = %t, want true", ok)
 	}
 }
 

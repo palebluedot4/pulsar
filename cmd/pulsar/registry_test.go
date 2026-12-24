@@ -25,6 +25,10 @@ import (
 // parameters far below any production setting so that tests run fast.
 const testHash = "$argon2id$v=19$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"
 
+// testSecretHash is the client_secret_hash of a secret `pulsar
+// client-secret` made.
+const testSecretHash = "sha256:3ebd1fc223b7a98c58ef2fd2c0d1b8c6c0a6ca136b116691f5a57d30aa3711ff" //nolint:gosec // G101: a test value, guarding nothing.
+
 // entry is a Client or End-User in a registry file, as JSON members.
 type entry = map[string]any
 
@@ -32,7 +36,7 @@ func secretClient() entry {
 	return entry{
 		"client_id":                  "rp",
 		"token_endpoint_auth_method": "client_secret_basic",
-		"client_secret_hash":         testHash,
+		"client_secret_hash":         testSecretHash,
 		"redirect_uris":              []string{"https://rp.example/callback"},
 	}
 }
@@ -103,7 +107,7 @@ func machineClient() entry {
 		"client_id":                  "batch",
 		"grant_types":                []string{"client_credentials"},
 		"token_endpoint_auth_method": "client_secret_basic",
-		"client_secret_hash":         testHash,
+		"client_secret_hash":         testSecretHash,
 		"resource_servers":           []string{"https://api.example/orders"},
 		"scope":                      "orders:read",
 	}
@@ -232,11 +236,12 @@ func TestRunRefusesRegistry(t *testing.T) {
 		{name: "unsupported auth method", registry: registryJSON(t, []entry{with(secretClient(), "token_endpoint_auth_method", "client_secret_jwt")}, nil), problem: "token_endpoint_auth_method"},
 		{name: "secret client without hash", registry: registryJSON(t, []entry{with(secretClient(), "client_secret_hash", nil)}, nil), problem: "client_secret_hash"},
 		{name: "secret client with JWKS", registry: registryJSON(t, []entry{with(with(secretClient(), "token_endpoint_auth_method", "client_secret_post"), "jwks", publicJWKS)}, nil), problem: "jwks"},
-		{name: "secret hash not Argon2id", registry: registryJSON(t, []entry{with(secretClient(), "client_secret_hash", "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy")}, nil), problem: "client_secret_hash"},
+		{name: "bcrypt secret hash", registry: registryJSON(t, []entry{with(secretClient(), "client_secret_hash", "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy")}, nil), problem: "client_secret_hash: not of the form sha256:"},
+		{name: "Argon2id secret hash", registry: registryJSON(t, []entry{with(secretClient(), "client_secret_hash", testHash)}, nil), problem: "make a new secret and its hash with `pulsar client-secret`"},
 		{name: "private_key_jwt client without JWKS", registry: registryJSON(t, []entry{with(jwtClient, "jwks", nil)}, nil), problem: "jwks"},
 		{name: "private_key_jwt client with empty JWKS", registry: registryJSON(t, []entry{with(jwtClient, "jwks", map[string]any{"keys": []any{}})}, nil), problem: "jwks"},
 		{name: "private_key_jwt client with private key", registry: registryJSON(t, []entry{with(jwtClient, "jwks", privateJWKS)}, nil), problem: "not a valid public key"},
-		{name: "private_key_jwt client with secret hash", registry: registryJSON(t, []entry{with(jwtClient, "client_secret_hash", testHash)}, nil), problem: "client_secret_hash"},
+		{name: "private_key_jwt client with secret hash", registry: registryJSON(t, []entry{with(jwtClient, "client_secret_hash", testSecretHash)}, nil), problem: "client_secret_hash"},
 		{name: "private_key_jwt key without alg", registry: withKey(&ecKey.PublicKey, "", "sig"), problem: "alg is required"},
 		{name: "private_key_jwt key for ES384", registry: withKey(&p384Key.PublicKey, "ES384", "sig"), problem: "alg \"ES384\""},
 		{name: "private_key_jwt key for none", registry: withKey(&ecKey.PublicKey, "none", "sig"), problem: "alg \"none\""},
@@ -246,7 +251,7 @@ func TestRunRefusesRegistry(t *testing.T) {
 		{name: "private_key_jwt P-384 key for ES256", registry: withKey(&p384Key.PublicKey, "ES256", "sig"), problem: "P-256 key"},
 		{name: "private_key_jwt 1024-bit RSA key", registry: withKey(&rsa1024Key.PublicKey, "PS256", "sig"), problem: "at least 2048 bits"},
 		{name: "private_key_jwt 2047-bit RSA key", registry: withKey(&rsa2047Key.PublicKey, "PS256", "sig"), problem: "at least 2048 bits"},
-		{name: "public client with secret hash", registry: registryJSON(t, []entry{with(publicClient, "client_secret_hash", testHash)}, nil), problem: "client_secret_hash"},
+		{name: "public client with secret hash", registry: registryJSON(t, []entry{with(publicClient, "client_secret_hash", testSecretHash)}, nil), problem: "client_secret_hash"},
 		{name: "public client with JWKS", registry: registryJSON(t, []entry{with(publicClient, "jwks", publicJWKS)}, nil), problem: "jwks"},
 		{name: "client without redirect URIs", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", nil)}, nil), problem: "redirect_uris"},
 		{name: "client with empty redirect URIs", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{})}, nil), problem: "redirect_uris"},

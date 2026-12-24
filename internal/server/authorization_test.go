@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -34,14 +35,13 @@ const (
 	jwksPath          = "/tenant/jwks"
 )
 
-// The Clients the tests act as. rp's secret holds characters that HTTP
-// Basic authentication carries only once form-encoded (RFC 6749 §2.3.1).
+// The Clients the tests act as, with secrets `pulsar client-secret` made.
 const (
 	rpRedirectURI      = "https://rp.example/callback"
 	rpQueryRedirectURI = "https://rp.example/cb?tenant=a"
-	rpSecret           = "s3cret: 100% & more" //nolint:gosec // G101: a test value, guarding nothing.
-	otherSecret        = "other secret"        //nolint:gosec // G101: a test value, guarding nothing.
-	postSecret         = "post secret"
+	rpSecret           = "m_5A5KbWVfgPPO1NCKi8FFcPeuhXwxk_MjhAz-ziJCQ" //nolint:gosec // G101: a test value, guarding nothing.
+	otherSecret        = "YukTBddGmvxaXI0Kez6mJsY2qrc607_Z_NzvQ7A7jtE" //nolint:gosec // G101: a test value, guarding nothing.
+	postSecret         = "IDcAHWPdePEi0_MnB4ESHu54efj_CuRLjsW3Qhim3_A" //nolint:gosec // G101: a test value, guarding nothing.
 )
 
 // tokenExchange is the grant type of RFC 8693's token exchange, which
@@ -124,14 +124,14 @@ func flowRegistryFile(tb testing.TB) []byte {
 	return []byte(`{
 		"resource_servers": ` + resourceServersJSON + `,
 		"clients": [
-			{"client_id": "rp", "token_endpoint_auth_method": "client_secret_basic", "client_secret_hash": "` + hashPassword(tb, rpSecret) + `",
+			{"client_id": "rp", "token_endpoint_auth_method": "client_secret_basic", "client_secret_hash": "` + hashSecret(rpSecret) + `",
 			 "redirect_uris": ["` + rpRedirectURI + `", "` + rpQueryRedirectURI + `"],
 			 "post_logout_redirect_uris": ["` + rpSignedOutURI + `", "` + rpQuerySignedOutURI + `"],
 			 "resource_servers": ["` + ordersServer + `", "` + billingServer + `"]},
-			{"client_id": "other", "token_endpoint_auth_method": "client_secret_basic", "client_secret_hash": "` + hashPassword(tb, otherSecret) + `",
+			{"client_id": "other", "token_endpoint_auth_method": "client_secret_basic", "client_secret_hash": "` + hashSecret(otherSecret) + `",
 			 "redirect_uris": ["https://other.example/callback"], "post_logout_redirect_uris": ["` + otherSignedOutURI + `"],
 			 "resource_servers": ["` + adminServer + `"]},
-			{"client_id": "post", "token_endpoint_auth_method": "client_secret_post", "client_secret_hash": "` + hashPassword(tb, postSecret) + `",
+			{"client_id": "post", "token_endpoint_auth_method": "client_secret_post", "client_secret_hash": "` + hashSecret(postSecret) + `",
 			 "redirect_uris": ["` + postRedirectURI + `"]},
 			{"client_id": "jwt", "token_endpoint_auth_method": "private_key_jwt", "jwks": ` + jwtJWKS(tb) + `,
 			 "redirect_uris": ["` + jwtRedirectURI + `"]},
@@ -1126,21 +1126,52 @@ func TestTokenParameters(t *testing.T) {
 	}
 }
 
-// REQ-OAUTH-3: a Client whose secret holds characters that form-encoding
-// changes, and that sends it in HTTP Basic authentication without
-// form-encoding it, fails to authenticate: "%" in rp's secret starts no
-// valid escape.
+// REQ-OAUTH-3: the client_id and secret of HTTP Basic authentication are
+// each form-decoded (RFC 6749 §2.3.1). A Client whose client_id holds
+// characters that form-encoding changes authenticates by its form-encoded
+// client_id, and fails to by one not form-encoded: ":" ends the client_id
+// early, and "%" starts no valid escape. A secret from `pulsar
+// client-secret` holds none, so it is accepted as it is, and also with
+// every character escaped.
 func TestTokenBasicCredentialsFormEncoded(t *testing.T) {
 	t.Parallel()
 
-	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
-	form := codeForm(code(t, handler, authorizationParams()))
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://op.example"+tokenPath, strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.SetBasicAuth("rp", rpSecret)
-	resp := (&browser{t: t, handler: handler}).do(req)
-	if resp.status != http.StatusUnauthorized {
-		t.Errorf("POST %s with the secret not form-encoded status = %d, want %d", tokenPath, resp.status, http.StatusUnauthorized)
+	const (
+		clientID    = "shop: 100% & more"
+		redirectURI = "https://shop.example/callback"
+	)
+	reg := editedRegistry(t, func(file map[string]any) {
+		file["clients"] = append(file["clients"].([]any), map[string]any{
+			"client_id": clientID, "token_endpoint_auth_method": "client_secret_basic",
+			"client_secret_hash": hashSecret(rpSecret), "redirect_uris": []string{redirectURI},
+		})
+	})
+	handler := newFlowHandlerFor(t, postgrestest.Open(t, postgrestest.NewDatabase(t)), reg)
+	var escaped strings.Builder
+	for _, c := range []byte(rpSecret) {
+		fmt.Fprintf(&escaped, "%%%02X", c)
+	}
+	tests := []struct {
+		name             string
+		username, secret string // as sent
+		wantStatus       int
+	}{
+		{name: "form-encoded", username: url.QueryEscape(clientID), secret: url.QueryEscape(rpSecret), wantStatus: http.StatusOK},
+		{name: "every character of the secret escaped", username: url.QueryEscape(clientID), secret: escaped.String(), wantStatus: http.StatusOK},
+		{name: "client_id not form-encoded", username: clientID, secret: url.QueryEscape(rpSecret), wantStatus: http.StatusUnauthorized},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			form := codeForm(code(t, handler, clientParams(clientID, redirectURI)))
+			form.Set("redirect_uri", redirectURI)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://op.example"+tokenPath, strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.SetBasicAuth(tt.username, tt.secret)
+			if resp := (&browser{t: t, handler: handler}).do(req); resp.status != tt.wantStatus {
+				t.Errorf("POST %s as %q with secret %q status = %d, want %d; body %q", tokenPath, tt.username, tt.secret, resp.status, tt.wantStatus, resp.body)
+			}
+		})
 	}
 }
 

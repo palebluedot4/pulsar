@@ -16,7 +16,11 @@ conformance configuration can also refer to.
   and it is the same for every Client: pulsar offers only the public subject
   type, not pairwise.
 - Startup fails on a duplicate `client_id`, Subject or username.
-- Client secrets and End-User passwords appear in the file only as Argon2id
+- _Superseded for Client secrets by
+  [ADR 0008](0008-client-secrets-hashed-with-sha-256.md): they are hashed with
+  SHA-256, and only secrets of the form `pulsar client-secret` gives are
+  accepted._
+  Client secrets and End-User passwords appear in the file only as Argon2id
   hashes, so one hashing scheme serves both. The cost is one Argon2id
   verification per confidential Client authentication, as for a login;
   Ory Hydra likewise hashes client secrets, with PBKDF2 by default.

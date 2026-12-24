@@ -10,11 +10,11 @@
   },
   "client2": {
     "client_id": "conformance-client2",
-    "client_secret": "conformance-client2-secret"
+    "client_secret": "s06ZqbXoQ98VSLeq6nMjXq7C5pw1wAiu5B6SzfAsfAE"
   },
   "client_secret_post": {
     "client_id": "conformance-client-secret-post",
-    "client_secret": "conformance-client-secret-post-secret"
+    "client_secret": "E3cyKSQSpMG24SYoqWugmwcGNTUhQlXcc2CbT8xUsPA"
   },
   "browser": [
     {

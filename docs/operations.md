@@ -236,17 +236,19 @@ guessing cannot find it (RFC 6749 §10.10).
 
 ```sh
 go run ./cmd/pulsar client-secret
-# {"client_secret":"…","client_secret_hash":"$argon2id$v=19$m=19456,t=2,p=1$…$…"}
+# {"client_secret":"…","client_secret_hash":"sha256:…"}
 ```
 
 The command reads no configuration, and the secret is shown only in its
 output: give `client_secret` to the Client and copy `client_secret_hash`
 into the registry.
 
-pulsar cannot tell how a hash was made, so it also accepts one made
-elsewhere. The operator must then make the secret it hashes at least 256
-bits from a cryptographically strong random source
-([ADR 0005](adr/0005-logins-throttled-per-end-user-by-delay.md)).
+The hash is a plain SHA-256, which protects a secret only because the secret
+cannot be guessed. So pulsar accepts no secret of another form than the
+command's, 43 characters of base64url that hold 32 bytes: a Client that sends
+one gets `invalid_client`, even if its hash is in the registry. pulsar
+cannot tell whether the 32 bytes are random, so do not make one by hand
+([ADR 0008](adr/0008-client-secrets-hashed-with-sha-256.md)).
 
 ## Hashing a password
 

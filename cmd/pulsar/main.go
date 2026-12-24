@@ -30,7 +30,7 @@
 // agrees with the replicas', since it dates the key by its own clock.
 //
 // `pulsar client-secret` prints a new Client secret, 256 bits from
-// crypto/rand in unpadded base64url, and its Argon2id hash, as a JSON
+// crypto/rand in unpadded base64url, and its SHA-256 hash, as a JSON
 // object whose members are named as in the registry file:
 // client_secret, for the Client to authenticate with, and
 // client_secret_hash, for the registry file. It reads no configuration,

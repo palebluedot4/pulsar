@@ -110,6 +110,11 @@ five attempts without a success, one made too soon after the last is refused
 with 429 and `Retry-After`: a second at first, doubling, to fifteen minutes at
 most ([ADR 0005](adr/0005-logins-throttled-per-end-user-by-delay.md)).
 
+Each replica verifies at most as many passwords at once as fill `GOMAXPROCS`
+times the memory of the largest Argon2id hash in the registry. A login that
+waits two seconds without room gets 503 with `Retry-After`, and is not
+counted.
+
 The consent page remembers the scopes, and the Resource Server, an End-User
 allows each confidential Client. A public Client cannot prove its identity, so
 the consent page asks for it every time. An answer of allow, or a login the
@@ -144,13 +149,12 @@ Client sends only its `client_id`.
   refused ([ADR 0006](adr/0006-client-assertions-name-the-issuer-as-sole-audience.md)).
   It may be signed with RS256, PS256 or ES256, and each assertion is
   accepted once.
+- A Client secret must have the form `pulsar client-secret` gives one, 32
+  bytes in unpadded base64url. Any other gets `invalid_client`, even if its
+  hash is in the registry
+  ([ADR 0008](adr/0008-client-secrets-hashed-with-sha-256.md)).
 - Client secrets are not throttled, since anyone could hold up a Client
   whose failed attempts were counted.
-- Each replica runs at most as many Argon2id verifications at once, for
-  logins and Client secrets together, as fill `GOMAXPROCS` times the
-  memory of the largest hash in the registry. A token request that waits
-  two seconds without room gets 503 with `temporarily_unavailable` and
-  `Retry-After`.
 - A Client gets `unauthorized_client` for a grant the registry does not
   list for it.
 
