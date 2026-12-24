@@ -19,8 +19,8 @@ jobs:
     timeout-minutes: 20
 
     # The real PostgreSQL the tests need, of the one major version pulsar
-    # supports (docs/operations.md), and the same image as both Compose
-    # stacks, which make repocheck enforces; the tag says which release, the
+    # supports (docs/operations.md), and the same image as the Compose
+    # files, which make repocheck enforces; the tag says which release, the
     # digest is what is pulled. Dependabot cannot see it, so it is bumped by
     # hand (docs/harness.md, Versions).
     services:

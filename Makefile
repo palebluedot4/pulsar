@@ -50,7 +50,7 @@ SHELL_SCRIPTS = $(wildcard .claude/hooks/*.sh .githooks/* scripts/*.sh conforman
 .PHONY: help setup tools node-tools check verify fmt lint format-check \
 	markdown-lint shell-lint spell test tidy-check repocheck workflow-check \
 	sqlc sqlc-check dockerfile-check vulncheck build fuzz conformance \
-	examples hooks eval mutation mutation-all
+	examples db db-stop hooks eval mutation mutation-all
 
 help: ## Show the available targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z%-]+:.*## / { printf "  %-14s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -255,6 +255,24 @@ examples: ## Run the examples' tests against pulsar in Docker Compose; needs Doc
 	PULSAR_EXAMPLES_ISSUER=$(EXAMPLES_ISSUER) \
 	PULSAR_EXAMPLES_ROTATE="docker compose --file '$(CURDIR)/examples/compose.yaml' exec -T pulsar /pulsar keys rotate" \
 		$(GO) -C $(EXAMPLES) test -race -count=1 -timeout 10m ./...
+
+# A PostgreSQL for the tests, in the Docker Compose project of
+# internal/postgres/postgrestest/compose.yaml, for a machine without one. It
+# is optional: the tests use whatever server PULSAR_TEST_DATABASE_URL names.
+# Every start is from nothing, so it also empties one already running, and
+# db-stop leaves nothing behind.
+# Needs Docker with Compose v2; inside the sandbox it cannot reach Docker
+# (docs/harness.md).
+DB_COMPOSE := docker compose --file internal/postgres/postgrestest/compose.yaml
+DB_URL := postgres://postgres@127.0.0.1:5433/postgres?sslmode=disable
+
+db: db-stop ## Start an empty PostgreSQL for the tests, and print the URL to set; needs Docker
+	$(DB_COMPOSE) up --detach --wait
+	@echo "for the tests to use it, until make db-stop:"
+	@echo "  export PULSAR_TEST_DATABASE_URL='$(DB_URL)'"
+
+db-stop: ## Stop the PostgreSQL that make db started, and delete its data
+	$(DB_COMPOSE) down --volumes --remove-orphans --timeout 0
 
 hooks: ## Install the repository's git hooks
 	git config core.hooksPath .githooks

@@ -355,8 +355,10 @@ columns: an edit that widened one cell would re-pad every row.
 
 - **Kind:** Sensor, computational
 - **Why:** Proposes, in one pull request a month, a newer release of every
-  pin it can see and is not told to ignore, seven days after it came out, so that a compromised one has
-  time to be caught; and a fix for a known vulnerability at once. Versions,
+  pin it can see and is not told to ignore, seven days after it came out, so
+  that a compromised one has time to be caught; and a fix for a known
+  vulnerability at once. The distroless image does not wait: Dependabot
+  finds no publication date on `gcr.io`, so it skips the cooldown. Versions,
   below, says what it cannot see. The combined pull request has not run yet
 - **Evidence:** Industry practice: pin, automate the bump, and wait before
   taking it; one group across ecosystems is the maintainer's decision, as one
@@ -534,19 +536,34 @@ Each loosening of the sandbox, and the need that forced it:
 
 ## The test database
 
-The gate's tests need a real PostgreSQL (#11, Testing Decisions). Two
-consequences follow; neither is a sandbox setting.
+The gate's tests need a real PostgreSQL (#11, Testing Decisions), which
+`PULSAR_TEST_DATABASE_URL` names; nothing else tells the tests where it is.
+Three consequences follow; none is a sandbox setting.
 
+- **Where it comes from.** Any PostgreSQL 18 server does. On a machine
+  without one, `make db` starts one in Docker and prints the URL to set
+  (`internal/postgres/postgrestest/compose.yaml`): the image CI uses, on
+  `127.0.0.1:5433`, with room for 300 connections, since two runs at once
+  exhaust PostgreSQL's default of 100. It starts empty every time, and
+  `make db-stop` deletes it. The maintainer runs both, since the sandbox
+  cannot reach Docker. The tests do not start it themselves, as
+  Testcontainers would have them do: they would then need Docker, and fail
+  in the sandbox.
 - **What sandboxed code reaches.** Sandboxed tests reached Postgres.app on
   `localhost:5432` with no setting of their own (observed 2026-11-05). The
   role in `PULSAR_TEST_DATABASE_URL` needs `CREATEDB`, and an agent can use
   it on every database that role may open on that server, not only the
   test databases; a role used for nothing but these tests limits that.
 - **What the tests leave behind.** Each test's database is dropped when the
-  test ends, unless its test binary is killed first. Template databases,
-  `pulsar_template_<hash>`, are kept between runs, one per distinct set of
-  migrations, so they accumulate as migrations change. While no tests run,
-  list what is left and drop what is not wanted:
+  test ends, unless its test binary is killed first. Its name says when it
+  was created, `pulsar_test_<time>_<random>`, and each later run drops those
+  over a day old that nothing is connected to, for up to two seconds in each
+  test binary (#129). Two kinds stay until they are dropped by hand:
+  databases named before #129, `pulsar_test_<random>`, whose age nothing
+  tells; and template databases, `pulsar_template_<hash>`, which are kept
+  between runs, one per distinct set of migrations, so they accumulate as
+  migrations change. While no tests run, list what is left and drop what is
+  not wanted:
 
   ```sh
   psql "$PULSAR_TEST_DATABASE_URL" -Atc \
@@ -559,10 +576,13 @@ consequences follow; neither is a sandbox setting.
 ## Versions
 
 Every tool, action, image and module is pinned, and moves to a release at
-least seven days old, unless it fixes a vulnerability. Dependabot proposes
-what it can see in one pull request a month: the Go modules, the actions, the
-base images, and the Compose files' PostgreSQL. The rest is added to that pull
-request by hand, on its branch, which Dependabot then leaves alone:
+least seven days old, unless it fixes a vulnerability or is the distroless
+image, which Dependabot proposes without waiting, as its log says: "No
+verified registry publication date source for gcr.io; skipping cooldown".
+Dependabot proposes what it can see in one pull request a month: the Go
+modules, the actions, the base images, and the Compose files' PostgreSQL. The
+rest is added to that pull request by hand, on its branch, which Dependabot
+then leaves alone:
 
 - **The `go` line** of the three `go.mod` files, with the `golang` image.
   `make dockerfile-check` fails while they differ. A fix in the standard
