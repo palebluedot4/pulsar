@@ -104,6 +104,23 @@ columns: an edit that widened one cell would re-pad every row.
   is the maintainer's decision; Anthropic's advice of December 2026 is to
   leave it off
 
+### `attribution` in `.claude/settings.json`
+
+- **Kind:** Guide, computational
+- **Why:** The maintainer decides what is merged and answers for it, so no
+  commit or pull request credits an agent as an author, as Claude Code does by
+  default. That agents built pulsar is said once, in the README. Most commits
+  up to #147 still have a `Co-Authored-By` trailer
+- **Evidence:** Maintainer's decision, after industry practice (read
+  2026-12-24). [Kubernetes](https://github.com/kubernetes/community/blob/81756d54774a144d25e2b8c292fe1691e2e561f8/contributors/guide/contributing.md#ai-guidance)
+  holds the author "responsible for understanding and explaining your changes",
+  allows no AI tool as a co-author nor an `assisted-by` trailer, and asks for
+  the use of AI to be disclosed in the pull request instead. The Linux kernel
+  holds the human submitter responsible, and
+  [removed its `Assisted-by` trailer](https://github.com/torvalds/linux/commit/1e035297ffdadf2184c3c773b8c098e372324aaf)
+  in October 2026, since a commit without one said nothing about how it was
+  made
+
 ### Permission rules
 
 - **Kind:** Guide, computational
@@ -684,11 +701,11 @@ allows a capitalized first word and a header past 72 characters, so
 Dependabot's commits can land on `main` as `build: Bump <module> from
 <version> to <version>`. Neither can be configured. Dependabot capitalizes
 when every recent human commit in the 100 it reads has a colon followed by
-a capital somewhere in its message, which the `Co-Authored-By: Claude`
-trailer gives every commit here, unless the most recent Dependabot commit
-among those 100 sets the case instead, so which rule applies depends on how
-many commits landed since its previous run. Module paths
-with pseudo-versions exceed 72 characters in any case. Read from
+a capital somewhere in its message, as the `Co-Authored-By: Claude`
+trailer gave almost every commit here until #147, unless the most recent
+Dependabot commit among those 100 sets the case instead, so which rule applies
+depends on how many commits landed since its previous run. Module paths with
+pseudo-versions exceed 72 characters in any case. Read from
 dependabot-core's
 [`PrNamePrefixer`](https://github.com/dependabot/dependabot-core/blob/0e024a6d20eaa5b8728f5cfe3b9c340a35145663/common/lib/dependabot/pull_request_creator/pr_name_prefixer.rb#L78-L85)
 at `0e024a6`.
