@@ -68,8 +68,10 @@ module that ends `FAILED` as the skip expected, though any condition that
 failed in it is still reported unless listed. The Basic OP and Form Post
 Basic plans run the same modules, so an entry for both names the
 configuration `*`, which the Config OP and RP-Initiated Logout plans,
-running none of those modules, never match; such an entry goes stale only
-once neither plan needs it. An entry looks like this:
+running none of those modules, never match. If only one of the two plans stops
+needing such an entry, the run fails for a skip, but may still pass for a
+warning: the runner does not report one as unused once a plan has matched it.
+An entry looks like this:
 
 ```json
 {
@@ -86,6 +88,28 @@ once neither plan needs it. An entry looks like this:
 Run with `--verbose`, as `runner/run.sh` does, the runner prints such a
 template for each unexpected result.
 
+## Results
+
+At `release-v5.3.6`, all four plans finished with no unexpected result, in
+[a run of 2026-12-24](https://github.com/palebluedot4/pulsar/actions/runs/51502881222)
+for pull request #143. That is a result of the suite's checks, not an OpenID
+certification. Each number is a count of modules:
+
+| Plan                | Passed | Warned | Skipped | Failed | `REVIEW` |
+| ------------------- | -----: | -----: | ------: | -----: | -------: |
+| Config OP           |      1 |      0 |       0 |      0 |        0 |
+| Basic OP            |     29 |      1 |       1 |      0 |        4 |
+| Form Post Basic     |     29 |      1 |       0 |      1 |        4 |
+| RP-Initiated Logout |      3 |      0 |       0 |      0 |        8 |
+
+- The module that warned asks for `acr`, which pulsar never returns.
+- The module skipped in one plan and failed in the other sends a request
+  object, and pulsar supports none. In the Form Post Basic plan it puts
+  `response_mode` only inside that object, so pulsar cannot read it and
+  answers in the query.
+- `REVIEW` leaves a page for a person to judge, and no person has reviewed
+  one.
+
 ## Pages a person would review
 
 Four modules of the Basic OP plan, and the same four of the Form Post Basic
@@ -99,8 +123,8 @@ ends in `REVIEW`, which the runner accepts. The browser automation in
 `config-basic.json` and `config-formpost.json` hands that page to the
 suite, which records it in the module's log: any login page does so for a
 module waiting for one, and an override does so for each of the two
-modules that expect the error page. A module whose page never comes never
-finishes, and the run fails. The suite records the page's HTML, not a
+modules that expect the error page. A module whose page never comes does not
+pass, and the run fails. The suite records the page's HTML, not a
 screenshot: its browser automation cannot take one. The exported results in
 `results/` keep that HTML in each module's JSON log.
 
@@ -118,7 +142,7 @@ pulsar shows instead, which an override in `config-logout.json` hands it:
 | `oidcc-rp-initiated-logout-bad-id-token-hint`                       | A hint the suite signed HS256, keyed with the Client's secret | The error page                                     | The same: pulsar's ID tokens are RS256, signed with one of its own keys                                                           |
 | `oidcc-rp-initiated-logout-no-post-logout-redirect-uri`             | A hint and `state` only                                       | The signed-out page, after the automation confirms | With no URI there is nowhere to redirect; the End-User is told they are signed out (REQ-LOGOUT-8)                                 |
 | `oidcc-rp-initiated-logout-only-state`                              | `state` only                                                  | The signed-out page, after the automation confirms | The same, without a hint                                                                                                          |
-| `oidcc-rp-initiated-logout-no-params`                               | Nothing                                                       | The signed-out page, after the automation confirms | The same, with no parameters at all (REQ-LOGOUT-11)                                                                               |
+| `oidcc-rp-initiated-logout-no-params`                               | Nothing                                                       | The signed-out page, after the automation confirms | The same, with no parameters at all (REQ-LOGOUT-8)                                                                                |
 
 The plan's other modules,
 `oidcc-rp-initiated-logout-discovery-endpoint-verification`,
@@ -129,8 +153,9 @@ the expected-results files names the logout plan.
 
 ## What the plans do not check
 
-Each plan signs an End-User in through the suite's browser automation,
-which fills in the login and consent pages and confirms the logout. Some of
+Each plan but the Config OP plan signs an End-User in through the suite's
+browser automation, which fills in the login and consent pages and confirms
+the logout. Some of
 pulsar's behavior no plan in `release-v5.3.6` reaches; only pulsar's own
 tests check it:
 
