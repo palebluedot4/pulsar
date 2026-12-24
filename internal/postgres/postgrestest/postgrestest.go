@@ -116,6 +116,23 @@ func Open(tb testing.TB, databaseURL string) *pgxpool.Pool {
 	return pool
 }
 
+// WithParam returns databaseURL with its query parameter key set to value.
+// pgxpool reads those that begin with pool_, pgx those it knows, and pgx
+// sends any other to PostgreSQL as a run-time parameter when it connects.
+func WithParam(tb testing.TB, databaseURL, key, value string) string {
+	tb.Helper()
+	u, err := url.Parse(databaseURL)
+	if err != nil {
+		tb.Fatalf("postgrestest: parse database URL: %v", err)
+	}
+	q := u.Query()
+	q.Set(key, value)
+	// Encode writes a space as "+", which pgx passes on literally, and a
+	// "+" as "%2B".
+	u.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
+	return u.String()
+}
+
 // ResolveHost returns databaseURL with its host name replaced by the first
 // of its IP addresses that accepts a TCP connection on the URL's port.
 //
@@ -226,16 +243,7 @@ const lockTimeout = 200 * time.Millisecond
 // holds, and fails, rather than waiting until Hold releases it.
 func WithLockTimeout(tb testing.TB, databaseURL string) string {
 	tb.Helper()
-	u, err := url.Parse(databaseURL)
-	if err != nil {
-		tb.Fatalf("postgrestest: parse database URL: %v", err)
-	}
-	q := u.Query()
-	// pgx sends a parameter it does not know itself to PostgreSQL as a
-	// run-time parameter when it connects.
-	q.Set("lock_timeout", fmt.Sprintf("%dms", lockTimeout.Milliseconds()))
-	u.RawQuery = q.Encode()
-	return u.String()
+	return WithParam(tb, databaseURL, "lock_timeout", fmt.Sprintf("%dms", lockTimeout.Milliseconds()))
 }
 
 // Hold runs statement, which takes a lock, in a transaction on a

@@ -4,7 +4,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -85,14 +84,7 @@ func TestReady(t *testing.T) {
 
 	// A pool of one connection, held by the test: PostgreSQL answers, but
 	// the replica could not serve a request that needs it.
-	saturatedURL, err := url.Parse(postgrestest.NewDatabase(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := saturatedURL.Query()
-	q.Set("pool_max_conns", "1")
-	saturatedURL.RawQuery = q.Encode()
-	saturatedPool := postgrestest.Open(t, saturatedURL.String())
+	saturatedPool := postgrestest.Open(t, postgrestest.WithParam(t, postgrestest.NewDatabase(t), "pool_max_conns", "1"))
 	held, err := saturatedPool.Acquire(t.Context())
 	if err != nil {
 		t.Fatal(err)

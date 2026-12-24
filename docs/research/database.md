@@ -280,24 +280,11 @@ without the race having happened. Where two requests race across separate
 transactions and neither blocks, no waiting is needed: the test runs the steps
 in the order it wants.
 
-Since #129 each race in the first table has a deterministic test:
-
-| Race                     | Before #129                                               | Test                                                                                                             |
-| ------------------------ | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Authorization code       | One for an expired code; goroutines for two redemptions   | `TestTokenConcurrentRedemption` now holds the code's row until all eight requests wait                           |
-| Refresh token            | Two for a revocation; goroutines for two redemptions      | `TestRefreshTokenConcurrentRedemption` now holds the family's row the same way                                   |
-| Client assertion's `jti` | Goroutines                                                | `TestTokenPrivateKeyJWTConcurrentReplay` now holds the row, for a new `jti` and for that of an expired assertion |
-| Failed logins            | One for an attempt during another; goroutines for ten     | `TestAttemptWaitsForAnother` adds the first attempt and a success; `TestAttemptsAtOnceAreEachCounted` is new     |
-| First signing key        | `TestRunConcurrentStartsGenerateOneKey`                   | The same                                                                                                         |
-| Signing key rotation     | None                                                      | `TestRotateAtOnce`                                                                                               |
-| Consent                  | None                                                      | `TestConsentsAllowedAtOnce`, for a first Consent and one widened                                                 |
-| Login Session            | Those of #122, in `internal/server/login_session_test.go` | The same                                                                                                         |
-| Expired rows             | `TestDeleteDueSkipsLocked`, from #122                     | The same                                                                                                         |
-
-Each new or changed test was seen to fail with the condition or lock it is
-about removed. `TestAttemptsAtOnce`, whose ten goroutines race in a
-`synctest` bubble, passed once with the row lock removed, which is why a
-second test holds the row.
+Since #129 each race in the first table has a deterministic test; its pull
+request lists them. The condition or lock behind each test it added was
+removed, and the test failed. The goroutines of `TestAttemptsAtOnce` had
+passed without the lock on the count's row, so a test that holds that row was
+added beside it.
 
 [`pg_blocking_pids`](https://www.postgresql.org/docs/17/view-pg-locks.html) is
 what PostgreSQL recommends for asking who blocks whom. In a database the test

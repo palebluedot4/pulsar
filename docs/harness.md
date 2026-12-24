@@ -357,9 +357,8 @@ columns: an edit that widened one cell would re-pad every row.
 - **Why:** Proposes, in one pull request a month, a newer release of every
   pin it can see and is not told to ignore, seven days after it came out, so
   that a compromised one has time to be caught; and a fix for a known
-  vulnerability at once. The distroless image does not wait: Dependabot
-  finds no publication date on `gcr.io`, so it skips the cooldown. Versions,
-  below, says what it cannot see. The combined pull request has not run yet
+  vulnerability at once. Versions, below, says what it cannot see, and that
+  the distroless image does not wait. The combined pull request has not run yet
 - **Evidence:** Industry practice: pin, automate the bump, and wait before
   taking it; one group across ecosystems is the maintainer's decision, as one
   comparable OpenID Provider does it (`docs/research/dependency-updates.md`)
@@ -546,9 +545,10 @@ Three consequences follow; none is a sandbox setting.
   `127.0.0.1:5433`, with room for 300 connections, since two runs at once
   exhaust PostgreSQL's default of 100. It starts empty every time, and
   `make db-stop` deletes it. The maintainer runs both, since the sandbox
-  cannot reach Docker. The tests do not start it themselves, as
-  Testcontainers would have them do: they would then need Docker, and fail
-  in the sandbox.
+  cannot reach Docker; sandboxed tests do reach the server once it runs, and
+  `make check` passed against it there (observed 2026-12-24). The tests do
+  not start it themselves, as Testcontainers would have them do: they would
+  then need Docker, and fail in the sandbox.
 - **What sandboxed code reaches.** Sandboxed tests reached Postgres.app on
   `localhost:5432` with no setting of their own (observed 2026-11-05). The
   role in `PULSAR_TEST_DATABASE_URL` needs `CREATEDB`, and an agent can use
@@ -577,12 +577,12 @@ Three consequences follow; none is a sandbox setting.
 
 Every tool, action, image and module is pinned, and moves to a release at
 least seven days old, unless it fixes a vulnerability or is the distroless
-image, which Dependabot proposes without waiting, as its log says: "No
-verified registry publication date source for gcr.io; skipping cooldown".
-Dependabot proposes what it can see in one pull request a month: the Go
-modules, the actions, the base images, and the Compose files' PostgreSQL. The
-rest is added to that pull request by hand, on its branch, which Dependabot
-then leaves alone:
+image, for which Dependabot finds no publication date, so it does not wait:
+its log says "No verified registry publication date source for gcr.io;
+skipping cooldown". Dependabot proposes what it can see in one pull request a
+month: the Go modules, the actions, the base images, and the Compose files'
+PostgreSQL. The rest is added to that pull request by hand, on its branch,
+which Dependabot then leaves alone:
 
 - **The `go` line** of the three `go.mod` files, with the `golang` image.
   `make dockerfile-check` fails while they differ. A fix in the standard
