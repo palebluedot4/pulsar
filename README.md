@@ -17,9 +17,9 @@ is quoted under IDs, and a test cites the IDs it proves.
 ## Evidence
 
 - **Conformance.** CI runs four plans of the OpenID conformance suite
-  (`release-v5.3.5`) on every pull request and push to `main`. On
-  2026-12-04, in
-  [the run for pull request #113](https://github.com/palebluedot4/pulsar/actions/runs/47243651166),
+  (`release-v5.3.6`) on every pull request and push to `main`. On
+  2026-12-24, in
+  [a run for pull request #143](https://github.com/palebluedot4/pulsar/actions/runs/51502881222),
   all four finished with no unexpected result:
   - Config OP: 1 module passed.
   - Basic OP: 29 of 35 modules passed. One warned, since pulsar never
