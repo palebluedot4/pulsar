@@ -343,6 +343,15 @@ func serveWhileLocked(t *testing.T, pool *pgxpool.Pool, handler http.Handler, re
 		handler.ServeHTTP(rec, req)
 		done <- rec
 	}()
+	// If the request ends without waiting, WaitBlocked fails the test, and
+	// the response says why.
+	t.Cleanup(func() {
+		select {
+		case rec := <-done:
+			t.Logf("%s %s did not wait for the lock: status %d, body %q", req.Method, req.URL.Path, rec.Code, rec.Body)
+		default:
+		}
+	})
 	postgrestest.WaitBlocked(t, pool, 1)
 	if err := tx.Commit(t.Context()); err != nil {
 		t.Fatalf("Commit() error = %v", err)
@@ -380,14 +389,8 @@ func TestTokenCodeReuseRevokesOnlyItsTokens(t *testing.T) {
 func newAtOnceHandler(t *testing.T, n int) (handler http.Handler, databaseURL string) {
 	t.Helper()
 	databaseURL = postgrestest.NewDatabase(t)
-	u, err := url.Parse(databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := u.Query()
-	q.Set("pool_max_conns", strconv.Itoa(n))
-	u.RawQuery = q.Encode()
-	return newFlowHandler(t, postgrestest.Open(t, u.String())), databaseURL
+	pool := postgrestest.Open(t, postgrestest.WithParam(t, databaseURL, "pool_max_conns", strconv.Itoa(n)))
+	return newFlowHandler(t, pool), databaseURL
 }
 
 // sendAtOnce sends the n requests that send sends, given 0 to n-1, each on

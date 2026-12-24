@@ -5,6 +5,9 @@ package postgrestest
 // happening.
 const TemplateLockID = templateLockID
 
+// StaleAfter is how old a test's database is before another run drops it.
+const StaleAfter = staleAfter
+
 var (
 	// DatabaseName returns a new name for a test's database created at a
 	// given time.

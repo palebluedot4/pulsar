@@ -3,7 +3,6 @@ package guessing_test
 import (
 	"bytes"
 	"context"
-	"net/url"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -272,14 +271,7 @@ func TestAttemptWaitsForAnother(t *testing.T) {
 // other is in progress, and checks that want attempts are then counted.
 func testAttemptWaits(t *testing.T, before, other string, want int) {
 	t.Helper()
-	u, err := url.Parse(postgrestest.NewDatabase(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := u.Query()
-	q.Set("default_transaction_isolation", "serializable")
-	u.RawQuery = q.Encode()
-	pool := postgrestest.Open(t, u.String())
+	pool := postgrestest.Open(t, postgrestest.WithParam(t, postgrestest.NewDatabase(t), "default_transaction_isolation", "serializable"))
 	l := guessing.New(pool, []byte("secret"))
 	alice := l.EndUser(subject)
 	attemptFree(t, l, alice, 1)

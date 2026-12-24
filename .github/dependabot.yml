@@ -2,10 +2,8 @@
 # it cannot is added to it by hand (docs/harness.md, Versions). Version
 # updates wait out a cooldown, so a compromised release has time to be caught
 # and pulled before it is proposed here; security updates are exempt, and
-# arrive on their own. The distroless image has no cooldown, though its
-# entry sets one: Dependabot finds no publication date on gcr.io, logs "No
-# verified registry publication date source for gcr.io; skipping cooldown",
-# and proposes it at once.
+# arrive on their own. The cooldown does not apply to the distroless image,
+# though its entry sets one (docs/harness.md, Versions).
 #
 # There is no npm entry. Dependabot supports pnpm 12, but is reported to fail
 # when packageManager pins another pnpm 12 than its own image has

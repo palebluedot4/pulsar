@@ -103,6 +103,9 @@ func TestNewDatabaseDropsStale(t *testing.T) {
 		return
 	}
 
+	if got, want := postgrestest.StaleAfter, 24*time.Hour; got != want {
+		t.Errorf("StaleAfter = %v, want %v", got, want)
+	}
 	serverURL := os.Getenv("PULSAR_TEST_DATABASE_URL")
 	conn, err := pgx.Connect(t.Context(), serverURL)
 	if err != nil {
@@ -122,6 +125,7 @@ func TestNewDatabaseDropsStale(t *testing.T) {
 	}
 	_, random, _ := strings.Cut(strings.TrimPrefix(postgrestest.DatabaseName(now), "pulsar_test_"), "_")
 
+	year2000 := time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
 	databases := []struct {
 		what     string
 		name     string
@@ -129,10 +133,11 @@ func TestNewDatabaseDropsStale(t *testing.T) {
 		inUse    bool
 		dropped  bool
 	}{
-		// The oldest, so that it is tried first.
-		{what: "stale, cannot be dropped", name: postgrestest.DatabaseName(now.Add(-72 * time.Hour)), template: true},
-		{what: "stale", name: postgrestest.DatabaseName(now.Add(-24*time.Hour - time.Minute)), dropped: true},
-		{what: "stale, in use", name: postgrestest.DatabaseName(now.Add(-48 * time.Hour)), inUse: true},
+		// The oldest are tried first, for a limited time, so these are older
+		// than any a killed run left, of which there may be thousands.
+		{what: "stale, cannot be dropped", name: postgrestest.DatabaseName(year2000), template: true},
+		{what: "stale, in use", name: postgrestest.DatabaseName(year2000.Add(time.Hour)), inUse: true},
+		{what: "stale", name: postgrestest.DatabaseName(year2000.Add(2 * time.Hour)), dropped: true},
 		{what: "under a day old", name: postgrestest.DatabaseName(now.Add(-23 * time.Hour))},
 		{what: "without a time", name: "pulsar_test_" + random},
 		{what: "not a test's", name: "pulsar_test_20200101000000_mine_" + random},

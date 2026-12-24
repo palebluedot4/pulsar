@@ -260,7 +260,8 @@ examples: ## Run the examples' tests against pulsar in Docker Compose; needs Doc
 # internal/postgres/postgrestest/compose.yaml, for a machine without one. It
 # is optional: the tests use whatever server PULSAR_TEST_DATABASE_URL names.
 # Every start is from nothing, so it also empties one already running, and
-# db-stop leaves nothing behind.
+# db-stop leaves nothing behind. DB_URL holds the port compose.yaml
+# publishes; change them together.
 # Needs Docker with Compose v2; inside the sandbox it cannot reach Docker
 # (docs/harness.md).
 DB_COMPOSE := docker compose --file internal/postgres/postgrestest/compose.yaml

@@ -10,7 +10,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -274,14 +273,7 @@ func TestLoadDatabaseFailureOnSecondLook(t *testing.T) {
 	databaseURL := postgrestest.NewDatabase(t)
 	// Long enough for the test to lock the table while Load waits for the
 	// generation lock, however loaded the machine.
-	u, err := url.Parse(databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := u.Query()
-	q.Set("lock_timeout", "2s")
-	u.RawQuery = q.Encode()
-	pool := postgrestest.Open(t, u.String())
+	pool := postgrestest.Open(t, postgrestest.WithParam(t, databaseURL, "lock_timeout", "2s"))
 
 	releaseGeneration := postgrestest.Hold(t, databaseURL, fmt.Sprintf("SELECT pg_advisory_xact_lock(%d)", signing.GenerationLockID))
 	loaded := make(chan error, 1)
