@@ -187,17 +187,25 @@ const forgetAttempts = 5
 // Forget removes what r's Login Session, if it has one, records about the
 // authorization request whose parameters, encoded as a query, are query,
 // for a request that ends whatever is recorded for it. If another request
-// changes the Login Session meanwhile, Forget loads it and tries again.
-func (s *Sessions) Forget(r *http.Request, query string) error {
+// changes the Login Session meanwhile, Forget loads it and tries again. It
+// returns the Subject of the End-User signed in, or "" if no one is.
+func (s *Sessions) Forget(r *http.Request, query string) (subject string, err error) {
 	for range forgetAttempts {
 		i, err := s.Interaction(r, query)
 		if err != nil {
-			return err
+			return "", err
 		}
 		i.Finish()
-		if ok, err := i.Save(); ok || err != nil {
-			return err
+		ok, err := i.Save()
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			if auth, signedIn := i.Authentication(); signedIn {
+				subject = auth.EndUser.Subject
+			}
+			return subject, nil
 		}
 	}
-	return fmt.Errorf("forget the request: the Login Session changed %d times meanwhile", forgetAttempts)
+	return "", fmt.Errorf("forget the request: the Login Session changed %d times meanwhile", forgetAttempts)
 }

@@ -10,7 +10,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/palebluedot4/pulsar/internal/oidc/internal/queries"
 	"github.com/palebluedot4/pulsar/internal/registry"
+	"github.com/palebluedot4/pulsar/internal/securitylog"
 )
 
 // revocationParams are the parameters of a revocation request that pulsar
@@ -113,12 +115,14 @@ func (p *Provider) revoke(w http.ResponseWriter, r *http.Request) *tokenError {
 // row is locked first, so that a refresh in progress in it commits before,
 // and one after finds it revoked. It returns errTokenNotFound if token is
 // no refresh token pulsar keeps, or its family has ended, and
-// errOtherClientsToken if it is another Client's.
+// errOtherClientsToken if it is another Client's. It logs the revocation,
+// unless the family was revoked before.
 func (p *Provider) revokeRefreshToken(ctx context.Context, client *registry.Client, token string) error {
-	var codeHash []byte
+	var row queries.LockRefreshTokenFamilyRow
 	err := pgx.BeginTxFunc(ctx, p.db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		q := p.queries.WithTx(tx)
-		row, err := q.LockRefreshTokenFamily(ctx, hashCode(token))
+		var err error
+		row, err = q.LockRefreshTokenFamily(ctx, hashCode(token))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errTokenNotFound
 		}
@@ -132,13 +136,15 @@ func (p *Provider) revokeRefreshToken(ctx context.Context, client *registry.Clie
 		if row.ClientID != client.ID {
 			return errOtherClientsToken
 		}
-		codeHash = row.CodeHash
 		return revokeCode(ctx, q, row.CodeHash)
 	})
 	if err != nil {
 		return err
 	}
-	p.stopKeepingCode(ctx, codeHash, time.Now())
+	if !row.Revoked {
+		securitylog.RefreshTokenRevoked(ctx, p.logger, client, row.Subject, row.Scopes)
+	}
+	p.stopKeepingCode(ctx, row.CodeHash, time.Now())
 	return nil
 }
 
@@ -146,7 +152,8 @@ func (p *Provider) revokeRefreshToken(ctx context.Context, client *registry.Clie
 // deleting its record, so that UserInfo refuses it. It returns
 // errTokenNotFound if token is no access token pulsar issued, or its
 // claims are not valid now, as UserInfo checks them, expiry included; and
-// errOtherClientsToken if it is another Client's.
+// errOtherClientsToken if it is another Client's. It logs the revocation,
+// unless the token was revoked before.
 func (p *Provider) revokeAccessToken(ctx context.Context, client *registry.Client, token string) error {
 	signed, ok := p.parseAccessToken(token)
 	if !ok || !p.validAccessTokenClaims(signed, time.Now()) {
@@ -155,5 +162,12 @@ func (p *Provider) revokeAccessToken(ctx context.Context, client *registry.Clien
 	if signed.ClientID != client.ID {
 		return errOtherClientsToken
 	}
-	return p.queries.DeleteAccessToken(ctx, signed.ID)
+	n, err := p.queries.DeleteAccessToken(ctx, signed.ID)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		securitylog.AccessTokenRevoked(ctx, p.logger, client, signed.Subject, strings.Fields(signed.Scope), signed.ID)
+	}
+	return nil
 }

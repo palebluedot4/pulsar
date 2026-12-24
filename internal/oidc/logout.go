@@ -11,6 +11,7 @@ import (
 
 	"github.com/palebluedot4/pulsar/internal/login"
 	"github.com/palebluedot4/pulsar/internal/registry"
+	"github.com/palebluedot4/pulsar/internal/securitylog"
 )
 
 // logoutConfirmationPath is where the logout confirmation form is
@@ -126,9 +127,9 @@ func (p *Provider) askToLogout(w http.ResponseWriter, r *http.Request, req logou
 // Client and the URI is one it registered, and shown a page that says
 // whether they are signed out otherwise.
 //
-// The form refuses cross-origin submissions, through
-// [http.CrossOriginProtection], as the consent form does, so that another
-// site cannot end an End-User's Login Session (RP-Initiated Logout 1.0 §6).
+// The form refuses cross-origin submissions, through [login.ProtectForm],
+// as the consent form does, so that another site cannot end an End-User's
+// Login Session (RP-Initiated Logout 1.0 §6).
 func (p *Provider) HandleLogoutConfirmation() http.Handler {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -170,6 +171,9 @@ func (p *Provider) HandleLogoutConfirmation() http.Handler {
 			p.logoutFailed(w, r, err)
 			return
 		}
+		if form.Confirmed && subject != "" {
+			securitylog.LoggedOut(r.Context(), p.logger, subject)
+		}
 		if req.redirectURI != "" {
 			// 303, so that the browser retrieves it by GET, as RFC 9700 §4.12
 			// advises after a POST.
@@ -180,7 +184,7 @@ func (p *Provider) HandleLogoutConfirmation() http.Handler {
 			p.logoutFailed(w, r, err)
 		}
 	})
-	return http.NewCrossOriginProtection().Handler(h)
+	return login.ProtectForm(LogoutConfirmationPath(p.issuer), h, p.logger)
 }
 
 // parseLogoutRequest checks the parameters of a logout request, and returns

@@ -39,7 +39,7 @@ func addRoutes(mux *http.ServeMux, logger *slog.Logger, issuer *oidc.Issuer, poo
 	mux.Handle("POST "+loginPath, loginPage)
 	op := oidc.NewProvider(issuer, reg, sessions, login.NewConsents(pool), keys, pool, logger)
 	consentPath := issuer.Route(login.ConsentPath)
-	mux.Handle("POST "+consentPath, whenReady(ready, sessions.ConsentHandler(authorizationPath, op.HandleDenial(), logger)))
+	mux.Handle("POST "+consentPath, whenReady(ready, sessions.ConsentHandler(consentPath, authorizationPath, op.HandleDenial(), logger)))
 
 	// The protocol endpoints are not protected against cross-site request
 	// forgery: a Client sends them requests from its own origin. The token,

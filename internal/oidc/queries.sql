@@ -39,14 +39,14 @@ RETURNING subject, scopes, nonce, code_challenge, claims, resource, auth_time;
 
 -- name: LockAuthorizationCode :one
 -- Locks the code's row, if it is still kept, until the transaction ends,
--- and returns the Client, redirect URI and code challenge it was issued
--- for, and whether it has been redeemed. Under read committed, a
+-- and returns the Client, redirect URI, End-User and code challenge it was
+-- issued for, and whether it has been redeemed. Under read committed, a
 -- transaction that has redeemed the code but not yet committed is waited
 -- for, so that this sees the code redeemed and a later statement sees the
 -- access token it records. The row is selected by its code_hash alone,
 -- which never changes, so that it is locked, and so waited for, whatever
 -- the transaction in progress changes.
-SELECT client_id, redirect_uri, code_challenge, redeemed
+SELECT client_id, redirect_uri, subject, code_challenge, redeemed
 FROM authorization_codes
 WHERE code_hash = @code_hash
 FOR UPDATE;
@@ -67,9 +67,9 @@ WHERE code_hash = @code_hash;
 DELETE FROM access_tokens
 WHERE code_hash = @code_hash;
 
--- name: DeleteAccessToken :exec
+-- name: DeleteAccessToken :execrows
 -- Revokes the access token whose jti this is, alone, by deleting its
--- record.
+-- record, and affects no row if it was already revoked.
 DELETE FROM access_tokens
 WHERE jti = @jti;
 

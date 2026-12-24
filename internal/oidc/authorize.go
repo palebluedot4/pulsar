@@ -18,6 +18,7 @@ import (
 	"github.com/palebluedot4/pulsar/internal/login"
 	"github.com/palebluedot4/pulsar/internal/oidc/internal/queries"
 	"github.com/palebluedot4/pulsar/internal/registry"
+	"github.com/palebluedot4/pulsar/internal/securitylog"
 )
 
 // supportedScopes are the scope values pulsar supports, each with what it
@@ -320,13 +321,16 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request, paths pageP
 	}
 
 	finish(func() {
-		// A public Client's Consent is never consulted (see above), so it is
-		// not kept.
-		if inter.Allowed() && !req.client.Public() {
-			if err := p.consents.Allow(ctx, subject, req.client.ID, consentScopes, req.resourceIdentifier()); err != nil {
-				fail(err)
-				return
+		if inter.Allowed() {
+			// A public Client's Consent is never consulted (see above), so
+			// it is not kept.
+			if !req.client.Public() {
+				if err := p.consents.Allow(ctx, subject, req.client.ID, consentScopes, req.resourceIdentifier()); err != nil {
+					fail(err)
+					return
+				}
 			}
+			securitylog.ConsentAllowed(ctx, p.logger, req.client, subject, consentScopes)
 		}
 		code, err := p.issueCode(ctx, req, auth)
 		if err != nil {
@@ -352,17 +356,19 @@ func (p *Provider) HandleDenial() http.Handler {
 			return
 		}
 		params := nonEmpty(values)
-		_, resp, ok := p.checkAuthorizationRequest(w, r, params)
+		req, resp, ok := p.checkAuthorizationRequest(w, r, params)
 		if !ok {
 			return
 		}
 		// A login made for the request, or an answer of allow, must not
 		// answer the same request sent again.
-		if err := p.sessions.Forget(r, params.Encode()); err != nil { //nolint:contextcheck // r carries the request's context, which Forget uses.
+		subject, err := p.sessions.Forget(r, params.Encode()) //nolint:contextcheck // r carries the request's context, which Forget uses.
+		if err != nil {
 			p.logger.ErrorContext(r.Context(), "consent form", "error", err)
 			resp.sendError(w, r, errServerError, "")
 			return
 		}
+		securitylog.ConsentDenied(r.Context(), p.logger, req.client, subject, req.consentScopes())
 		resp.sendError(w, r, errAccessDenied, "The End-User denied the request.")
 	})
 }

@@ -176,8 +176,8 @@ func WriteConsentPage(w http.ResponseWriter, p ConsentPage) error {
 	return writePage(w, consentTemplate, data)
 }
 
-// ConsentHandler serves the consent form's submission, by POST. The
-// form's URL carries the authorization request's parameters as its query,
+// ConsentHandler serves the consent form's submission, by POST, at path.
+// The form's URL carries the authorization request's parameters as its query,
 // and its body the decision, allow or deny, and the Subject of the
 // End-User the page was shown for.
 //
@@ -191,12 +191,11 @@ func WriteConsentPage(w http.ResponseWriter, p ConsentPage) error {
 // An answer of deny is passed to deny, which ends the request, whoever is
 // signed in by then: it releases nothing, and needs no End-User.
 //
-// The form refuses cross-origin submissions, through
-// [http.CrossOriginProtection], so that another site cannot decide for an
-// End-User.
-func (s *Sessions) ConsentHandler(continuePath string, deny http.Handler, logger *slog.Logger) http.Handler {
+// The form refuses cross-origin submissions, through [ProtectForm], so
+// that another site cannot decide for an End-User.
+func (s *Sessions) ConsentHandler(path, continuePath string, deny http.Handler, logger *slog.Logger) http.Handler {
 	h := &consentHandler{continuePath: continuePath, deny: deny, sessions: s, logger: logger}
-	return http.NewCrossOriginProtection().Handler(h)
+	return ProtectForm(path, h, logger)
 }
 
 type consentHandler struct {
