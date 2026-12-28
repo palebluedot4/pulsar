@@ -1,1 +1,8 @@
 # pnpm settings for the repository's Node tools.
+
+overrides:
+  # GHSA-238p-pmpm-9mq7: KaTeX reads options from a polluted Object.prototype,
+  # fixed in 0.18.2. micromark-extension-math 3.1.0, the latest, requires
+  # ^0.16.0; markdownlint loads katex through it and never calls it, so a
+  # version outside that range does no harm. Remove once it allows a fixed one.
+  katex: 0.18.2
