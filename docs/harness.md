@@ -51,8 +51,9 @@ rule that a gate can decide becomes a gate, not a line of instructions. A custom
 skill, subagent or hook needs more: a recorded failure, and an eval that
 can measure a skill or subagent, or tests for a hook (`AGENTS.md`,
 "Deliberately not doing"). One departure: `right-sizing` became a plugin
-before a second repository needed it, because `claude plugin eval`
-evaluates only plugins.
+before a second repository needed it, because `claude plugin eval` was
+taken to evaluate only plugins. Claude Code 2.1.358 also evaluates a skill in
+`.claude/skills/`, given its path (#150).
 
 ## Controls
 
@@ -733,3 +734,14 @@ added, above).
   the working tree, so nothing stopped it. A second occurrence calls for a
   line in `AGENTS.md`, or for reviewers that cannot write to the working
   tree.
+- 2026-12-28, #149: the first pass over the pinned versions did not report
+  that sqlc, one of the Go tools, had a newer release, though one too new to
+  take yet. A second pass found it. The likely cause is that `tools/go.mod`
+  marks every tool `// indirect`, which a query for direct dependencies
+  leaves out. The skill planned for the procedure (#150) was not written:
+  without one, Opus 5.6 moved such a tool in all nine eval runs that had one
+  to move, and three sessions asked about this repository's own pins missed
+  none on a list made by hand. The evals reached only Go modules, and the
+  miss was not reproduced; #150 describes the cases and gives the results. A
+  second occurrence calls for a script that lists the pins with their newest
+  releases, since a test can check what a script covers.
