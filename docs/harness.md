@@ -691,12 +691,11 @@ the commits on `main` it ran against; `make eval` sets
 `DISABLE_AUTOUPDATER=1` so Claude Code cannot update during a run.
 
 A vulnerable transitive dependency is patched with an override in
-`pnpm-workspace.yaml`, with the advisory and the condition for removing the
-override beside it. The fixed version must be in the range its dependent
-requires, or the dependent must not call it, as with katex, which markdownlint
-loads through micromark-extension-math but never calls. When neither holds and
-the vulnerable code is not reachable from how the tool is used, the alert is
-dismissed as "vulnerable code not actually used", with the evidence in the
+`pnpm-workspace.yaml` when its fixed version is in the range its dependent
+requires, or when the tool never calls the package, as with katex. The
+advisory and the condition for removing the override are beside it. Otherwise,
+when the vulnerable code is not reachable from how the tool is used, the alert
+is dismissed as "vulnerable code not actually used", with the evidence in the
 dismissal.
 
 Dependabot's commits are checked with `scripts/check-commit-msg.sh
