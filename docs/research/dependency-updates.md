@@ -76,8 +76,8 @@ month. Everything else was bumped by hand.
   issue](https://github.com/dependabot/dependabot-core/issues/17187) reports
   every job failing when `packageManager` pins a pnpm 12 other than the one in
   Dependabot's image. That image has 12.22.0 at `v0.409.0`; pulsar pinned
-  12.24.0 when surveyed and pins a later one now. Whether it works here is
-  **UNVERIFIED**, so there is no `npm` entry.
+  12.24.0 when surveyed. Whether it works here is **UNVERIFIED**, so there is
+  no `npm` entry.
 - **Cooldown.** Three days by default since
   [2026-07-14](https://github.blog/changelog/2026-07-14-dependabot-version-updates-introduce-default-package-cooldown/),
   and it never applies to security updates.
