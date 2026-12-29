@@ -9,12 +9,11 @@ stamp are in [`go-build.md`](go-build.md), and the image itself in
 [`containers.md`](containers.md); neither is repeated here.
 
 **What was carried out**, on 2026-12-24 (#133): recommendations 1 to 4 below.
-`v0.1.0` was kept, and `v0.2.0`, `v0.2.1` and `v0.2.2` were tagged. A ruleset
-now protects `v*` tags (`docs/harness.md`). Release immutability was turned
-on, and `v0.2.0` and `v0.2.2` have a GitHub Release, each immutable and
-without assets. `ci.yml`'s checkout is unchanged, and there is no release
-workflow. Recommendation 5 still waits for a consumer. The rest of this survey
-describes 2026-12-23.
+`v0.1.0` was kept, and later versions have tags of their own. A ruleset now
+protects `v*` tags (`docs/harness.md`), and release immutability was turned on
+before the first GitHub Release. `ci.yml`'s checkout is unchanged, and there
+is no release workflow. Recommendation 5 still waits for a consumer. The rest
+of this survey describes 2026-12-23.
 
 Read for it: Semantic Versioning 2.0.0, the Go modules reference and the
 module mirror's own page, GitHub's and Docker's documentation, all on
