@@ -215,9 +215,9 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	mux.HandleFunc("POST /logout", s.logout)
 	mux.HandleFunc("GET "+signedOutPath, s.signedOut)
 	// The CSRF defense RFC 10017 §6.1.3.3 requires: a request other than
-	// GET, HEAD or OPTIONS is refused if the browser says another origin sent it.
-	// SameSite=Strict alone would let through one from another origin of
-	// the same site (§6.1.3.3.1).
+	// GET, HEAD or OPTIONS is refused if the browser says another origin
+	// sent it. SameSite=Strict alone would let through one from another
+	// origin of the same site (§6.1.3.3.1).
 	s.handler = http.NewCrossOriginProtection().Handler(mux)
 	return s, nil
 }

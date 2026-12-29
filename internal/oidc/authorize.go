@@ -80,9 +80,8 @@ var authorizationParams = []string{
 
 // The Response Modes pulsar supports: query, the default of the
 // response_type code (RFC 6749 §4.1.2), and form_post (OAuth 2.0 Form Post
-// Response Mode §2).
-// responseModes lists them, as discovery does, and the authorization
-// endpoint accepts no other.
+// Response Mode §2). responseModes lists them, as discovery does, and the
+// authorization endpoint accepts no other.
 const (
 	responseModeQuery    = "query"
 	responseModeFormPost = "form_post"
@@ -473,9 +472,9 @@ func (req authorizationRequest) consentScopes() []string {
 
 // parseAuthorizationRequest checks the parameters of an authorization
 // request for client, with redirectURI, one it allows (see
-// registry.Client.AllowsRedirectURI), to the OP at
-// issuer, whose registry is reg, and returns the request, or the error
-// code and description to redirect with.
+// registry.Client.AllowsRedirectURI), to the OP at issuer, whose registry
+// is reg, and returns the request, or the error code and description to
+// redirect with.
 func parseAuthorizationRequest(reg *registry.Registry, client *registry.Client, redirectURI, issuer string, params url.Values) (req authorizationRequest, errCode, errDesc string) {
 	if name, ok := repeated(params, authorizationParams); ok {
 		return req, errInvalidRequest, "The parameter " + name + " is repeated."

@@ -1,14 +1,16 @@
-// Package login serves the login and consent pages, and keeps the Login
-// Session that a successful login starts and the Consents End-Users give,
-// for the authorization endpoint to read.
+// Package login serves the login and consent pages, writes the pages of a
+// logout for the logout endpoint, and keeps the Login Session that a
+// successful login starts and a logout ends, and the Consents End-Users
+// give, for the authorization endpoint to read.
 //
 // A Login Session is kept by scs, server-side in PostgreSQL. Its cookie
 // has the __Host- prefix and is Secure and HttpOnly, and SameSite=Lax
 // rather than Strict, because Strict would drop it on the top-level
 // cross-site navigation that carries an authorization request. A Login
 // Session ends 30 minutes after the last request that used it, which a
-// failed login does not, or 10 hours after login, whichever comes first, and its token is replaced at each login, so that
-// a token planted in a browser beforehand is worthless afterward.
+// failed login does not, or 10 hours after login, whichever comes first,
+// and its token is replaced at each login, so that a token planted in a
+// browser beforehand is worthless afterward.
 //
 // Only a login creates a Login Session. Every other request changes or
 // extends the one it loaded, if that has not ended since, so that a request
@@ -22,8 +24,8 @@
 // a response that set the cookie again to move its expiry could reach the
 // browser after a later login's, and put back a token that login replaced.
 //
-// The login and consent forms refuse cross-origin submissions, through
-// [http.CrossOriginProtection], and neither page may be framed.
+// The login, consent and logout forms refuse cross-origin submissions,
+// through [http.CrossOriginProtection], and no page may be framed.
 //
 // Logins are counted, through [guessing.Limiter], against the End-User
 // whose username is given, or against the username if no End-User has it,
@@ -124,7 +126,8 @@ var pageHeaders = map[string]string{
 }
 
 // SetPageHeaders sets on h the headers of every page pulsar serves: the
-// login and consent pages, and the authorization endpoint's error page.
+// login, consent and logout pages, and the error page of the authorization
+// and logout endpoints.
 func SetPageHeaders(h http.Header) {
 	for k, v := range pageHeaders {
 		h.Set(k, v)

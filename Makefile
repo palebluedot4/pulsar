@@ -347,7 +347,7 @@ EVAL_ABLATION ?= with-without
 EVAL_MODEL ?= claude-opus-5-6
 EVAL_JUDGE_MODEL ?= claude-sonnet-5-5
 EVAL_MAX_COST_USD ?= 30
-# Extra flags, e.g. --keep-temp to read each run's workspace afterwards. They
+# Extra flags, e.g. --keep-temp to read each run's workspace afterward. They
 # go before --allow-tools, which takes every word after it as a tool.
 EVAL_FLAGS ?=
 
@@ -363,7 +363,7 @@ eval: ## Run a plugin's evals (PLUGIN=right-sizing); uses plan usage or API cred
 # almost six hours. So mutation runs those the branch touches, and
 # mutation-all every one, for the full score. The mutants are written over
 # the source, so they run in a working tree of their own, checked out at HEAD
-# and removed afterwards; and one at a time, since nothing else may use the
+# and removed afterward; and one at a time, since nothing else may use the
 # test database meanwhile. The
 # suite runs once unmutated first: the exec counts any failure as a kill, so
 # a suite that fails without a mutant would count every mutant killed. Why,

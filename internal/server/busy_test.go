@@ -47,9 +47,9 @@ func fillHashing(t *testing.T, reg *registry.Registry) {
 // A login that finds no room for two seconds to verify the password gets
 // 503 with Retry-After, while a token request with the right secret or a
 // wrong one, and a revocation request with a wrong one, are answered at
-// once, since checking a Client's secret needs no room. None needs the database first: here it cannot be
-// reached. It cites no requirement: no clause of the specifications in
-// scope asks for the cap (ADR 0005).
+// once, since checking a Client's secret needs no room. None needs the
+// database first: here it cannot be reached. It cites no requirement: no
+// clause of the specifications in scope asks for the cap (ADR 0005).
 func TestBusy(t *testing.T) {
 	t.Parallel()
 

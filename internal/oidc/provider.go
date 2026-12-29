@@ -58,7 +58,8 @@ type JWTKeys interface {
 // Provider serves the authorization, token, UserInfo and revocation
 // endpoints, which share the authorization codes the first issues and the
 // second redeems, and the tokens the second issues, the third accepts and
-// the fourth revokes. It is safe for concurrent use.
+// the fourth revokes; and the logout endpoint, which ends the Login
+// Sessions the first reads. It is safe for concurrent use.
 type Provider struct {
 	issuer   *Issuer
 	registry *registry.Registry
@@ -75,9 +76,10 @@ type Provider struct {
 
 // NewProvider returns the endpoints of the OP at issuer, for the Clients
 // and End-Users of reg, reading Login Sessions from sessions and Consents
-// from consents, signing and verifying with keys, and keeping codes and
-// access tokens in the database behind db. It logs to logger any error
-// that ends a request, and the security events of internal/securitylog.
+// from consents, signing and verifying with keys, and keeping codes, access
+// tokens, Refresh Token Families and the client assertions used in the
+// database behind db. It logs to logger any error that ends a request, and
+// the security events of internal/securitylog.
 func NewProvider(issuer *Issuer, reg *registry.Registry, sessions *login.Sessions, consents *login.Consents, keys JWTKeys, db *pgxpool.Pool, logger *slog.Logger) *Provider {
 	return &Provider{
 		issuer:   issuer,

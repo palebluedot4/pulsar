@@ -90,8 +90,9 @@ func (r *repository) report(format string, args ...any) {
 
 // check reads files, paths in fsys, and returns their violations, sorted.
 // One that is not there, deleted or replaced by a directory or a file in its
-// path but not yet removed from Git's index, is left out, and so is another repository inside this one, which Git lists as
-// a directory with a trailing slash.
+// path but not yet removed from Git's index, is left out, and so is another
+// repository inside this one, which Git lists as a directory with a trailing
+// slash.
 func check(fsys fs.FS, files []string) ([]string, error) {
 	r := &repository{sources: make(map[string]string), exists: make(map[string]bool)}
 	for _, name := range files {
