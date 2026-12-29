@@ -420,7 +420,8 @@ func TestLoginHint(t *testing.T) {
 
 // REQ-CORE-21, REQ-CORE-22, REQ-CORE-23, REQ-CORE-26: display, ui_locales,
 // claims_locales and acr_values, with values pulsar supports or not, are
-// accepted without error, and no ID token carries acr.
+// accepted without error, as is a request for acr that is Voluntary, names
+// no value, or is made of UserInfo, and no ID token carries acr.
 func TestAcceptedParameters(t *testing.T) {
 	t.Parallel()
 
@@ -434,6 +435,10 @@ func TestAcceptedParameters(t *testing.T) {
 		{name: "ui_locales", set: url.Values{"ui_locales": {"fr-CA fr en"}}},
 		{name: "claims_locales", set: url.Values{"claims_locales": {"ja-Kana-JP de"}}},
 		{name: "acr_values", set: url.Values{"acr_values": {"urn:mace:incommon:iap:silver 1"}}},
+		{name: "acr with a value", set: url.Values{"claims": {`{"id_token": {"acr": {"value": "1"}}}`}}},
+		{name: "acr with values, not essential", set: url.Values{"claims": {`{"id_token": {"acr": {"essential": false, "values": ["1"]}}}`}}},
+		{name: "essential acr without a value", set: url.Values{"claims": {`{"id_token": {"acr": {"essential": true}}}`}}},
+		{name: "essential acr with a value from UserInfo", set: url.Values{"claims": {`{"userinfo": {"acr": {"essential": true, "value": "1"}}}`}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

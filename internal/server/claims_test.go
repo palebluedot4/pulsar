@@ -173,6 +173,11 @@ func TestClaimsParameterInvalid(t *testing.T) {
 		{name: "a claim request a string", claims: []string{`{"userinfo": {"name": "yes"}}`}},
 		{name: "a claim request an array", claims: []string{`{"id_token": {"name": []}}`}},
 		{name: "values not an array", claims: []string{`{"userinfo": {"name": {"values": "Alice Smith"}}}`}},
+		{name: "essential not a boolean", claims: []string{`{"id_token": {"name": {"essential": "true"}}}`}},
+		{
+			name:   "an Essential acr with a value beside a claim request a string",
+			claims: []string{`{"id_token": {"acr": {"essential": true, "value": "1"}, "name": "yes", "email": "yes"}}`},
+		},
 		{name: "a member given twice", claims: []string{`{"userinfo": {"name": null}, "userinfo": {"email": null}}`}},
 		{name: "a claim given twice", claims: []string{`{"userinfo": {"name": null, "name": {"value": "Bob"}}}`}},
 		{name: "sub with a value that is not a string", claims: []string{`{"id_token": {"sub": {"value": 1}}}`}},
@@ -188,6 +193,39 @@ func TestClaimsParameterInvalid(t *testing.T) {
 			want := url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
 			if diff := cmp.Diff(want, errorResponse(t, resp)); diff != "" {
 				t.Errorf("claims %q: error response mismatch (-want +got):\n%s", tt.claims, diff)
+			}
+		})
+	}
+}
+
+// REQ-CORE-72, REQ-UNMET-1: a request for acr in the ID token as an
+// Essential Claim with a value or values, which pulsar can never return,
+// gets unmet_authentication_requirements at once: before any login, since
+// none would meet it, and so with prompt=none too.
+func TestEssentialACRUnmet(t *testing.T) {
+	t.Parallel()
+
+	handler := newFlowHandlerWithoutDatabase(t)
+	tests := []struct {
+		name string
+		set  url.Values // parameters set on the request
+	}{
+		{name: "value", set: url.Values{"claims": {`{"id_token": {"acr": {"essential": true, "value": "urn:mace:incommon:iap:silver"}}}`}}},
+		{name: "values", set: url.Values{"claims": {`{"id_token": {"acr": {"essential": true, "values": ["urn:mace:incommon:iap:silver", "1"]}}}`}}},
+		{name: "an empty set of values", set: url.Values{"claims": {`{"id_token": {"acr": {"essential": true, "values": []}}}`}}},
+		{
+			name: "prompt=none",
+			set:  url.Values{"claims": {`{"id_token": {"acr": {"essential": true, "value": "1"}}}`}, "prompt": {"none"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			b := &browser{t: t, handler: handler}
+			resp := b.authorize(http.MethodGet, requestWith(tt.set))
+			want := url.Values{"error": {"unmet_authentication_requirements"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
+			if diff := cmp.Diff(want, errorResponse(t, resp)); diff != "" {
+				t.Errorf("%v: error response mismatch (-want +got):\n%s", tt.set, diff)
 			}
 		})
 	}

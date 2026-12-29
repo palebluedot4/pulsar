@@ -115,8 +115,8 @@ func decodeRequestedClaims(data []byte) (requestedClaims, error) {
 
 // claimRequest is an individual claim request: the values the claim may
 // be released with, by its value or values member, or nil for any.
-// Whether it is Essential makes no difference: no error follows from a
-// claim not returned (§5.5.1).
+// Whether it is Essential is not kept: no error follows from a claim not
+// returned (§5.5.1), but for acr, which parseClaimsParameter checks.
 type claimRequest struct {
 	Values []any `json:"values,omitzero"`
 }
@@ -170,13 +170,19 @@ func (c claimsRequest) scopes() []string {
 // parameter that is not of the form §5.5 gives.
 var errClaimsParameter = errors.New("the claims parameter is not a claims request")
 
+// errUnmetACR is returned by parseClaimsParameter for a claims parameter
+// that requests the acr Claim in the ID token as an Essential Claim with a
+// value or values. pulsar has one authentication level and never returns
+// acr, so no login meets the request (§5.5.1.1).
+var errUnmetACR = errors.New("the claims parameter requires an acr that no login meets")
+
 // individualRequest is an individual claim request as it is sent: null, or
-// an object whose value and values members pulsar reads (§5.5.1). Its
-// other members, such as essential, are ignored, as are those pulsar does
-// not understand.
+// an object whose essential, value and values members pulsar reads
+// (§5.5.1). Its other members are ignored.
 type individualRequest struct {
-	Value  any    `json:"value"`
-	Values *[]any `json:"values"`
+	Essential bool   `json:"essential"`
+	Value     any    `json:"value"`
+	Values    *[]any `json:"values"`
 }
 
 // parseClaimsParameter parses raw, a claims parameter: a JSON object
@@ -184,7 +190,8 @@ type individualRequest struct {
 // objects whose members are individual claim requests (§5.5, §5.5.1). It
 // is decoded strictly, so that no two readings of it differ: a member
 // given twice is an error. Other members, and claims pulsar cannot
-// release, are ignored, as §5.5 requires of what is not understood.
+// release, are ignored, as §5.5 requires of what is not understood, but for
+// an Essential acr (see errUnmetACR).
 //
 // It returns the claims requested, and, if the sub Claim is requested in
 // the ID token with a value or values, the Subjects that the response may
@@ -194,6 +201,7 @@ func parseClaimsParameter(raw string) (req claimsRequest, subjects []string, err
 	if err := json.Unmarshal([]byte(raw), &top); err != nil || top == nil {
 		return req, nil, errClaimsParameter
 	}
+	unmetACR := false
 	for _, m := range []struct {
 		name string
 		dst  *requestedClaims
@@ -231,6 +239,9 @@ func parseClaimsParameter(raw string) (req claimsRequest, subjects []string, err
 				}
 				continue
 			}
+			if name == "acr" && m.name == "id_token" && ind != nil && ind.Essential && r.Values != nil {
+				unmetACR = true
+			}
 			// PostgreSQL cannot store a string with a NUL, so a value that
 			// holds one is left out, as a value no claim matches is no error
 			// (§5.5.1).
@@ -243,6 +254,12 @@ func parseClaimsParameter(raw string) (req claimsRequest, subjects []string, err
 			}
 			(*m.dst)[name] = r
 		}
+	}
+	// Returned only once the whole parameter is read, since its members come
+	// in no set order: one that is also malformed is always
+	// errClaimsParameter.
+	if unmetACR {
+		return req, nil, errUnmetACR
 	}
 	return req, subjects, nil
 }

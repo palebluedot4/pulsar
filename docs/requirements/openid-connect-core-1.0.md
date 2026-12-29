@@ -163,7 +163,9 @@ that pulsar, as an OP, must or should meet.
   Essential or Voluntary, unless otherwise specified in the description of
   the specific claim."
 
-  pulsar has one authentication level and never returns `acr` (#11).
+  pulsar has one authentication level and never returns `acr` (#11). The
+  description of `acr` does specify otherwise, for one requested in the ID
+  token as an Essential Claim with a value (REQ-CORE-72).
 
 ### Authentication and consent (§3.1.2.3, §3.1.2.4)
 
@@ -291,8 +293,9 @@ that pulsar, as an OP, must or should meet.
 
   A value that is not a JSON object, whose `userinfo` or `id_token` member
   is neither an object nor null, whose individual requests are neither
-  objects nor null, or that gives a member twice, is answered with
-  `invalid_request`, as is the parameter repeated.
+  objects nor null, or have an `essential` that is not a boolean or a
+  `values` that is not an array, or that gives a member twice, is answered
+  with `invalid_request`, as is the parameter repeated.
 
 - REQ-CORE-43 (§5.5, `userinfo`): "Requests that the listed individual
   Claims be returned from the UserInfo Endpoint. If present, the listed
@@ -306,11 +309,13 @@ that pulsar, as an OP, must or should meet.
 
   So is a requested claim pulsar cannot release: one that is not a
   Standard Claim, or carries a language tag (§5.5.2). `essential` makes no
-  difference, since "the Authorization Server MUST NOT generate an error
-  when Claims are not returned, whether they are Essential or Voluntary,
-  unless otherwise specified in the description of the specific claim"
-  (§5.5.1). Of the claims pulsar can release, only `sub` is so specified
-  (REQ-CORE-48).
+  difference but for `acr`, since "the Authorization Server MUST NOT
+  generate an error when Claims are not returned, whether they are
+  Essential or Voluntary, unless otherwise specified in the description of
+  the specific claim" (§5.5.1). Two claims are so specified: `sub`,
+  requested with a value (REQ-CORE-48), and `acr`, requested as an
+  Essential Claim with a value (REQ-CORE-72), although pulsar cannot
+  release it.
 
 - REQ-CORE-46 (§5.5.1, `value` and `values`): "When the Claim value does
   not match the requested value, the Claim is not included in the
@@ -343,6 +348,25 @@ that pulsar, as an OP, must or should meet.
   of such values. A value that is not a string, an empty `values`, or
   values of which none is the End-User an `id_token_hint` names, are
   answered with `invalid_request`.
+
+- REQ-CORE-72 (§5.5.1.1): "If the acr Claim is requested as an Essential
+  Claim for the ID Token with a value or values parameter requesting
+  specific Authentication Context Class Reference values and the
+  implementation supports the claims parameter, the Authorization Server
+  MUST return an acr Claim Value that matches one of the requested values.
+  ... If this is an Essential Claim and the requirement cannot be met, then
+  the Authorization Server MUST treat that outcome as a failed
+  authentication attempt."
+
+  pulsar never returns `acr` (REQ-CORE-26), so no login meets such a
+  request, and it gets `unmet_authentication_requirements` (REQ-UNMET-1). An
+  empty `values` counts as values that no `acr` matches. The error is sent
+  as the request is checked (§3.1.2.2), before the End-User is asked for a
+  password that could change nothing. It is the same with `prompt=none`,
+  signed in or not: `login_required` would tell the Client that a login
+  helps. A Voluntary `acr`, `acr_values`, an Essential `acr` without a
+  value, and one requested from UserInfo, which the clause does not cover,
+  are no error (REQ-CORE-26).
 
 ## Request objects (§6)
 
