@@ -23,8 +23,6 @@ import (
 	"syscall"
 	"time"
 
-	"golang.org/x/oauth2"
-
 	"github.com/palebluedot4/pulsar/examples/api"
 	"github.com/palebluedot4/pulsar/examples/worker"
 )
@@ -55,18 +53,18 @@ func main() {
 		Scopes:   []string{api.ScopeRead, api.ScopeWrite},
 	}
 	if err := run(cfg, *keyFile, *apiURL); err != nil {
-		fmt.Fprintf(os.Stderr, "worker: %v\n", err)
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
 func run(cfg worker.Config, keyFile, apiURL string) error {
 	if cfg.Issuer == "" || cfg.Resource == "" {
-		return errors.New("-issuer and -resource are required")
+		return errors.New("worker: -issuer and -resource are required")
 	}
 	data, err := os.ReadFile(keyFile)
 	if err != nil {
-		return err
+		return fmt.Errorf("worker: read the key: %w", err)
 	}
 	if cfg.Key, err = worker.ParseKey(data); err != nil {
 		return err
@@ -81,8 +79,6 @@ func run(cfg worker.Config, keyFile, apiURL string) error {
 	if err != nil {
 		return err
 	}
-	// One token for the run, unless it expires.
-	ts = oauth2.ReuseTokenSource(nil, ts)
 	notes, err := worker.Run(ctx, ts, apiURL, "ran at "+time.Now().UTC().Format(time.RFC3339))
 	if err != nil {
 		return err

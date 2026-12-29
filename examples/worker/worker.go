@@ -90,8 +90,8 @@ func ParseKey(data []byte) (*jose.JSONWebKey, error) {
 // NewTokenSource discovers pulsar's token endpoint from its discovery
 // document at cfg.Issuer, and returns a TokenSource whose every call to
 // Token requests a new access token by the client credentials grant, with
-// a new client assertion. Wrap it in oauth2.ReuseTokenSource to use each
-// token until it expires, as cmd/worker does. ctx is used for discovery
+// a new client assertion. oauth2.NewClient, which Run uses, reuses each
+// token until it expires. ctx is used for discovery
 // and for every token request, since oauth2.TokenSource's Token takes
 // none, as with clientcredentials.Config's TokenSource: it bounds them.
 func NewTokenSource(ctx context.Context, cfg Config) (oauth2.TokenSource, error) {
@@ -175,9 +175,9 @@ func (s *tokenSource) assertion(now time.Time) (string, error) {
 
 // Run is one run of the job: it records a note with text in the API at
 // apiURL, then returns the notes the API keeps for the worker. It calls
-// the API with an access token from ts for each request; ts should reuse
-// a token until it expires, as oauth2.ReuseTokenSource does, and then get
-// a new one, since this grant issues no refresh token (RFC 6749 §4.4.3).
+// the API with an access token from ts, which it reuses until it expires,
+// and then gets a new one from ts, since this grant issues no refresh token
+// (RFC 6749 §4.4.3).
 func Run(ctx context.Context, ts oauth2.TokenSource, apiURL, text string) ([]string, error) {
 	// The client sends the access token in the Authorization header (RFC
 	// 6750 §2.1).
