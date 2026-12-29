@@ -678,6 +678,9 @@ func storedKey(t *testing.T, out []byte) (kid string, signsFrom time.Time) {
 			return line.KID, line.SignsFrom
 		}
 	}
+	if err := sc.Err(); err != nil {
+		t.Fatalf("reading what pulsar keys rotate wrote failed: %v", err)
+	}
 	t.Fatalf("pulsar keys rotate wrote no %q line: %s", "signing key stored", out)
 	return "", time.Time{}
 }
