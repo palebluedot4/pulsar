@@ -146,7 +146,9 @@ the `kid` pulsar starts signing with, `shutting down`, and, from
 `pulsar keys rotate`, `signing key stored`. At `ERROR`: what failed for a reason
 of pulsar's own while it served a request, reloaded the signing keys or ran the
 periodic deletion, with an `error`; and what `net/http` reports of a
-connection, in `msg`, which can hold the address of the peer.
+connection, in `msg`, which can hold the address of the peer. A request whose
+sender disconnects while it waits for PostgreSQL is among the first, although
+nothing of pulsar's failed: its `error` ends in `context canceled`.
 
 **What is not logged.** No line holds a code, a token, a password, a Client
 secret or assertion, a cookie, a `code_verifier`, a `state`, a `nonce`, or a

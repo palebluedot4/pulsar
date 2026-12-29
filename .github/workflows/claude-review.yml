@@ -3,10 +3,11 @@
 # findings as inline comments. A push does not run it again; the repeated
 # rounds stay local, where they cost no API credit.
 #
-# Off until #1 has a budget and sets the repository variable AGENT_CI_ENABLED.
-# It has never run, so all of it is unverified. Anthropic documents the
-# code-review plugin in this action, not the bundled command; if the bundled
-# one posts no comments here, #1 goes back to the plugin.
+# Off until there is a budget for it: #1, closed as not planned until then,
+# sets the repository variable AGENT_CI_ENABLED. It has never run, so all of
+# it is unverified. Anthropic documents the code-review plugin in this action,
+# not the bundled command; if the bundled one posts no comments here, #1 goes
+# back to the plugin.
 #
 # It is not a required check, since a model reports false positives: the
 # ruleset on main already holds a pull request until its threads are resolved.

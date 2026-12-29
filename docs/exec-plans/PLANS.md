@@ -6,9 +6,10 @@ the loop. It follows OpenAI's ExecPlan format
 with the questions Anthropic asks before leaving a task unattended
 (<https://code.claude.com/docs/en/best-practices>).
 
-Plans being worked live in `active/`; finished ones move to `completed/`
-with their Outcomes filled in. Both are created with the first plan. Name a
-plan after its work: `active/authorization-code-flow.md`.
+No unattended run has been made here, so there is no plan yet. Plans being
+worked live in `active/`; finished ones move to `completed/` with their
+Outcomes filled in. Both are created with the first plan. Name a plan after
+its work: `active/authorization-code-flow.md`.
 
 A plan is self-contained: a reader who has seen nothing else in the
 repository can follow it. The agent keeps it current as it works and
@@ -33,7 +34,7 @@ Issue: #<n>
 
 ## Purpose
 
-<Why this work matters and what a user can do afterwards.>
+<Why this work matters and what a user can do afterward.>
 
 ## Milestones
 
@@ -56,6 +57,6 @@ Issue: #<n>
 - **Result:** <done / partial / abandoned, against "Done means">
 - **Turns:** <n> **Cost:** <USD> **Wall clock:** <duration>
 - **Human review time:** <minutes>
-- **Defects found afterwards:** <list, with links>
+- **Defects found afterward:** <list, with links>
 - **Harness changes this run calls for:** <links to the pull requests that make them>
 ```

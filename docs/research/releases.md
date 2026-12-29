@@ -1,13 +1,20 @@
 # Releases: versions, tags and what a release workflow would need
 
-Surveyed 2026-12-23. pulsar has one tag, `v0.1.0`, no GitHub Release, and
-publishes no binary or image. It asks four things: whether a tag can be
-deleted and its version used again; what `git describe` needs in CI; whether
+Surveyed 2026-12-23, when pulsar had one tag, `v0.1.0`, and no GitHub Release.
+It publishes no binary or image. The survey asks four things: whether a tag can
+be deleted and its version used again; what `git describe` needs in CI; whether
 to protect tags and enable immutable releases; and what a workflow that
-publishes an image should do if one is ever added. Build flags and the
-version stamp are in [`go-build.md`](go-build.md), and the image itself in
-[`containers.md`](containers.md); neither is repeated here. #133 decides the
-next tag and how tags are protected.
+publishes an image should do if one is ever added. Build flags and the version
+stamp are in [`go-build.md`](go-build.md), and the image itself in
+[`containers.md`](containers.md); neither is repeated here.
+
+**What was carried out**, on 2026-12-24 (#133): recommendations 1 to 4 below.
+`v0.1.0` was kept, and `v0.2.0`, `v0.2.1` and `v0.2.2` were tagged. A ruleset
+now protects `v*` tags (`docs/harness.md`). Release immutability was turned
+on, and `v0.2.0` and `v0.2.2` have a GitHub Release, each immutable and
+without assets. `ci.yml`'s checkout is unchanged, and there is no release
+workflow. Recommendation 5 still waits for a consumer. The rest of this survey
+describes 2026-12-23.
 
 Read for it: Semantic Versioning 2.0.0, the Go modules reference and the
 module mirror's own page, GitHub's and Docker's documentation, all on
@@ -106,16 +113,17 @@ after an annotated `v0.2.0`:
 - **Rulesets.** A ruleset can target tags by pattern and restrict creations,
   updates and deletions, and block force pushes
   ([available rules](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)).
-  pulsar's only ruleset targets the default branch, so today any credential
-  that can push can move or delete `v0.1.0`.
+  On 2026-12-23 pulsar's only ruleset targeted the default branch, so any
+  credential that could push could move or delete `v0.1.0`.
 - **Immutable releases** go further, for a tag that has a GitHub Release: the
   tag "cannot be changed, and cannot be deleted while the release exists";
-  afterwards "you cannot reuse the same tag name", even in a new repository
+  afterward "you cannot reuse the same tag name", even in a new repository
   of the same name. Publishing one also creates a signed attestation of the
   tag, commit and assets
   ([docs](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)).
-  It is a repository setting, off in pulsar, and applies only "to future
-  releases" ([how-to](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)).
+  It is a repository setting, off in pulsar on 2026-12-23, and applies only "to
+  future releases"
+  ([how-to](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)).
 - **Evidence that it works.** When attackers moved 76 of 77 `trivy-action`
   tags in March 2026, the one left alone, `0.35.0`, was protected by an
   immutable release
@@ -160,7 +168,8 @@ The mechanisms overlap, so a small project can take one of each:
 
 ## What this means for pulsar
 
-These are recommendations for the maintainer, not decisions.
+These were recommendations for the maintainer, not decisions; what became of
+them is at the top.
 
 **1. Keep `v0.1.0`; tag a new version next time.** Do not delete it: the
 mirror keeps it, and the tag is what explains that copy. When pulsar is next
