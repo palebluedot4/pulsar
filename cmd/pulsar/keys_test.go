@@ -29,6 +29,9 @@ func runCommand(t *testing.T, env map[string]string, args ...string) ([]logLine,
 		}
 		lines = append(lines, line)
 	}
+	if err := sc.Err(); err != nil {
+		t.Fatalf("reading the log of run() failed: %v", err)
+	}
 	return lines, err
 }
 

@@ -753,7 +753,8 @@ type pulsar struct {
 	t      *testing.T
 	cancel context.CancelFunc
 	done   chan error  // receives run's result
-	lines  chan []byte // log lines, closed when run's output ends
+	lines  chan []byte // log lines, closed when run's output ends or logErr is set
+	logErr error       // why reading the log failed, if it did; read it once lines is closed
 }
 
 // start runs pulsar on a free loopback port with env, and nothing else, as
@@ -784,6 +785,13 @@ func observe(t *testing.T, cancel context.CancelFunc, runPulsar func(stdout io.W
 		sc := bufio.NewScanner(logs)
 		for sc.Scan() {
 			p.lines <- bytes.Clone(sc.Bytes())
+		}
+		if err := sc.Err(); err != nil {
+			// Nothing reads the log any more, so end the instance, and fail its
+			// writes rather than block them.
+			p.logErr = err
+			_ = logs.CloseWithError(err) // An io.PipeReader's CloseWithError always returns nil.
+			cancel()
 		}
 	}()
 	return p
@@ -832,6 +840,7 @@ func (p *pulsar) waitFor(msg string) logLine {
 		select {
 		case b, ok := <-p.lines:
 			if !ok {
+				p.checkLogRead()
 				p.t.Fatalf("run() = %v before logging %q, want it to log %q", <-p.done, msg, msg)
 			}
 			var line logLine
@@ -878,6 +887,7 @@ func (p *pulsar) waitExit(forbidden string) error {
 		select {
 		case b, ok := <-p.lines:
 			if !ok {
+				p.checkLogRead()
 				return <-p.done
 			}
 			var line logLine
@@ -895,12 +905,22 @@ func (p *pulsar) waitExit(forbidden string) error {
 
 // stop cancels the instance and returns run's result.
 func (p *pulsar) stop() error {
+	p.t.Helper()
 	p.cancel()
-	go func() {
-		for range p.lines {
-		}
-	}()
+	for range p.lines {
+	}
+	p.checkLogRead()
 	return <-p.done
+}
+
+// checkLogRead fails the test if reading the instance's log failed, as it
+// does for a line longer than a bufio.Scanner takes. It must be called only
+// once p.lines is closed.
+func (p *pulsar) checkLogRead() {
+	p.t.Helper()
+	if p.logErr != nil {
+		p.t.Errorf("reading the log of run() failed: %v", p.logErr)
+	}
 }
 
 // get sends a GET request to url and fails the test if none comes back.
