@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -101,6 +102,8 @@ const (
 	errServerError             = "server_error"
 	errRequestNotSupported     = "request_not_supported"
 	errRequestURINotSupported  = "request_uri_not_supported"
+	// OpenID Connect Core Error Code unmet_authentication_requirements 1.0 §1.
+	errUnmetAuthenticationRequirements = "unmet_authentication_requirements"
 	// RFC 8707 §2, at the authorization endpoint (§2.1) and the token
 	// endpoint (§2.2).
 	errInvalidTarget = "invalid_target"
@@ -590,7 +593,13 @@ func parseAuthorizationRequest(reg *registry.Registry, client *registry.Client, 
 	if v := params.Get("claims"); v != "" {
 		var claimed []string
 		var err error
-		if claims, claimed, err = parseClaimsParameter(v); err != nil {
+		claims, claimed, err = parseClaimsParameter(v)
+		switch {
+		case errors.Is(err, errUnmetACR):
+			// Answered before the End-User is asked to log in, since no login
+			// meets it, and so alike with prompt=none and without.
+			return req, errUnmetAuthenticationRequirements, "The acr Claim is requested as an Essential Claim with a value, and this OP returns no acr."
+		case err != nil:
 			return req, errInvalidRequest, "The parameter claims is not a JSON object of the form OpenID Connect Core 1.0 section 5.5 gives."
 		}
 		// A request may name End-Users by both id_token_hint and the sub

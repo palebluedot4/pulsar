@@ -30,7 +30,8 @@ one about something pulsar does not offer.
 
 These were read from start to end against the rule above, and each file ends
 with "Not listed", the statements left out and why: RFC 6749, RFC 7009, RFC
-7636, RFC 9068, RFC 9207, RFC 9700 and RP-Initiated Logout 1.0.
+7636, RFC 9068, RFC 9207, RFC 9700, RP-Initiated Logout 1.0 and OpenID Connect
+Core Error Code unmet_authentication_requirements 1.0.
 
 The others were read for the features they define, not statement by
 statement, so a clause that the rule selects may be missing from their files.

@@ -86,7 +86,10 @@ may ([ADR 0002](adr/0002-pkce-required-for-public-clients-only.md)). A
   another is signed in, pulsar asks for a login once, and answers
   `login_required` if that is not one of theirs either.
 - The `claims` parameter requests individual claims in the ID token or
-  from UserInfo.
+  from UserInfo. A claim pulsar cannot release is ignored, but for `acr`
+  requested in the ID token as essential with a value: pulsar never returns
+  `acr`, so the request gets `unmet_authentication_requirements`, before
+  login and with `prompt=none` too.
 - Request objects are not supported: `request` gets
   `request_not_supported`, and `request_uri` gets
   `request_uri_not_supported`.
