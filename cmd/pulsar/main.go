@@ -107,8 +107,7 @@ var version = "(devel)"
 const shutdownTimeout = 10 * time.Second
 
 func main() {
-	ctx := context.Background()
-	if err := run(ctx, os.Args, os.Getenv, os.Stdout); err != nil {
+	if err := run(context.Background(), os.Args, os.Getenv, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "pulsar: %v\n", err)
 		os.Exit(1)
 	}
