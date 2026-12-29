@@ -510,6 +510,12 @@ func TestFailedChangeNotLoggedAsEvent(t *testing.T) {
 			return send
 		}
 	}
+	assertion := func(t *testing.T, handler http.Handler) func() response {
+		t.Helper()
+		k := jwtKey(jose.ES256)
+		form := jwtForm(code(t, handler, clientParams("jwt", jwtRedirectURI)), signAssertion(t, k.alg, k.key, k.kid, assertionClaims()))
+		return func() response { return postTokenRequest(t, handler, form) }
+	}
 	refresh := func(times int) func(t *testing.T, handler http.Handler) func() response {
 		return func(t *testing.T, handler http.Handler) func() response {
 			t.Helper()
@@ -541,6 +547,7 @@ func TestFailedChangeNotLoggedAsEvent(t *testing.T) {
 		{name: "consent allowed", setUp: decide("allow"), op: "INSERT", table: "consents", wantMsg: "authorization endpoint"},
 		{name: "consent denied", setUp: decide("deny"), op: "UPDATE", table: "login_sessions", wantMsg: "consent form"},
 		{name: "code redeemed", setUp: redeemCode(0), op: "INSERT", table: "access_tokens", wantMsg: "token endpoint"},
+		{name: "client assertion", setUp: assertion, op: "INSERT", table: "client_assertions", wantMsg: "token endpoint"},
 		{name: "code replayed", setUp: redeemCode(1), op: "DELETE", table: "access_tokens", wantMsg: "token endpoint"},
 		{name: "refresh", setUp: refresh(0), op: "INSERT", table: "access_tokens", wantMsg: "token endpoint"},
 		{name: "refresh token reused", setUp: refresh(1), op: "DELETE", table: "access_tokens", wantMsg: "token endpoint"},
@@ -686,8 +693,8 @@ func TestLogoutConfirmedTwiceAtOnceLoggedOnce(t *testing.T) {
 // No value that gives access, and nothing an End-User typed, is ever
 // logged: not by a login, a consent, a code exchange, a refresh, a
 // revocation, a request to UserInfo or a logout, nor by the failures of
-// each that this test causes, some of them PostgreSQL's. The values looked for are those the
-// requests and responses of this test carried.
+// each that this test causes, some of them PostgreSQL's. The values looked
+// for are those the requests and responses of this test carried.
 func TestNoSecretLogged(t *testing.T) {
 	t.Parallel()
 
