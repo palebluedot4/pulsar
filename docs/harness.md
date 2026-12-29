@@ -691,11 +691,13 @@ the commits on `main` it ran against; `make eval` sets
 
 A vulnerable transitive dependency is patched with an override in
 `pnpm-workspace.yaml` when its fixed version is in the range its dependent
-requires, or when the tool never calls the package, as with katex. The
-advisory and the condition for removing the override are beside it. Otherwise,
-when the vulnerable code is not reachable from how the tool is used, the alert
-is dismissed as "vulnerable code not actually used", with the evidence in the
-dismissal.
+requires, or when the tool never calls the package, as with katex. Where the
+dependent pins one exact version, as markdownlint does re2js, a later release
+of the same major version counts as in range if `make check` passes with it.
+The advisory and the condition for removing the override are beside it.
+Otherwise, when the vulnerable code is not reachable from how the tool is
+used, the alert is dismissed as "vulnerable code not actually used", with the
+evidence in the dismissal.
 
 Dependabot's commits are checked with `scripts/check-commit-msg.sh
 --dependabot`, which CI passes only for pull requests that `dependabot[bot]`
