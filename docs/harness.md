@@ -664,9 +664,10 @@ which Dependabot then leaves alone:
   its first security updates here failed, for a cause not established
   (`docs/research/dependency-updates.md`). Its alerts, from
   `pnpm-lock.yaml`, still arrive.
-- **The conformance suite.** Its images, the MongoDB they need and its runner's
-  scripts move together: the scripts are fetched from the commit that the
-  images' release tags, each verified by its sha256. The runner's Python
+- **The conformance suite.** Its images and its runner's scripts move together:
+  the scripts are fetched from the commit that the images' release tags, each
+  verified by its sha256. MongoDB stays on the major and minor version the
+  suite names, at its newest patch image. The runner's Python
   packages are pinned by hash in `conformance/runner/requirements.txt`, for
   one minor version of Python.
 

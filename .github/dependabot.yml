@@ -55,6 +55,7 @@ updates:
       # A new major version is a decision, not an update.
       - dependency-name: postgres
         update-types: ["version-update:semver-major"]
-      # These move with the suite's release, and with its runner scripts.
+      # The suite's images move with its runner scripts, and MongoDB's version
+      # with the suite's release, all by hand.
       - dependency-name: mongo
       - dependency-name: openid/conformance-suite*
