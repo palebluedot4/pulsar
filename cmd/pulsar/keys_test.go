@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
-	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -20,7 +19,7 @@ import (
 func runCommand(t *testing.T, env map[string]string, args ...string) ([]logLine, error) {
 	t.Helper()
 	var out bytes.Buffer
-	err := run(t.Context(), append([]string{"pulsar"}, args...), environment(env), strings.NewReader(""), &out, io.Discard)
+	err := run(t.Context(), append([]string{"pulsar"}, args...), environment(env), &out)
 	var lines []logLine
 	sc := bufio.NewScanner(&out)
 	for sc.Scan() {

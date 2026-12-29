@@ -386,7 +386,7 @@ func TestRunRefusesRegistry(t *testing.T) {
 				"PULSAR_REGISTRY":     path,
 			}
 			getenv := func(key string) string { return env[key] }
-			err := run(ctx, nil, getenv, strings.NewReader(""), io.Discard, io.Discard)
+			err := run(ctx, nil, getenv, io.Discard)
 			if err == nil || !strings.Contains(err.Error(), "PULSAR_REGISTRY") || !strings.Contains(err.Error(), tt.problem) {
 				t.Errorf("run() = %v, want an error naming PULSAR_REGISTRY and %q", err, tt.problem)
 			}
@@ -407,7 +407,7 @@ func TestRunRequiresRegistry(t *testing.T) {
 		"PULSAR_SECRET":       testSecret,
 	}
 	getenv := func(key string) string { return env[key] }
-	err := run(ctx, nil, getenv, strings.NewReader(""), io.Discard, io.Discard)
+	err := run(ctx, nil, getenv, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "PULSAR_REGISTRY") {
 		t.Errorf("run() = %v, want an error naming PULSAR_REGISTRY", err)
 	}

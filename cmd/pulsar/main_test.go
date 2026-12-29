@@ -52,8 +52,24 @@ func runWithoutConfig(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
 	noEnv := func(string) string { return "" }
-	err := run(t.Context(), append([]string{"pulsar"}, args...), noEnv, strings.NewReader(""), &out, io.Discard)
+	err := run(t.Context(), append([]string{"pulsar"}, args...), noEnv, &out)
 	return out.String(), err
+}
+
+// `pulsar --help`, in the forms Go's flag package takes, prints the usage
+// and succeeds, with no configuration at all.
+func TestRunHelp(t *testing.T) {
+	t.Parallel()
+
+	for _, arg := range []string{"--help", "-help", "-h"} {
+		out, err := runWithoutConfig(t, arg)
+		if err != nil {
+			t.Errorf("run(%s) = %v, want nil", arg, err)
+		}
+		if want := usage + "\n"; out != want {
+			t.Errorf("run(%s) printed %q, want %q", arg, out, want)
+		}
+	}
 }
 
 func TestRun(t *testing.T) {
@@ -217,7 +233,7 @@ func TestRunRefusesInvalidConfig(t *testing.T) {
 			env["PULSAR_SECRET"] = testSecret
 			env["PULSAR_REGISTRY"] = testRegistry
 			getenv := func(key string) string { return env[key] }
-			err := run(ctx, nil, getenv, strings.NewReader(""), io.Discard, io.Discard)
+			err := run(ctx, nil, getenv, io.Discard)
 			if err == nil || !strings.Contains(err.Error(), tt.setting) {
 				t.Errorf("run() = %v, want an error naming %s", err, tt.setting)
 			}
@@ -241,7 +257,7 @@ func TestRunDoesNotEchoIssuerPassword(t *testing.T) {
 			cancel() // As in TestRunRefusesInvalidConfig.
 			env := map[string]string{"PULSAR_ADDR": "127.0.0.1:0", "PULSAR_ISSUER": issuer}
 			getenv := func(key string) string { return env[key] }
-			err := run(ctx, nil, getenv, strings.NewReader(""), io.Discard, io.Discard)
+			err := run(ctx, nil, getenv, io.Discard)
 			if err == nil || !strings.Contains(err.Error(), "PULSAR_ISSUER") || strings.Contains(err.Error(), password) {
 				t.Errorf("run() = %v, want an error naming PULSAR_ISSUER without the password", err)
 			}
@@ -280,7 +296,7 @@ func TestRunRefusesDatabaseURL(t *testing.T) {
 				"PULSAR_REGISTRY":     testRegistry,
 			}
 			getenv := func(key string) string { return env[key] }
-			err := run(t.Context(), nil, getenv, strings.NewReader(""), io.Discard, io.Discard)
+			err := run(t.Context(), nil, getenv, io.Discard)
 			if err == nil {
 				t.Fatal("run() = nil, want an error naming PULSAR_DATABASE_URL")
 			}
@@ -301,7 +317,8 @@ func TestRunRefusesDatabaseURL(t *testing.T) {
 func TestRunRefusesSecret(t *testing.T) {
 	t.Parallel()
 
-	// Each value contains this, so an error that echoes it is caught.
+	// Every secret holds this, in the clear or once decoded, so an error that
+	// echoes the decoded secret is caught, as is one that echoes the value.
 	const marker = "hunter2"
 	// secret returns size bytes: the marker, then fill.
 	secret := func(size int, fill string) []byte {
@@ -332,12 +349,15 @@ func TestRunRefusesSecret(t *testing.T) {
 				"PULSAR_SECRET":       tt.secret,
 			}
 			getenv := func(key string) string { return env[key] }
-			err := run(ctx, nil, getenv, strings.NewReader(""), io.Discard, io.Discard)
+			err := run(ctx, nil, getenv, io.Discard)
 			if err == nil || !strings.Contains(err.Error(), "PULSAR_SECRET") {
 				t.Fatalf("run() = %v, want an error naming PULSAR_SECRET", err)
 			}
 			if tt.secret != "" && strings.Contains(err.Error(), strings.TrimSpace(tt.secret)) {
 				t.Errorf("run() = %q, want an error without the secret", err)
+			}
+			if strings.Contains(err.Error(), marker) {
+				t.Errorf("run() = %q, want an error without the decoded secret", err)
 			}
 		})
 	}
@@ -745,7 +765,7 @@ func start(t *testing.T, env map[string]string) *pulsar {
 	t.Cleanup(cancel)
 	getenv := environment(env)
 	return observe(t, cancel, func(stdout io.Writer) error {
-		return run(ctx, nil, getenv, strings.NewReader(""), stdout, io.Discard)
+		return run(ctx, nil, getenv, stdout)
 	})
 }
 
