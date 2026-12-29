@@ -654,7 +654,8 @@ which Dependabot then leaves alone:
 - **CI's `postgres` service image** in `.github/workflows/ci.yml`, with the
   Compose files'; `make repocheck` fails while they differ. A new major
   version is a decision: 18 was chosen because 19 had had only its first
-  release and pgx named 14 to 18 for its tests (#121).
+  release and pgx v5.13.0 named 14 to 18 for its tests (#121). pgx v5.14.0
+  added 19, so only the first reason still holds.
 - **`GOLANGCI_LINT_VERSION`, `SHELLCHECK_VERSION` and `ZIZMOR_VERSION`** in the
   Makefile, the last two with their digests.
 - **The Node tools and pnpm.** Dependabot supports pnpm 12, but is reported to

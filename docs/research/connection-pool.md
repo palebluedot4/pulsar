@@ -10,8 +10,8 @@ setting stays at pgx's default; `docs/configuration.md` documents the
 parameters; and `docs/operations.md` says that PgBouncer needs session pooling.
 How the pool is closed is in [server-lifecycle.md](server-lifecycle.md).
 
-Read from source: pgx v5.13.0, both the version pulsar pins and the latest
-release; Go 1.27.5; Keycloak 26.8.4, Ory Hydra
+Read from source: pgx v5.13.0, both the version pulsar pinned and the latest
+release when surveyed; Go 1.27.5; Keycloak 26.8.4, Ory Hydra
 v26.2.0, Zitadel v4.23.2, Dex v2.46.1, Authelia v4.39.28, authentik 2026.11.1,
 Coder v2.39.8, OpenFGA v1.23.1, ntfy v2.39.0, Gitea v28.5.0 and Grafana v13.4.1.
 PostgreSQL's documentation was read at version 19. Anything not confirmed is
