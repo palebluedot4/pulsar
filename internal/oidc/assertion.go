@@ -3,7 +3,7 @@ package oidc
 import (
 	"context"
 	"crypto/sha256"
-	"net/http"
+	"fmt"
 	"net/url"
 	"time"
 
@@ -33,9 +33,8 @@ const nbfLeeway = time.Minute
 // authenticateAssertion authenticates a Client registered for
 // private_key_jwt by the JWT in the client_assertion parameter (RFC 7523
 // §3 as RFC 10070 §4 updates it, OpenID Connect Core 1.0 §9), and records
-// its jti so that it
-// authenticates only once. An assertion that fails any check gets
-// invalid_client (RFC 7521 §4.2.1).
+// its jti so that it authenticates only once. An assertion that fails any
+// check gets invalid_client (RFC 7521 §4.2.1).
 func (p *Provider) authenticateAssertion(ctx context.Context, params url.Values) (*registry.Client, *tokenError) {
 	if params.Get("client_assertion_type") != jwtBearer {
 		return nil, unauthorized(nil)
@@ -59,8 +58,7 @@ func (p *Provider) authenticateAssertion(ctx context.Context, params url.Values)
 		Now:      now,
 	})
 	if err != nil {
-		p.logger.ErrorContext(ctx, "record client assertion", "error", err)
-		return nil, &tokenError{status: http.StatusInternalServerError, Code: errServerError}
+		return nil, p.serverError(ctx, fmt.Errorf("record client assertion: %w", err))
 	}
 	if n == 0 {
 		// The assertion, or another of this Client's with its jti, has
