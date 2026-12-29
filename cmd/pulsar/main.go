@@ -17,6 +17,7 @@
 //	pulsar keys rotate
 //	pulsar client-secret
 //	pulsar version
+//	pulsar --help
 //
 // `pulsar keys rotate` stores a new signing key and exits. Every replica
 // publishes the key in its JWK Set at its next reload, and signs with it
@@ -37,6 +38,8 @@
 //
 // `pulsar version` prints the version pulsar was built as, and the server
 // logs it when it starts listening.
+//
+// `pulsar --help` prints the commands above.
 //
 // Configuration is read from the environment:
 //
@@ -105,20 +108,20 @@ const shutdownTimeout = 10 * time.Second
 
 func main() {
 	ctx := context.Background()
-	if err := run(ctx, os.Args, os.Getenv, os.Stdin, os.Stdout, os.Stderr); err != nil {
+	if err := run(ctx, os.Args, os.Getenv, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "pulsar: %v\n", err)
 		os.Exit(1)
 	}
 }
 
 // usage is the command line pulsar accepts.
-const usage = "usage: pulsar [keys rotate | client-secret | version]"
+const usage = "usage: pulsar [keys rotate | client-secret | version | --help]"
 
 // run runs the command that args name: with none, it starts the server
 // and blocks until ctx is canceled or a signal arrives. Its parameters
 // stand in for the process environment so that tests can drive the whole
 // program.
-func run(ctx context.Context, args []string, getenv func(string) string, _ io.Reader, stdout, _ io.Writer) error {
+func run(ctx context.Context, args []string, getenv func(string) string, stdout io.Writer) error {
 	command := strings.Join(args[min(1, len(args)):], " ")
 	switch command {
 	case "client-secret":
@@ -126,6 +129,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, _ io.Re
 		return printClientSecret(stdout)
 	case "version":
 		_, err := fmt.Fprintln(stdout, version)
+		return err
+	case "--help", "-help", "-h":
+		_, err := fmt.Fprintln(stdout, usage)
 		return err
 	case "", "keys rotate":
 	default:
