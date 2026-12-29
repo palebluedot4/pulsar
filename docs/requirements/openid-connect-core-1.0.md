@@ -310,9 +310,10 @@ that pulsar, as an OP, must or should meet.
 
   A value that is not a JSON object, whose `userinfo` or `id_token` member
   is neither an object nor null, whose individual requests are neither
-  objects nor null, or have an `essential` that is not a boolean or a
-  `values` that is not an array, or that gives a member twice, is answered
-  with `invalid_request`, as is the parameter repeated.
+  objects nor null, or have an `essential` that is neither a boolean nor
+  null or a `values` that is neither an array nor null, or that gives a
+  member twice, is answered with `invalid_request`, as is the parameter
+  repeated.
 
 - REQ-CORE-43 (§5.5, `userinfo`): "Requests that the listed individual
   Claims be returned from the UserInfo Endpoint. If present, the listed
@@ -384,6 +385,14 @@ that pulsar, as an OP, must or should meet.
   helps. A Voluntary `acr`, `acr_values`, an Essential `acr` without a
   value, and one requested from UserInfo, which the clause does not cover,
   are no error (REQ-CORE-26).
+
+- REQ-CORE-73 (§5.5.1.1): "If the Claim is not Essential and a requested
+  value cannot be provided, the Authorization Server SHOULD return the
+  session's current acr as the value of the acr Claim."
+
+  Departure: pulsar returns no `acr`. It has one way to log in and names no
+  Authentication Context Class for it, so a Login Session has no current
+  `acr` to return, and an invented value would tell a Client nothing.
 
 ## Request objects (§6)
 

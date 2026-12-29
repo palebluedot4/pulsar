@@ -418,10 +418,11 @@ func TestLoginHint(t *testing.T) {
 	}
 }
 
-// REQ-CORE-21, REQ-CORE-22, REQ-CORE-23, REQ-CORE-26: display, ui_locales,
-// claims_locales and acr_values, with values pulsar supports or not, are
-// accepted without error, as is a request for acr that is Voluntary, names
-// no value, or is made of UserInfo, and no ID token carries acr.
+// REQ-CORE-21, REQ-CORE-22, REQ-CORE-23, REQ-CORE-26, REQ-CORE-73: display,
+// ui_locales, claims_locales and acr_values, with values pulsar supports or
+// not, are accepted without error, as is a request for acr that is
+// Voluntary, names no value, or is made of UserInfo, and no ID token
+// carries acr.
 func TestAcceptedParameters(t *testing.T) {
 	t.Parallel()
 

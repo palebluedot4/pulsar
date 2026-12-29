@@ -144,7 +144,8 @@ Resource Servers verify access tokens themselves, against the JWK Set.
 
 The code, from the entry point inward:
 
-- `cmd/pulsar/` reads the configuration, starts the server and shuts it down.
+- `cmd/pulsar/` wires the packages together, starts the server and shuts it
+  down.
 - [`internal/server/routes.go`](internal/server/routes.go) maps every path to
   its handler.
 - `internal/oidc/` has the protocol endpoints: discovery, authorization,
@@ -156,8 +157,8 @@ The code, from the entry point inward:
 - `internal/registry/` reads the registry file.
 
 Most tests of `internal/oidc/` and `internal/login/` are in
-`internal/server/`: they send requests to pulsar's whole HTTP handler, with a
-real PostgreSQL behind it, as a Client and a browser would.
+`internal/server/`: they send requests to pulsar's whole HTTP handler, as a
+Client and a browser would, most with a real PostgreSQL behind it.
 
 ## How it was built
 
