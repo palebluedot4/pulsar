@@ -54,6 +54,11 @@ PULSAR_ISSUER=http://localhost:8080 \
   go run ./cmd/pulsar
 ```
 
+Without a PostgreSQL 18, `make db` starts an empty one in Docker (Compose v2)
+on port 5433, and `make db-stop` deletes it. Then skip `createdb`, and set
+`PULSAR_DATABASE_URL` to
+`postgres://postgres@127.0.0.1:5433/postgres?sslmode=disable`.
+
 Then, from another shell:
 
 ```sh
@@ -136,6 +141,23 @@ Replicas share state only through PostgreSQL
 read Clients, End-Users and Resource Servers from a static file
 ([ADR 0001](docs/adr/0001-clients-and-end-users-from-a-static-file.md)).
 Resource Servers verify access tokens themselves, against the JWK Set.
+
+The code, from the entry point inward:
+
+- `cmd/pulsar/` reads the configuration, starts the server and shuts it down.
+- [`internal/server/routes.go`](internal/server/routes.go) maps every path to
+  its handler.
+- `internal/oidc/` has the protocol endpoints: discovery, authorization,
+  token, UserInfo, revocation and logout.
+- `internal/login/` has the login, consent and logout pages, Login Sessions
+  and Consents.
+- `internal/signing/` keeps the signing keys, rotates them, and serves the JWK
+  Set.
+- `internal/registry/` reads the registry file.
+
+Most tests of `internal/oidc/` and `internal/login/` are in
+`internal/server/`: they send requests to pulsar's whole HTTP handler, with a
+real PostgreSQL behind it, as a Client and a browser would.
 
 ## How it was built
 

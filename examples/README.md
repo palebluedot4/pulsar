@@ -126,12 +126,23 @@ They do not prove:
 
 ## Running them by hand
 
-Start pulsar with this registry, as
-[docs/operations.md](../docs/operations.md#starting-it) describes, with
-`PULSAR_ISSUER=http://localhost:8080` and
-`PULSAR_REGISTRY=examples/registry.json`: a browser keeps pulsar's `Secure`
-Login Session cookie over plain http only on `localhost`, and the web app's
-`Secure` cookies likewise. Then, from this directory:
+Start pulsar with this registry. From the repository's root, with a running
+PostgreSQL 18, or the one `make db` starts, as the
+[Quickstart](../README.md#quickstart) describes:
+
+```sh
+createdb -h localhost pulsar_examples
+# Once per database; every later start needs the same value.
+export PULSAR_SECRET="$(openssl rand -base64 32)"
+PULSAR_ISSUER=http://localhost:8080 \
+  PULSAR_DATABASE_URL='postgres://localhost:5432/pulsar_examples?sslmode=disable' \
+  PULSAR_REGISTRY=examples/registry.json \
+  go run ./cmd/pulsar
+```
+
+The issuer is on `localhost` because a browser keeps pulsar's `Secure` Login
+Session cookie over plain http only there, and the web app's `Secure` cookies
+likewise. Then, from this directory, in another shell:
 
 ```sh
 export ISSUER=http://localhost:8080 API_IDENTIFIER=https://api.example/notes

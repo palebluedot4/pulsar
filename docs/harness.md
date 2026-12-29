@@ -242,7 +242,11 @@ columns: an edit that widened one cell would re-pad every row.
   to stdout as well as the output to stderr: with stdout blank and "No such
   file" on stderr, as a failing test can print, Claude Code takes the hook
   for missing and lets Claude stop. That is its documentation
-  (<https://code.claude.com/docs/en/hooks>), not observed in a session
+  (<https://code.claude.com/docs/en/hooks>), not observed in a session. The
+  hook does not hold an agent whose `make check` outlasts its `timeout`, 300
+  seconds in `.claude/settings.json`: Claude Code cancels it and, "On most
+  events", carries on, and the documentation names no exception for `Stop`
+  (read 2026-12-29). CI is the gate that holds
 - **Evidence:** Vendor practice: what must happen every time is a hook
   (Anthropic, `docs/research/ai-development.md`); tested
   (`internal/harness`); incident: a fingerprint that failed silently and
@@ -276,9 +280,12 @@ columns: an edit that widened one cell would re-pad every row.
 - **Kind:** Sensor, computational
 - **Why:** A version stays what it was when it was tagged: moving or deleting
   a tag that starts with `v` is refused, with no bypass. The Go module mirror
-  keeps the first copy it fetched, so a moved tag would name two contents
+  keeps the first copy it fetched, so a moved tag would name two contents.
+  GitHub Releases are immutable too, a setting of the repository: the tag of
+  one can be neither moved nor used again
 - **Evidence:** Industry practice: "Don't change a tagged version of a module
-  after publishing it" ([Go](https://go.dev/doc/modules/publishing)) (#133)
+  after publishing it" ([Go](https://go.dev/doc/modules/publishing)) (#133);
+  for the releases, `docs/research/releases.md`
 
 ### `repocheck`
 
@@ -458,13 +465,14 @@ columns: an edit that widened one cell would re-pad every row.
 - **Kind:** Sensor, inferential
 - **Why:** The bundled `/code-review high` in CI, once a pull request opens or
   becomes ready, and not on every push, which would pay for each round again.
-  Kept, but off for want of a budget: it runs only once #1 sets the
-  repository variable `AGENT_CI_ENABLED`, and until then the review runs
-  locally. It comments and is not a required check, because a model reports
-  false positives, and the ruleset already holds a pull request until every
-  thread is resolved. It turns off the repository's hooks, whose `make check`
-  would run the pull request's own `Makefile`
-- **Evidence:** Maintainer's decision; it waits for #1. It has never run, so
+  Kept, but off for want of a budget: it runs only once the repository
+  variable `AGENT_CI_ENABLED` is set, which is left to #1, closed as not
+  planned until there is one. Until then the review runs locally. It comments
+  and is not a required check, because a model reports false positives, and
+  the ruleset already holds a pull request until every thread is resolved. It
+  turns off the repository's hooks, whose `make check` would run the pull
+  request's own `Makefile`
+- **Evidence:** Maintainer's decision (#1). It has never run, so
   nothing in it is verified, the bundled command inside the action least of
   all: Anthropic documents the `code-review` plugin there
   (`docs/research/code-review-tools.md`)
@@ -636,14 +644,15 @@ Three consequences follow; none is a sandbox setting.
 
 ## Versions
 
-Every tool, action, image and module is pinned, and moves to a release at
-least seven days old, unless it fixes a vulnerability or is the distroless
-image, for which Dependabot finds no publication date, so it does not wait:
-its log says "No verified registry publication date source for gcr.io;
-skipping cooldown". Dependabot proposes what it can see in one pull request a
-month: the Go modules, the actions, the base images, and the Compose files'
-PostgreSQL. The rest is added to that pull request by hand, on its branch,
-which Dependabot then leaves alone:
+Every tool, action, image and module is pinned, but for Node.js, of which CI
+takes the newest 24 and a developer's machine whatever it has; each moves to a
+release at least seven days old, unless it fixes a vulnerability or is the
+distroless image, for which Dependabot finds no publication date, so it does
+not wait: its log says "No verified registry publication date source for
+gcr.io; skipping cooldown". Dependabot proposes what it can see in one pull
+request a month: the Go modules, the actions, the base images, and the Compose
+files' PostgreSQL. The rest is added to that pull request by hand, on its
+branch, which Dependabot then leaves alone:
 
 - **The `go` line** of the three `go.mod` files, with the `golang` image.
   `make dockerfile-check` fails while they differ. A fix in the standard
