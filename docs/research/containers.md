@@ -124,8 +124,9 @@ hadolint became a gate, writing each URL in full would satisfy it.
 - **MongoDB 6.0** reached its end of life on 2025-07-31
   ([MongoDB lifecycle schedules](https://www.mongodb.com/legal/support-policy/lifecycles)).
   The conformance suite's own `docker-compose-prebuilt.yml` still names
-  `mongo:6.0.13` at v5.3.6; here it holds one run's test data on a network
-  that publishes no port.
+  `mongo:6.0.13` at v5.3.6. pulsar runs 6.0.28, the newest 6.0 image on
+  2026-12-29; here it holds one run's test data on a network that publishes no
+  port.
 
 ## What Go projects do
 
