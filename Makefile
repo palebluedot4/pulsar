@@ -364,10 +364,10 @@ eval: ## Run a plugin's evals (PLUGIN=right-sizing); uses plan usage or API cred
 # mutation-all every one, for the full score. The mutants are written over
 # the source, so they run in a working tree of their own, checked out at HEAD
 # and removed afterward; and one at a time, since nothing else may use the
-# test database meanwhile. The
-# suite runs once unmutated first: the exec counts any failure as a kill, so
-# a suite that fails without a mutant would count every mutant killed. Why,
-# what the scores mean, and those recorded so far: docs/mutation-testing.md.
+# test database meanwhile. The suite runs once unmutated first: the exec
+# counts any failure as a kill, so a suite that fails without a mutant would
+# count every mutant killed. Why, what the scores mean, and those recorded so
+# far: docs/mutation-testing.md.
 # Each package's report and log go to mutation/, and its counts to the
 # console, from the report: go-mutesting's own score counts mutants that did
 # not compile as killed. The exec runs the go first on PATH, so $(GO)'s goes

@@ -644,15 +644,15 @@ Three consequences follow; none is a sandbox setting.
 
 ## Versions
 
-Every tool, action, image and module is pinned, but for Node.js, of which CI
-takes the newest 24 and a developer's machine whatever it has; each moves to a
-release at least seven days old, unless it fixes a vulnerability or is the
-distroless image, for which Dependabot finds no publication date, so it does
-not wait: its log says "No verified registry publication date source for
-gcr.io; skipping cooldown". Dependabot proposes what it can see in one pull
-request a month: the Go modules, the actions, the base images, and the Compose
-files' PostgreSQL. The rest is added to that pull request by hand, on its
-branch, which Dependabot then leaves alone:
+Every tool, action, image and module is pinned, but for Node.js: CI names only
+its major version, 24, and a developer's machine has whatever is installed.
+What is pinned moves to a release at least seven days old, unless it fixes a
+vulnerability or is the distroless image, for which Dependabot finds no
+publication date, so it does not wait: its log says "No verified registry
+publication date source for gcr.io; skipping cooldown". Dependabot proposes
+what it can see in one pull request a month: the Go modules, the actions, the
+base images, and the Compose files' PostgreSQL. The rest is added to that pull
+request by hand, on its branch, which Dependabot then leaves alone:
 
 - **The `go` line** of the three `go.mod` files, with the `golang` image.
   `make dockerfile-check` fails while they differ. A fix in the standard

@@ -91,9 +91,9 @@ func ParseKey(data []byte) (*jose.JSONWebKey, error) {
 // document at cfg.Issuer, and returns a TokenSource whose every call to
 // Token requests a new access token by the client credentials grant, with
 // a new client assertion. oauth2.NewClient, which Run uses, reuses each
-// token until it expires. ctx is used for discovery
-// and for every token request, since oauth2.TokenSource's Token takes
-// none, as with clientcredentials.Config's TokenSource: it bounds them.
+// token until it expires. ctx is used for discovery and for every token
+// request, since oauth2.TokenSource's Token takes none, as with
+// clientcredentials.Config's TokenSource: it bounds them.
 func NewTokenSource(ctx context.Context, cfg Config) (oauth2.TokenSource, error) {
 	if cfg.Key == nil {
 		return nil, errors.New("worker: the key is required")

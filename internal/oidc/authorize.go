@@ -663,7 +663,8 @@ func parseResource(reg *registry.Registry, client *registry.Client, values []str
 // hint only narrows the End-Users a positive response may be about:
 // whatever End-User a forged one names, the response is about the End-User
 // signed in, as it would be without the hint, or an error. exp is not
-// checked either, since §3.1.2.2 has the OP accept a hint that has expired.
+// checked either: §3.1.2.2 says the OP should accept a hint that has
+// expired, after a recent session, and pulsar does after any.
 func idTokenSubject(idToken, issuer string) (string, bool) {
 	jws, err := jose.ParseSignedCompact(idToken, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil {
