@@ -7,3 +7,16 @@ overrides:
   # so a version outside that range does no harm. Remove once markdownlint
   # depends on a release of it that allows a fixed katex.
   katex: 0.18.2
+  # GHSA-fr4w-pm8g-6jv6, GHSA-jhpg-x5vq-g93g and GHSA-j5w4-mvg7-mr9m: crafted
+  # Markdown exhausts the parser, fixed by 15.2.1; that release's own
+  # GHSA-jjvp-r8pp-c49x is fixed in 15.2.2, which also requires a linkify-it
+  # patched for GHSA-x9jh-v8j6-qjhm and GHSA-6686-rc3j-87cv. markdownlint-cli2
+  # 0.25.0 pins 15.0.3, but calls it only for a custom rule that asks for its
+  # parser, and there is none here. Remove once markdownlint-cli2 depends on a
+  # patched version.
+  markdown-it: 15.2.2
+  # GHSA-9f37-r769-8qmh and GHSA-frmr-2xh4-93x3: denial of service on a crafted
+  # regular expression, both fixed by 2.13.0. markdownlint 0.42.2 pins 2.9.1 and
+  # runs it on every file, but only on expressions of its own. Remove once
+  # markdownlint depends on a patched version.
+  re2js: 2.13.0
