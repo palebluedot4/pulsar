@@ -138,9 +138,8 @@ that pulsar, as an OP, must or should meet.
 
   An End-User other than the one the hint names is sent to the login page
   once, unless `prompt=none`; if the login there is not the named
-  End-User's either, the error is `login_required`. Its signature is not
-  verified: whatever a hint names, a positive response is about the
-  End-User signed in.
+  End-User's either, the error is `login_required`. Whatever a hint names, a
+  positive response is about the End-User signed in.
 
   A hint that is not a JWT naming pulsar as its issuer and an End-User as
   its subject identifies no End-User, and is answered with
@@ -150,6 +149,24 @@ that pulsar, as an OP, must or should meet.
   pulsar cannot read cannot be checked as this clause requires, and
   ignoring it would answer positively for an End-User the Client may not
   have meant.
+
+- REQ-CORE-71 (§3.1.2.2, `id_token_hint`): "When an id_token_hint is
+  present, the OP MUST validate that it was the issuer of the ID Token. The
+  OP SHOULD accept ID Tokens when the RP identified by the ID Token has a
+  current session or had a recent session at the OP, even when the exp time
+  has passed."
+
+  Departure: pulsar checks that a hint is a JWT by RS256 whose `iss` is the
+  issuer, and neither its signature nor its `typ`, so a forged hint is
+  accepted, and an access token too. It never checks `exp`. A forged hint
+  gains nothing: it only narrows whom a positive response may be about, and
+  that is still the End-User signed in (REQ-CORE-24). Verifying would cost
+  something: §3.1.2.1 lets a hint be about a past session, and pulsar keeps
+  a key that a rotation replaced only as long as a Login Session in which it
+  signed can last (REQ-LOGOUT-3), so an End-User returning later would get
+  `invalid_request` in place of the login page. The logout endpoint, which
+  takes the Client to redirect to from the hint, does verify it
+  (REQ-LOGOUT-2).
 
 - REQ-CORE-25 (§3.1.2.1, `login_hint`): "Hint to the Authorization Server
   about the login identifier the End-User might use to log in (if
