@@ -659,11 +659,12 @@ func parseResource(reg *registry.Registry, client *registry.Client, values []str
 // idTokenSubject returns the sub of idToken, a JWT that names issuer as
 // its iss and that pulsar would sign, with RS256.
 //
-// The signature is not verified, nor is exp checked: a hint may have
-// expired (OpenID Connect Core 1.0 §3.1.2.1 only requires that it was
-// issued), and the hint only narrows the End-Users a positive response may
-// be about. Whatever End-User a forged hint names, the response is about
-// the End-User signed in, as it would be without the hint, or an error.
+// The signature is not verified, which departs from OpenID Connect Core 1.0
+// §3.1.2.2 (REQ-CORE-71), nor is typ, so an access token passes too. The
+// hint only narrows the End-Users a positive response may be about:
+// whatever End-User a forged one names, the response is about the End-User
+// signed in, as it would be without the hint, or an error. exp is not
+// checked either, since §3.1.2.2 has the OP accept a hint that has expired.
 func idTokenSubject(idToken, issuer string) (string, bool) {
 	jws, err := jose.ParseSignedCompact(idToken, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil {

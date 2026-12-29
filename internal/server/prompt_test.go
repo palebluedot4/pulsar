@@ -509,8 +509,37 @@ func TestIDTokenHint(t *testing.T) {
 	}
 }
 
-// REQ-CORE-24: an id_token_hint that is not an ID token this OP issued is
-// invalid_request.
+// REQ-CORE-71: whether this OP signed an id_token_hint is not checked, a
+// departure, and a forged one gains nothing: a positive response is still
+// about the End-User signed in. Nor is its typ, so that an access token
+// passes as a hint.
+func TestIDTokenHintSignatureNotVerified(t *testing.T) {
+	t.Parallel()
+
+	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
+	b := &browser{t: t, handler: handler}
+	c := location(t, b.decide(b.signIn(b.authorize(http.MethodGet, authorizationParams())), "allow")).Query().Get("code")
+	accessToken, _ := tokensOf(t, tokenRequest(t, handler, "rp", rpSecret, codeForm(c)))
+	forged := func(subject string) string {
+		enc := base64.RawURLEncoding.EncodeToString
+		return enc([]byte(`{"alg":"RS256"}`)) + "." + enc([]byte(`{"iss":"`+loginIssuer+`","sub":"`+subject+`"}`)) + "." + enc([]byte("sig"))
+	}
+	request := func(hint string) response {
+		return b.authorize(http.MethodGet, requestWith(url.Values{"id_token_hint": {hint}, "prompt": {"none"}}))
+	}
+
+	if got := verify(t, handler, idToken(t, handler, request(forged(aliceSubject)))).claims["sub"]; got != aliceSubject {
+		t.Errorf("forged hint for alice, signed in: ID token sub = %v, want %q", got, aliceSubject)
+	}
+	wantCode(t, request(accessToken), "alice's access token as the hint")
+	want := url.Values{"error": {"login_required"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
+	if diff := cmp.Diff(want, errorResponse(t, request(forged(bobSubject)))); diff != "" {
+		t.Errorf("forged hint for bob: error response mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// REQ-CORE-24: an id_token_hint that is not a JWT by RS256 that names this
+// OP as its issuer, and an End-User as its subject, is invalid_request.
 func TestIDTokenHintInvalid(t *testing.T) {
 	t.Parallel()
 
