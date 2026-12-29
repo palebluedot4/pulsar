@@ -150,9 +150,6 @@ func TestJWKSBeforeLoad(t *testing.T) {
 
 // REQ-JWA-2: a JWS signed through the active key's crypto.Signer, as
 // RS256 defines, verifies against the published JWK Set.
-//
-// The test signs through Active itself: nothing pulsar serves signs yet,
-// until the token endpoint (#17) issues ID Tokens.
 func TestSignatureVerifiesAgainstJWKS(t *testing.T) {
 	t.Parallel()
 

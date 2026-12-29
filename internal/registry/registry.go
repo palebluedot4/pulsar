@@ -201,8 +201,9 @@ type Client struct {
 	// Origins are the origins of the RedirectURIs whose scheme is http or
 	// https, each once, as a browser serializes them in an Origin header
 	// (RFC 6454 §6.1); a redirect URI of another scheme, as a native
-	// Client uses, has none. A browser-based Client is served from the origin its
-	// redirect URI names, so these are the origins it sends requests from.
+	// Client uses, has none. A browser-based Client is served from the
+	// origin its redirect URI names, so these are the origins it sends
+	// requests from.
 	Origins []string
 	// JWKS holds the public keys of a Client that authenticates with
 	// private_key_jwt, and is nil for any other. Each key's Algorithm is

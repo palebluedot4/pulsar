@@ -13,7 +13,7 @@ import (
 // TestMutationExec runs scripts/mutation-exec.sh on mutants of a scratch
 // module whose test checks that F returns "ok", and checks the exit status
 // go-mutesting reads, what the script prints, and that the original file is
-// back afterwards.
+// back afterward.
 func TestMutationExec(t *testing.T) {
 	t.Parallel()
 	// The build cache go test uses, without which each case would compile

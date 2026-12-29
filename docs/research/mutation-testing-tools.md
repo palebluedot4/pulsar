@@ -89,7 +89,7 @@ branch's, except gomu's, which is its last push.
   (`==`↔`!=`, `<`↔`>=`) is written but not registered in the binary
   ([#55](https://github.com/avito-tech/go-mutesting/issues/55), open since
   2026-05-24, with a one-line fix in #56 unmerged). It writes each mutant
-  over the source file and restores it afterwards, and its built-in exec
+  over the source file and restores it afterward, and its built-in exec
   runs only the mutated package's tests and reads `go test`'s exit code 1
   as killed, whether the tests failed, the build failed or a test timed out
   (`cmd/go-mutesting/main.go` at `9ce5f73`, read 2026-11-11, primary).

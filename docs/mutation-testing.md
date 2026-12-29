@@ -35,7 +35,7 @@ and the login throttling:
 | `internal/signing`  | The signing keys tokens are signed with, and the JWKS                                                                              |
 
 It measures the commit checked out, not uncommitted changes: it checks HEAD
-out into a working tree of its own and removes it afterwards. Each
+out into a working tree of its own and removes it afterward. Each
 package's results go to `mutation/`, which git ignores, and its counts to
 the console, from the report rather than go-mutesting's own score, which
 counts mutants that did not compile as killed: `<package>.json`,

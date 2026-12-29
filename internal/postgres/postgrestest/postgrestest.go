@@ -146,7 +146,7 @@ func editQuery(u *url.URL, edit func(q url.Values)) {
 // A pool for the result never calls net's resolver, so it can be opened
 // inside a testing/synctest bubble: the resolver keeps process-wide state
 // that, created inside a bubble, belongs to it, and a parallel test that
-// resolves a name afterwards crashes the test binary. Call ResolveHost
+// resolves a name afterward crashes the test binary. Call ResolveHost
 // outside the bubble.
 func ResolveHost(tb testing.TB, databaseURL string) string {
 	tb.Helper()
@@ -338,7 +338,7 @@ func withDatabase(server *url.URL, name string) string {
 
 // withConn runs f on a new connection to the database at databaseURL,
 // which name describes in an error to connect, and closes the connection
-// afterwards.
+// afterward.
 func withConn(ctx context.Context, databaseURL, name string, f func(*pgx.Conn) error) error {
 	conn, err := pgx.Connect(ctx, databaseURL)
 	if err != nil {
@@ -349,7 +349,7 @@ func withConn(ctx context.Context, databaseURL, name string, f func(*pgx.Conn) e
 }
 
 // withServer runs f on a new connection to server's maintenance database,
-// and closes the connection afterwards.
+// and closes the connection afterward.
 func withServer(ctx context.Context, server *url.URL, f func(*pgx.Conn) error) error {
 	return withConn(ctx, server.String(), envURL, f)
 }

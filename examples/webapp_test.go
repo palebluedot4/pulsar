@@ -40,11 +40,11 @@ const (
 // accepts, for the Resource Server of the sign-in (REQ-BCP-8). The second
 // sign-in, and the logout, each revoke the session's refresh token, which
 // pulsar then refuses (REQ-REVOKE-1, REQ-REVOKE-8). The logout sends the
-// End-User to pulsar's logout endpoint with id_token_hint (REQ-LOGOUT-2). pulsar asks them to confirm
-// (REQ-LOGOUT-8), ends their Login Session, so that prompt=none gets
-// login_required (REQ-CORE-14, REQ-CORE-29), and returns them to the
-// registered post_logout_redirect_uri with the state (REQ-LOGOUT-5,
-// REQ-LOGOUT-6).
+// End-User to pulsar's logout endpoint with id_token_hint (REQ-LOGOUT-2).
+// pulsar asks them to confirm (REQ-LOGOUT-8), ends their Login Session, so
+// that prompt=none gets login_required (REQ-CORE-14, REQ-CORE-29), and
+// returns them to the registered post_logout_redirect_uri with the state
+// (REQ-LOGOUT-5, REQ-LOGOUT-6).
 //
 // No response the browser receives holds an access or refresh token, and
 // the ID token appears only as id_token_hint: in the Location of the web
