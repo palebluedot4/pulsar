@@ -670,9 +670,6 @@ which Dependabot then leaves alone:
   packages are pinned by hash in `conformance/runner/requirements.txt`, for
   one minor version of Python.
 
-Held back, until its reason goes: cel-go stays at 0.31.0, since later
-releases are published as `cel.dev/cel-go` and sqlc imports the old path.
-
 The official marketplace is frozen with `"autoUpdate": false`: plugins stay
 at whatever version was last installed, which is not a pin to a recorded
 version, and change only when updated on purpose, in a pull request that says
