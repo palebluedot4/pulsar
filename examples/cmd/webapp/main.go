@@ -47,7 +47,7 @@ func main() {
 		HTTPClient:    &http.Client{Timeout: 30 * time.Second},
 	}
 	if err := run(cfg, *addr); err != nil {
-		fmt.Fprintf(os.Stderr, "webapp: %v\n", err)
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
@@ -72,9 +72,12 @@ func run(cfg webapp.Config, addr string) error {
 	}()
 	log.Printf("serving %q for %q on %q", cfg.URL, cfg.Issuer, addr)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		return err
+		return fmt.Errorf("webapp: serve: %w", err)
 	}
-	return <-shutdown
+	if err := <-shutdown; err != nil {
+		return fmt.Errorf("webapp: shut down: %w", err)
+	}
+	return nil
 }
 
 // envOr returns the environment variable key, or def if it is unset.

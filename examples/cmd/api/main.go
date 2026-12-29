@@ -32,7 +32,7 @@ func main() {
 	flag.Parse()
 
 	if err := run(*issuer, *identifier, *addr); err != nil {
-		fmt.Fprintf(os.Stderr, "api: %v\n", err)
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
@@ -57,9 +57,12 @@ func run(issuer, identifier, addr string) error {
 	}()
 	log.Printf("serving %q for %q on %q", identifier, issuer, addr) //nolint:gosec // G706: the operator's own flags, quoted.
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		return err
+		return fmt.Errorf("api: serve: %w", err)
 	}
-	return <-shutdown
+	if err := <-shutdown; err != nil {
+		return fmt.Errorf("api: shut down: %w", err)
+	}
+	return nil
 }
 
 // envOr returns the environment variable key, or def if it is unset.
