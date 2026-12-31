@@ -6,6 +6,9 @@
 # condition fails or warns without an entry in the expected files, a module
 # is skipped without one, or an entry there matches nothing. The
 # configurations share an alias, so the plans run one after the other.
+# It is the entrypoint of the runner's image, which make conformance runs.
+#
+# Exit status: 1 if pulsar is not ready in time; otherwise the CI runner's.
 set -eu
 
 ready_url=https://pulsar:9443/readyz

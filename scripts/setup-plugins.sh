@@ -6,6 +6,10 @@
 # at session start (#68); without the marketplaces, which the claude plugin
 # commands do not clone, every install failed on a fresh machine (#92). The
 # evidence for each step is in docs/research/code-review-tools.md.
+#
+# Exit status: 0 if every marketplace was added and every plugin installed,
+# and no install changed a marketplace with autoUpdate off; otherwise not,
+# at the first step that failed.
 
 set -euo pipefail
 
