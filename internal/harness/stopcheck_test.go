@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -123,28 +124,134 @@ func TestStopCheckFailureIsReportedOncePerTree(t *testing.T) {
 	}
 }
 
-// A repository with no index cannot be fingerprinted. The hook must then
-// check every time rather than cache a result it cannot key, and fall back on
-// stop_hook_active to avoid a loop.
-func TestStopCheckWithoutFingerprintAlwaysChecks(t *testing.T) {
+// Two sessions can stop in the same checkout at once. If they shared a
+// throwaway index, one could hash the other's copy of the real index, which
+// does not hold the edits, and find that tree already passed. The fake git
+// has a second session copy the index, and get no further with it, just
+// before the first hashes its own.
+func TestStopCheckDuringAnotherStopRunsGate(t *testing.T) {
 	t.Parallel()
-	s := newStopCheck(t, false)
-
-	s.stop("{}")
-	s.stop("{}")
-	if got := s.runs(); got != 2 {
-		t.Errorf("gate runs = %d, want 2: nothing may be cached without a fingerprint", got)
+	s := newStopCheck(t, true)
+	if code, _ := s.stop("{}"); code != 0 {
+		t.Fatalf("stop before the edit exit = %d, want 0", code)
 	}
 
-	s.setGate(1, "")
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := filepath.Join(s.bin, "copied")
+	writeFake(t, filepath.Join(s.bin, "git"), `#!/bin/sh
+case "${SECOND_SESSION:-}$1" in
+write-tree) echo '{"stop_hook_active":true}' | SECOND_SESSION=second- "`+scriptPath(t, ".claude/hooks/stop-check.sh")+`" ;;
+second-add) echo copied >"`+copied+`"; kill -KILL "$PPID"; exit 1 ;;
+esac
+exec "`+git+`" "$@"
+`)
+	s.write("a.txt", "broken")
+	s.setGate(1, "a test failed\n")
+
 	if code, _ := s.stop("{}"); code != 2 {
+		t.Errorf("stop on a failing gate during another stop exit = %d, want 2", code)
+	}
+	if got := s.runs(); got != 2 {
+		t.Errorf("gate runs = %d, want 2: the edited tree has not been checked", got)
+	}
+	if _, err := os.Stat(copied); err != nil {
+		t.Errorf("the second session did not reach git add: %v", err)
+	}
+}
+
+// A check that fails does not hide another: the hook names both, even when
+// the output of the last leaves no room for that of the first. This runs the
+// real make, whose -k and messages the hook relies on.
+func TestStopCheckReportsEveryFailedCheck(t *testing.T) {
+	t.Parallel()
+	s := newStopCheck(t, true)
+	if err := os.Remove(filepath.Join(s.bin, "make")); err != nil {
+		t.Fatal(err)
+	}
+	s.write("Makefile", `check: lint spell test
+lint:
+	@echo bad lint; exit 1
+spell:
+	@echo good spelling
+test:
+	@i=0; while [ $$i -lt 100 ]; do echo bad test; i=$$((i + 1)); done; exit 1
+`)
+
+	code, stderr := s.stop("{}")
+	if code != 2 {
 		t.Errorf("stop on a failing gate exit = %d, want 2", code)
 	}
-	if code, _ := s.stop(`{"stop_hook_active":true}`); code != 0 {
-		t.Errorf("stop with stop_hook_active exit = %d, want 0", code)
+	for _, want := range []string{"lint] Error 1", "test] Error 1", "bad test"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr = %q, want it to contain %q", stderr, want)
+		}
 	}
-	if got := s.runs(); got != 3 {
-		t.Errorf("gate runs = %d, want 3: stop_hook_active skips the check", got)
+	if strings.Contains(stderr, "spell]") {
+		t.Errorf("stderr = %q, want it not to name spell, which passed", stderr)
+	}
+}
+
+// A repository with no index cannot be fingerprinted, nor can one where a
+// step of doing so fails. The hook must then check every time rather than
+// cache a result it cannot key, and fall back on stop_hook_active to avoid a
+// loop.
+func TestStopCheckWithoutFingerprintAlwaysChecks(t *testing.T) {
+	t.Parallel()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// failing returns a fake git that fails its subcommand name.
+	failing := func(name string) string {
+		return "#!/bin/sh\n[ \"$1\" = " + name + " ] && exit 1\nexec \"" + git + "\" \"$@\"\n"
+	}
+	tests := []struct {
+		name      string
+		withIndex bool
+		tool      string // the tool to replace with fake, if any
+		fake      string
+	}{
+		{name: "no index"},
+		{name: "mktemp fails", withIndex: true, tool: "mktemp", fake: "#!/bin/sh\nexit 1\n"},
+		{name: "git add fails", withIndex: true, tool: "git", fake: failing("add")},
+		{name: "git write-tree fails", withIndex: true, tool: "git", fake: failing("write-tree")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := newStopCheck(t, tt.withIndex)
+			if tt.tool != "" {
+				writeFake(t, filepath.Join(s.bin, tt.tool), tt.fake)
+			}
+
+			s.stop("{}")
+			s.stop("{}")
+			if got := s.runs(); got != 2 {
+				t.Errorf("gate runs = %d, want 2: nothing may be cached without a fingerprint", got)
+			}
+
+			s.setGate(1, "")
+			if code, _ := s.stop("{}"); code != 2 {
+				t.Errorf("stop on a failing gate exit = %d, want 2", code)
+			}
+			if code, _ := s.stop(`{"stop_hook_active":true}`); code != 0 {
+				t.Errorf("stop with stop_hook_active exit = %d, want 0", code)
+			}
+			if got := s.runs(); got != 3 {
+				t.Errorf("gate runs = %d, want 3: stop_hook_active skips the check", got)
+			}
+
+			left, err := filepath.Glob(filepath.Join(s.dir, ".git", "pulsar-stop-check*"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(left) != 0 {
+				t.Errorf("files left in .git = %q, want none", left)
+			}
+		})
 	}
 }
 
