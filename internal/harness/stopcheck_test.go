@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // stopCheck runs .claude/hooks/stop-check.sh against a scratch repository in
@@ -159,6 +160,42 @@ exec "`+git+`" "$@"
 	}
 	if _, err := os.Stat(copied); err != nil {
 		t.Errorf("the second session did not reach git add: %v", err)
+	}
+}
+
+// When all that the index records of a file, such as its times, size and
+// inode, still matches, Git compares the content only if the file is not
+// older than the index. A copy of the index newer than the original would
+// thus hide an edit made in place, of the same size, in the same second as
+// git add. The test gives the file, before and after such an edit, and the
+// index one time.
+func TestStopCheckSeesEditAtTimeOfIndex(t *testing.T) {
+	t.Parallel()
+	s := newStopCheck(t, true)
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	setTime := func(name string) {
+		t.Helper()
+		if err := os.Chtimes(filepath.Join(s.dir, name), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// No test can set a file's change time, so Git is told to ignore it.
+	s.git("config", "core.trustctime", "false")
+	setTime("a.txt")
+	s.git("add", "a.txt")
+	setTime(".git/index")
+	if code, _ := s.stop("{}"); code != 0 {
+		t.Fatalf("stop before the edit exit = %d, want 0", code)
+	}
+
+	s.write("a.txt", "b")
+	setTime("a.txt")
+	s.setGate(1, "a test failed\n")
+	if code, _ := s.stop("{}"); code != 2 {
+		t.Errorf("stop on a failing gate after the edit exit = %d, want 2", code)
+	}
+	if got := s.runs(); got != 2 {
+		t.Errorf("gate runs = %d, want 2: the edited tree has not been checked", got)
 	}
 }
 
