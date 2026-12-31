@@ -57,9 +57,9 @@ cache does not hold, as after `pulsar keys rotate`, it fetches the set again,
 as OpenID Connect Core 1.0 §10.1.1 describes: "The verifier knows to go back
 to the jwks_uri location to re-retrieve the keys when it sees an unfamiliar
 kid value." Requests waiting on the same fetch share it. pulsar publishes a
-new key two minutes before it signs with it, and keeps the old one in its JWK
-Set until every token it signed has expired, so a rotation refuses no valid
-token.
+new key at least a minute before it signs with it, and keeps the old one in
+its JWK Set until every token it signed has expired, so a rotation refuses no
+valid token.
 
 `RemoteKeySet` fetches the set again on any token the cached keys do not
 verify, not only one with an unfamiliar `kid`: a forged token with a known
