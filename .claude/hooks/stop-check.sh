@@ -10,6 +10,9 @@
 #
 # If the tree cannot be fingerprinted, nothing is cached: the check always
 # runs, and Claude's own loop guard (stop_hook_active) is what lets it go.
+#
+# Exit status: 0 lets Claude stop; 2, with the failure on stderr, which
+# Claude is shown, does not.
 
 set -uo pipefail
 
@@ -19,14 +22,14 @@ git_dir=$(git rev-parse --absolute-git-dir) || exit 0
 state_file="${git_dir}/pulsar-stop-check"
 
 # Hash the working tree through a throwaway index beside the real one, which
-# is left untouched.
-index="${git_dir}/pulsar-stop-check.index"
-tree=""
-if cp "${git_dir}/index" "${index}" 2>/dev/null &&
-	GIT_INDEX_FILE=${index} git add -A >/dev/null 2>&1; then
-	tree=$(GIT_INDEX_FILE=${index} git write-tree 2>/dev/null) || tree=""
-fi
-rm -f "${index}"
+# is left untouched. Its name is this run's own: another session stopping in
+# the same checkout would otherwise overwrite it before it is hashed.
+tree=$(
+	index=$(mktemp "${git_dir}/pulsar-stop-check.index.XXXXXX") || exit 1
+	trap 'rm -f "${index}"' EXIT
+	export GIT_INDEX_FILE="${index}"
+	cp "${git_dir}/index" "${index}" && git add -A >/dev/null && git write-tree
+) 2>/dev/null || tree=""
 
 if [[ -n ${tree} ]]; then
 	previous=$(cat "${state_file}" 2>/dev/null || true)
@@ -37,7 +40,10 @@ elif [[ $(jq -r '.stop_hook_active // false' <<<"${input}") == true ]]; then
 	exit 0
 fi
 
-if out=$(make check 2>&1); then
+# With -k a check that fails does not keep the others from running, so one
+# stop reports more than the first. Within one, make still stops at the first
+# command that fails.
+if out=$(make -k check 2>&1); then
 	[[ -n ${tree} ]] && echo "pass ${tree}" >"${state_file}"
 	exit 0
 fi
@@ -51,6 +57,11 @@ echo "make check failed; the output is on stderr."
 {
 	echo "make check failed. Fix the cause, or say why it cannot be fixed; this failure is reported once for this tree."
 	echo
-	echo "${out}" | tail -n 80
+	# Each check that failed, by make's own line for it, since the end of the
+	# output may hold only the last one's.
+	grep '^make: \*\*\*' <<<"${out}"
+	echo
+	echo "The end of the output:"
+	tail -n 80 <<<"${out}"
 } >&2
 exit 2
