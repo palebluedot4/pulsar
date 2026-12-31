@@ -1,2 +1,8 @@
 #!/usr/bin/env bash
+#
+# Checks the message of a commit being made, whose file Git passes as $1.
+# Git runs it in a clone where `make hooks` has set core.hooksPath.
+#
+# Exit status: that of scripts/check-commit-msg.sh; any but 0 stops the commit.
+
 exec "$(git rev-parse --show-toplevel)/scripts/check-commit-msg.sh" "$1"
