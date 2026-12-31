@@ -236,28 +236,31 @@ columns: an edit that widened one cell would re-pad every row.
 - **Kind:** Sensor, computational
 - **Why:** An agent may not finish on a red gate; reported once per tree so it
   cannot loop. It hashes the tree through an index of its own, since two
-  sessions may stop in one checkout at once. With `make -k`, a check that
-  fails does not keep the others from running, so one stop reports more than
-  the first; within a check, make still stops at the first command that
-  fails. A failure is thus reported only once the rest have run: the whole
-  gate took 43 seconds on the maintainer's machine (2026-12-31). Since #12
-  the gate's tests need a running PostgreSQL, named by
+  sessions may stop in one checkout at once. That index keeps the time of the
+  real one, or Git could miss an edit made in the same second as the last
+  `git add`. With `make -k`, a check that fails does not keep the others from
+  running, so one stop reports more than the first; within a check, make still
+  stops at the first command that fails. A failure is thus reported only once
+  the rest have run: the whole gate took 43 seconds on the maintainer's machine
+  (2026-12-31). Since #12 the gate's tests need a running PostgreSQL, named by
   `PULSAR_TEST_DATABASE_URL` in the environment Claude Code starts with;
-  without either, they fail, not skip, so that a gate without a database
-  cannot pass by testing less, and so does the hook. A failure writes a line to stdout as well as the output to stderr: with stdout
-  blank and "No such file" on stderr, as a failing test can print, Claude Code
-  takes the hook for missing and lets Claude stop. That is its documentation
+  without either, they fail, not skip, so that a gate without a database cannot
+  pass by testing less, and so does the hook. A failure writes a line to stdout
+  as well as the output to stderr: with stdout blank and "No such file" on
+  stderr, as a failing test can print, Claude Code takes the hook for missing
+  and lets Claude stop. That is its documentation
   (<https://code.claude.com/docs/en/hooks>), not observed in a session. The
   hook does not hold an agent whose `make check` outlasts its `timeout`, 300
   seconds in `.claude/settings.json`: Claude Code cancels it and, "On most
   events", carries on, and the documentation names no exception for `Stop`
   (read 2026-12-29). CI is the gate that holds
 - **Evidence:** Vendor practice: what must happen every time is a hook
-  (Anthropic, `docs/research/ai-development.md`); tested
-  (`internal/harness`); incident: a fingerprint that failed silently and
-  cached a pass (083a0db); review findings: a second session stopping in the
-  same checkout could make the hook skip the gate for a tree it had not
-  checked, and only the first check to fail was reported (#155)
+  (Anthropic, `docs/research/ai-development.md`); tested (`internal/harness`);
+  incident: a fingerprint that failed silently and cached a pass (083a0db);
+  review findings: the gate could be skipped for a tree it had not checked,
+  after a second session stopped in the same checkout (#155) or an edit in the
+  same second as the last `git add` (#156), and only the first check to fail
+  was reported (#155)
 
 ### `make check` / `make verify`
 

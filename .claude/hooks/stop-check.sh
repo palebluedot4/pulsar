@@ -23,12 +23,14 @@ state_file="${git_dir}/pulsar-stop-check"
 
 # Hash the working tree through a throwaway index beside the real one, which
 # is left untouched. Its name is this run's own: another session stopping in
-# the same checkout would otherwise overwrite it before it is hashed.
+# the same checkout would otherwise overwrite it before it is hashed. cp -p
+# keeps the time of the real one, by which Git tells that a file may have
+# changed since without its times or size showing it.
 tree=$(
 	index=$(mktemp "${git_dir}/pulsar-stop-check.index.XXXXXX") || exit 1
 	trap 'rm -f "${index}"' EXIT
 	export GIT_INDEX_FILE="${index}"
-	cp "${git_dir}/index" "${index}" && git add -A >/dev/null && git write-tree
+	cp -p "${git_dir}/index" "${index}" && git add -A >/dev/null && git write-tree
 ) 2>/dev/null || tree=""
 
 if [[ -n ${tree} ]]; then
