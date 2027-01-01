@@ -261,8 +261,7 @@ history of each control, is in
 - **Why:** A test can cite a requirement and still pass when the code breaks it. This
   measures that on five packages where a bug costs most. The maintainer's decision (#5)
 - **Proof:** `docs/mutation-testing.md` has the scores, and a reading of every mutant
-  that lived. `internal/guessing` is not measured yet. Its three scripts are tested in
-  `internal/harness/`
+  that lived. Its three scripts are tested in `internal/harness/`
 - **Misses:** It is no gate: three of the packages took almost six hours, so it runs by
   hand. It shows weak tests, not missing requirements
 

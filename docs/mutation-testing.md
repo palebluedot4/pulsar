@@ -146,7 +146,23 @@ full database and 5 a mutant that could not be put in place.
 Each run describes the code at the commit it names: the line numbers, and the
 reasons a mutant is in its class, are that commit's. Later pull requests
 changed these packages, and no run was repeated for them.
-`internal/guessing` has not been measured.
+
+### 2027-01-01, go-mutesting, `internal/guessing`
+
+The first run over `internal/guessing`. go-mutesting at `9ce5f73`, through
+`scripts/mutation-exec.sh`, Go 1.27.5, PostgreSQL 18.7 (Postgres.app), at
+`4dc88d0`, whose files are those of `db84b21`; 26 minutes.
+
+| Package             | Killed | Lived | Did not compile | Timed out | Test efficacy |
+| ------------------- | -----: | ----: | --------------: | --------: | ------------: |
+| `internal/guessing` |     32 |     9 |               1 |         0 |        78.05% |
+
+| Class       | Mutants | What they change                                                                                                                                                                                                                                                                                                                                                                                  |
+| ----------- | ------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Equivalent  |       8 | An error of the database that the next query meets again; `>=` to `>` at the longest delay, which doubling from one second never equals; a nanosecond more or less than no delay, shorter than the query between two attempts; the wait returned beside an error, which the caller does not read; the byte between a Target's kind and name, since neither of the two kinds begins with the other |
+| Cannot fail |       1 | The error of deriving the key that names Targets                                                                                                                                                                                                                                                                                                                                                  |
+
+None needs a test.
 
 ### 2026-12-24, go-mutesting, `internal/login`
 
