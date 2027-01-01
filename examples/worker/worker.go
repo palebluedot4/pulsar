@@ -63,13 +63,14 @@ const assertionLifetime = time.Minute
 func ParseKey(data []byte) (*jose.JSONWebKey, error) {
 	var key jose.JSONWebKey
 	if err := key.UnmarshalJSON(data); err != nil {
-		return nil, fmt.Errorf("worker: the key is not a JWK: %w", err)
+		return nil, fmt.Errorf("worker: the key is not a JWK: %v", err)
 	}
 	if !key.Valid() || key.IsPublic() {
 		return nil, errors.New("worker: the key is not a private key")
 	}
 	// The key is of the type its alg takes, as pulsar's registry requires
-	// of its public half.
+	// of its public half. Of jose's algorithms, all but these few are refused
+	// alike.
 	//
 	//exhaustive:ignore
 	switch alg := jose.SignatureAlgorithm(key.Algorithm); alg {
@@ -94,13 +95,13 @@ func ParseKey(data []byte) (*jose.JSONWebKey, error) {
 // token until it expires. ctx is used for discovery and for every token
 // request, since oauth2.TokenSource's Token takes none, as with
 // clientcredentials.Config's TokenSource: it bounds them.
-func NewTokenSource(ctx context.Context, cfg Config) (oauth2.TokenSource, error) {
+func NewTokenSource(ctx context.Context, cfg Config) (*TokenSource, error) {
 	if cfg.Key == nil {
 		return nil, errors.New("worker: the key is required")
 	}
 	provider, err := oidc.NewProvider(ctx, cfg.Issuer)
 	if err != nil {
-		return nil, fmt.Errorf("worker: discover %s: %w", cfg.Issuer, err)
+		return nil, fmt.Errorf("worker: discover %s: %v", cfg.Issuer, err)
 	}
 	// typ marks the JWT as a client assertion, so that it is not taken for
 	// a JWT of another kind (RFC 10070 §4).
@@ -109,21 +110,22 @@ func NewTokenSource(ctx context.Context, cfg Config) (oauth2.TokenSource, error)
 	// verifies with that key alone.
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.SignatureAlgorithm(cfg.Key.Algorithm), Key: cfg.Key}, opts)
 	if err != nil {
-		return nil, fmt.Errorf("worker: %w", err)
+		return nil, fmt.Errorf("worker: %v", err)
 	}
-	return &tokenSource{ctx: ctx, cfg: cfg, tokenURL: provider.Endpoint().TokenURL, signer: signer}, nil
+	return &TokenSource{ctx: ctx, cfg: cfg, tokenURL: provider.Endpoint().TokenURL, signer: signer}, nil
 }
 
-// tokenSource gets an access token by the client credentials grant, with
+// A TokenSource gets an access token by the client credentials grant, with
 // a new client assertion, on each call to Token.
-type tokenSource struct {
+type TokenSource struct {
 	ctx      context.Context //nolint:containedctx // oauth2.TokenSource's Token takes none, as clientcredentials' own source keeps its.
 	cfg      Config
 	tokenURL string
 	signer   jose.Signer
 }
 
-func (s *tokenSource) Token() (*oauth2.Token, error) {
+// Token returns a new access token.
+func (s *TokenSource) Token() (*oauth2.Token, error) {
 	assertion, err := s.assertion(time.Now())
 	if err != nil {
 		return nil, err
@@ -146,7 +148,7 @@ func (s *tokenSource) Token() (*oauth2.Token, error) {
 	}
 	tok, err := cc.Token(s.ctx)
 	if err != nil {
-		return nil, fmt.Errorf("worker: get an access token: %w", err)
+		return nil, fmt.Errorf("worker: get an access token: %v", err)
 	}
 	return tok, nil
 }
@@ -157,7 +159,7 @@ func (s *tokenSource) Token() (*oauth2.Token, error) {
 // than the token endpoint's URL, so that no other authorization server
 // can replay it at pulsar (RFC 10070 §4); exp is a minute away; and jti is
 // random, so that pulsar can refuse it if it is sent again.
-func (s *tokenSource) assertion(now time.Time) (string, error) {
+func (s *TokenSource) assertion(now time.Time) (string, error) {
 	claims := jwt.Claims{
 		Issuer:   s.cfg.ClientID,
 		Subject:  s.cfg.ClientID,
@@ -168,7 +170,7 @@ func (s *tokenSource) assertion(now time.Time) (string, error) {
 	}
 	raw, err := jwt.Signed(s.signer).Claims(claims).Serialize()
 	if err != nil {
-		return "", fmt.Errorf("worker: sign a client assertion: %w", err)
+		return "", fmt.Errorf("worker: sign a client assertion: %v", err)
 	}
 	return raw, nil
 }
@@ -187,16 +189,16 @@ func Run(ctx context.Context, ts oauth2.TokenSource, apiURL, text string) ([]str
 		Text string `json:"text"`
 	}{text})
 	if err != nil {
-		return nil, fmt.Errorf("worker: %w", err)
+		return nil, fmt.Errorf("worker: %v", err)
 	}
 	if err := call(ctx, client, http.MethodPost, apiURL+"/notes", b, http.StatusCreated, nil); err != nil {
-		return nil, fmt.Errorf("worker: record a note: %w", err)
+		return nil, fmt.Errorf("worker: record a note: %v", err)
 	}
 	var body struct {
 		Notes []string `json:"notes"`
 	}
 	if err := call(ctx, client, http.MethodGet, apiURL+"/notes", nil, http.StatusOK, &body); err != nil {
-		return nil, fmt.Errorf("worker: list its notes: %w", err)
+		return nil, fmt.Errorf("worker: list its notes: %v", err)
 	}
 	return body.Notes, nil
 }

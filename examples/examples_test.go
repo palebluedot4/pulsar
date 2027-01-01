@@ -12,8 +12,8 @@
 // They wait on a real pulsar's clock, so they use the clock rather than
 // testing/synctest, and take a few minutes: a rotated key signs two
 // minutes after it is stored. They compare with slices.Equal and ==
-// rather than cmp.Diff, as AGENTS.md has tests do, since the module
-// requires only the three libraries the examples show.
+// rather than cmp.Diff, since the module requires only the three libraries
+// the examples show.
 package examples_test
 
 import (
@@ -93,7 +93,7 @@ func waitReady(issuer string) error {
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("pulsar at %s is not ready: %w", issuer, ctx.Err())
+			return fmt.Errorf("pulsar at %s is not ready: %v", issuer, ctx.Err())
 		case <-time.After(time.Second):
 		}
 	}
@@ -209,32 +209,32 @@ func TestAPIRefuses(t *testing.T) {
 		wantStatus    int
 		wantChallenge string
 	}{
-		{name: "valid, for comparison", api: srv, method: http.MethodGet, authorization: "Bearer " + reader.AccessToken, wantStatus: http.StatusOK},
-		{name: "valid, a second before exp", api: beforeExp, method: http.MethodGet, authorization: "Bearer " + reader.AccessToken, wantStatus: http.StatusOK},
-		{name: "no token", api: srv, method: http.MethodGet, wantStatus: http.StatusUnauthorized, wantChallenge: "Bearer"},
-		{name: "another scheme", api: srv, method: http.MethodGet, authorization: "Basic Y2xpOg==", wantStatus: http.StatusUnauthorized, wantChallenge: "Bearer"},
+		{name: "valid_for_comparison", api: srv, method: http.MethodGet, authorization: "Bearer " + reader.AccessToken, wantStatus: http.StatusOK},
+		{name: "valid_a_second_before_exp", api: beforeExp, method: http.MethodGet, authorization: "Bearer " + reader.AccessToken, wantStatus: http.StatusOK},
+		{name: "no_token", api: srv, method: http.MethodGet, wantStatus: http.StatusUnauthorized, wantChallenge: "Bearer"},
+		{name: "another_scheme", api: srv, method: http.MethodGet, authorization: "Basic Y2xpOg==", wantStatus: http.StatusUnauthorized, wantChallenge: "Bearer"},
 		{
-			name: "a token for pulsar's UserInfo", api: srv, method: http.MethodGet, authorization: "Bearer " + forUserInfo.AccessToken,
+			name: "a_token_for_pulsars_UserInfo", api: srv, method: http.MethodGet, authorization: "Bearer " + forUserInfo.AccessToken,
 			wantStatus: http.StatusUnauthorized, wantChallenge: invalid,
 		},
 		{
-			name: "expired, at exp", api: atExp, method: http.MethodGet, authorization: "Bearer " + reader.AccessToken,
+			name: "expired_at_exp", api: atExp, method: http.MethodGet, authorization: "Bearer " + reader.AccessToken,
 			wantStatus: http.StatusUnauthorized, wantChallenge: invalid,
 		},
 		{
-			name: "tampered: a scope added", api: srv, method: http.MethodPost, authorization: "Bearer " + withScope(t, reader.AccessToken, api.ScopeRead+" "+api.ScopeWrite),
+			name: "tampered_a_scope_added", api: srv, method: http.MethodPost, authorization: "Bearer " + withScope(t, reader.AccessToken, api.ScopeRead+" "+api.ScopeWrite),
 			wantStatus: http.StatusUnauthorized, wantChallenge: invalid,
 		},
 		{
-			name: "unsigned, alg none", api: srv, method: http.MethodGet, authorization: "Bearer " + unsigned(t, reader.AccessToken),
+			name: "unsigned_alg_none", api: srv, method: http.MethodGet, authorization: "Bearer " + unsigned(t, reader.AccessToken),
 			wantStatus: http.StatusUnauthorized, wantChallenge: invalid,
 		},
 		{
-			name: "an ID token", api: srv, method: http.MethodGet, authorization: "Bearer " + reader.IDToken,
+			name: "an_ID_token", api: srv, method: http.MethodGet, authorization: "Bearer " + reader.IDToken,
 			wantStatus: http.StatusUnauthorized, wantChallenge: invalid,
 		},
 		{
-			name: "without the route's scope", api: srv, method: http.MethodPost, authorization: "Bearer " + reader.AccessToken,
+			name: "without_the_routes_scope", api: srv, method: http.MethodPost, authorization: "Bearer " + reader.AccessToken,
 			wantStatus: http.StatusForbidden, wantChallenge: `Bearer error="insufficient_scope", scope="notes:write"`,
 		},
 	}

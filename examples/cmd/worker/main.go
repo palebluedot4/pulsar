@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/palebluedot4/pulsar/examples/api"
+	"github.com/palebluedot4/pulsar/examples/internal/env"
 	"github.com/palebluedot4/pulsar/examples/worker"
 )
 
@@ -32,10 +33,10 @@ const runTimeout = 30 * time.Second
 
 func main() {
 	issuer := flag.String("issuer", os.Getenv("ISSUER"), "pulsar's Issuer Identifier (ISSUER)")
-	clientID := flag.String("client-id", envOr("WORKER_CLIENT_ID", "worker"), "the worker's client_id (WORKER_CLIENT_ID)")
-	keyFile := flag.String("key", envOr("WORKER_KEY_FILE", "worker-key.json"), "the file of the worker's private key, a JWK (WORKER_KEY_FILE)")
+	clientID := flag.String("client-id", env.Or("WORKER_CLIENT_ID", "worker"), "the worker's client_id (WORKER_CLIENT_ID)")
+	keyFile := flag.String("key", env.Or("WORKER_KEY_FILE", "worker-key.json"), "the file of the worker's private key, a JWK (WORKER_KEY_FILE)")
 	resource := flag.String("resource", os.Getenv("API_IDENTIFIER"), "the API's identifier, sent as the resource parameter (API_IDENTIFIER)")
-	apiURL := flag.String("api", envOr("API_URL", "http://127.0.0.1:8081"), "the API's URL (API_URL)")
+	apiURL := flag.String("api", env.Or("API_URL", "http://127.0.0.1:8081"), "the API's URL (API_URL)")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: worker [flags]")
 		flag.PrintDefaults()
@@ -64,7 +65,7 @@ func run(cfg worker.Config, keyFile, apiURL string) error {
 	}
 	data, err := os.ReadFile(keyFile)
 	if err != nil {
-		return fmt.Errorf("worker: read the key: %w", err)
+		return fmt.Errorf("worker: read the key: %v", err)
 	}
 	if cfg.Key, err = worker.ParseKey(data); err != nil {
 		return err
@@ -87,12 +88,4 @@ func run(cfg worker.Config, keyFile, apiURL string) error {
 		fmt.Println(n)
 	}
 	return nil
-}
-
-// envOr returns the environment variable key, or def if it is unset.
-func envOr(key, def string) string {
-	if v, ok := os.LookupEnv(key); ok {
-		return v
-	}
-	return def
 }

@@ -15,7 +15,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -25,16 +24,18 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/palebluedot4/pulsar/examples/internal/env"
+	"github.com/palebluedot4/pulsar/examples/internal/httpserver"
 	"github.com/palebluedot4/pulsar/examples/webapp"
 )
 
 func main() {
 	issuer := flag.String("issuer", os.Getenv("ISSUER"), "pulsar's Issuer Identifier (ISSUER)")
-	clientID := flag.String("client-id", envOr("WEBAPP_CLIENT_ID", "webapp"), "the web app's client_id (WEBAPP_CLIENT_ID)")
-	appURL := flag.String("url", envOr("WEBAPP_URL", "http://localhost:8082"), "the web app's URL, under which its redirect URIs are registered (WEBAPP_URL)")
-	addr := flag.String("addr", envOr("WEBAPP_ADDR", "localhost:8082"), "the address to listen on (WEBAPP_ADDR)")
+	clientID := flag.String("client-id", env.Or("WEBAPP_CLIENT_ID", "webapp"), "the web app's client_id (WEBAPP_CLIENT_ID)")
+	appURL := flag.String("url", env.Or("WEBAPP_URL", "http://localhost:8082"), "the web app's URL, under which its redirect URIs are registered (WEBAPP_URL)")
+	addr := flag.String("addr", env.Or("WEBAPP_ADDR", "localhost:8082"), "the address to listen on (WEBAPP_ADDR)")
 	resource := flag.String("resource", os.Getenv("API_IDENTIFIER"), "the API's identifier, sent as the resource parameter (API_IDENTIFIER)")
-	apiURL := flag.String("api", envOr("API_URL", "http://127.0.0.1:8081"), "the API's URL (API_URL)")
+	apiURL := flag.String("api", env.Or("API_URL", "http://127.0.0.1:8081"), "the API's URL (API_URL)")
 	flag.Parse()
 
 	cfg := webapp.Config{
@@ -60,30 +61,9 @@ func run(cfg webapp.Config, addr string) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-	// ListenAndServe returns as soon as Shutdown begins, so run waits for
-	// Shutdown to finish the requests in flight before it returns.
-	shutdown := make(chan error, 1)
-	go func() {
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer cancel()
-		shutdown <- srv.Shutdown(shutdownCtx)
-	}()
 	log.Printf("serving %q for %q on %q", cfg.URL, cfg.Issuer, addr)
-	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("webapp: serve: %w", err)
-	}
-	if err := <-shutdown; err != nil {
-		return fmt.Errorf("webapp: shut down: %w", err)
+	if err := httpserver.Run(ctx, addr, handler); err != nil {
+		return fmt.Errorf("webapp: %v", err)
 	}
 	return nil
-}
-
-// envOr returns the environment variable key, or def if it is unset.
-func envOr(key, def string) string {
-	if v, ok := os.LookupEnv(key); ok {
-		return v
-	}
-	return def
 }

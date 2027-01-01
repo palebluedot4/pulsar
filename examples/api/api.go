@@ -10,7 +10,7 @@
 //
 //	GET  /notes  the notes of the token's sub; needs the scope notes:read
 //	POST /notes  adds a note, from {"text": "..."}; needs notes:write
-package api
+package api //nolint:revive // package-naming: the example of a protected API is named for what it is.
 
 import (
 	"context"
@@ -83,13 +83,13 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	// jwks_uri comes from pulsar itself.
 	provider, err := oidc.NewProvider(ctx, cfg.Issuer)
 	if err != nil {
-		return nil, fmt.Errorf("api: discover %s: %w", cfg.Issuer, err)
+		return nil, fmt.Errorf("api: discover %s: %v", cfg.Issuer, err)
 	}
 	var meta struct {
 		JWKSURI string `json:"jwks_uri"`
 	}
 	if err := provider.Claims(&meta); err != nil {
-		return nil, fmt.Errorf("api: the discovery document of %s: %w", cfg.Issuer, err)
+		return nil, fmt.Errorf("api: the discovery document of %s: %v", cfg.Issuer, err)
 	}
 	if meta.JWKSURI == "" {
 		return nil, fmt.Errorf("api: the discovery document of %s has no jwks_uri", cfg.Issuer)
@@ -132,7 +132,7 @@ func (s *Server) Verify(ctx context.Context, raw string) (*Token, error) {
 	// pulsar signs with.
 	parsed, err := jwt.ParseSigned(raw, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil {
-		return nil, fmt.Errorf("not a JWT signed with RS256: %w", err)
+		return nil, fmt.Errorf("not a JWT signed with RS256: %v", err)
 	}
 
 	// typ is at+jwt, so that a JWT of another kind, such as an ID token,
@@ -150,9 +150,9 @@ func (s *Server) Verify(ctx context.Context, raw string) (*Token, error) {
 		// answer, and no other kind of failed fetch, in a way this can
 		// tell apart.
 		if _, ok := errors.AsType[*url.Error](err); ok {
-			return nil, fmt.Errorf("%w: %w", ErrKeysUnreachable, err)
+			return nil, fmt.Errorf("%w: %v", ErrKeysUnreachable, err)
 		}
-		return nil, fmt.Errorf("signature: %w", err)
+		return nil, fmt.Errorf("signature: %v", err)
 	}
 	var claims struct {
 		jwt.Claims
@@ -160,7 +160,7 @@ func (s *Server) Verify(ctx context.Context, raw string) (*Token, error) {
 		Scope    string `json:"scope"`
 	}
 	if err := json.Unmarshal(payload, &claims); err != nil {
-		return nil, fmt.Errorf("claims: %w", err)
+		return nil, fmt.Errorf("claims: %v", err)
 	}
 
 	// iss is pulsar's issuer, exactly as discovered (RFC 9068 §4).

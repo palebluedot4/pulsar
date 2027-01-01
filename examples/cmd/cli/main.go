@@ -28,6 +28,7 @@ import (
 
 	"github.com/palebluedot4/pulsar/examples/api"
 	"github.com/palebluedot4/pulsar/examples/cli"
+	"github.com/palebluedot4/pulsar/examples/internal/env"
 )
 
 // signInTimeout bounds how long the CLI waits for the End-User to sign in.
@@ -35,9 +36,9 @@ const signInTimeout = 5 * time.Minute
 
 func main() {
 	issuer := flag.String("issuer", os.Getenv("ISSUER"), "pulsar's Issuer Identifier (ISSUER)")
-	clientID := flag.String("client-id", envOr("CLI_CLIENT_ID", "cli"), "the CLI's client_id (CLI_CLIENT_ID)")
+	clientID := flag.String("client-id", env.Or("CLI_CLIENT_ID", "cli"), "the CLI's client_id (CLI_CLIENT_ID)")
 	resource := flag.String("resource", os.Getenv("API_IDENTIFIER"), "the API's identifier, sent as the resource parameter (API_IDENTIFIER)")
-	apiURL := flag.String("api", envOr("API_URL", "http://127.0.0.1:8081"), "the API's URL (API_URL)")
+	apiURL := flag.String("api", env.Or("API_URL", "http://127.0.0.1:8081"), "the API's URL (API_URL)")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: cli [flags] list | add TEXT")
 		flag.PrintDefaults()
@@ -107,12 +108,4 @@ func openBrowser(ctx context.Context, url string) error {
 	}
 	go func() { _ = cmd.Wait() }() // The opener exits once the browser has the URL.
 	return nil
-}
-
-// envOr returns the environment variable key, or def if it is unset.
-func envOr(key, def string) string {
-	if v, ok := os.LookupEnv(key); ok {
-		return v
-	}
-	return def
 }
