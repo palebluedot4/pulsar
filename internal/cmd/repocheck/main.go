@@ -7,10 +7,11 @@
 //   - every to-do comment in Go code names its issue, as in TODO(#123);
 //   - every path that AGENTS.md or a file of .claude/rules names in a code
 //     span, from a directory of the root or by its trailing slash or file
-//     extension, exists;
+//     extension, exists, except in a rule file that belongs to the template;
 //   - every relative link in a Markdown file leads to a file, and to a
 //     heading of it if the link names one, and every survey of docs/research
-//     that any file names by its path exists;
+//     that any file names by its path exists, except in an eval case of a
+//     skill, which is about an invented project;
 //   - every YAML file that names a postgres image names the same one, so that
 //     the tests, the conformance suite and the examples run on one.
 //
@@ -28,6 +29,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -44,6 +46,8 @@ var (
 
 	// A survey's path from the root, not the end of a longer path or URL.
 	survey = regexp.MustCompile(`(?:^|[^\w/.-])(docs/research/[\w.-]+\.md)\b`)
+	// A file of an eval case, as opposed to one beside the cases.
+	evalCase = regexp.MustCompile(`^\.claude/skills/[^/]+/evals/[^/]+/`)
 	// The value of an image key in a Compose file or a workflow.
 	image = regexp.MustCompile(`(?m)^\s*(?:-\s+)?image:\s*["']?([^\s"'#]+)`)
 )
@@ -72,7 +76,7 @@ func main() {
 func listFiles() ([]string, error) {
 	out, err := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output() //nolint:noctx // A one-shot command with nothing to cancel it.
 	if err != nil {
-		return nil, fmt.Errorf("git ls-files: %w", err)
+		return nil, fmt.Errorf("git ls-files: %v", err)
 	}
 	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
 }
@@ -134,7 +138,7 @@ func check(fsys fs.FS, files []string) ([]string, error) {
 // isText reports whether a check reads the file at name.
 func isText(name string) bool {
 	switch path.Ext(name) {
-	case ".go", ".json", ".jsonc", ".md", ".sh", ".sql", ".yaml", ".yml":
+	case ".go", ".json", ".jsonc", ".md", ".mk", ".sh", ".sql", ".yaml", ".yml":
 		return true
 	}
 	base := path.Base(name)
@@ -227,12 +231,7 @@ func (r *repository) checkPostgres() {
 
 // sorted returns the names of the files read, sorted.
 func (r *repository) sorted() []string {
-	names := make([]string, 0, len(r.sources))
-	for name := range r.sources {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	return names
+	return slices.Sorted(maps.Keys(r.sources))
 }
 
 // skipGo reports whether the Go file at name is in a directory that holds

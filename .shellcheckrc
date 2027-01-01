@@ -1,0 +1,5 @@
+# The optional checks that catch failures `set -e` lets pass, or that match
+# Google's Shell Style Guide.
+enable=add-default-case,avoid-nullary-conditions,check-extra-masked-returns
+enable=check-set-e-suppressed,deprecate-which,quote-safe-variables
+enable=require-double-brackets,require-double-equals,require-variable-braces

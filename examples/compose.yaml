@@ -4,15 +4,16 @@
 # http on a loopback host as pulsar allows; nothing else is published.
 #
 # Images are pinned by tag and digest: the tag says which release, the
-# digest is what is pulled (docs/harness.md, Versions).
+# digest is what is pulled.
 #
-# make examples sets PULSAR_SECRET; run the stack through it.
+# make examples sets PULSAR_SECRET and PULSAR_VERSION; run the stack through
+# it.
 
 name: pulsar-examples
 
 services:
   postgres:
-    # The same image as CI's test database, as make repocheck enforces.
+    # The same image as the tests' database, as make repocheck enforces.
     image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
     environment:
       # Reachable only from this network, and removed with it.
@@ -27,8 +28,8 @@ services:
       timeout: 5s
       retries: 15
 
-  # The issuer and the published port are also in the Makefile's
-  # EXAMPLES_ISSUER; change them together.
+  # The issuer and the published port are also in scripts/examples.sh;
+  # change them together.
   pulsar:
     build:
       context: ..

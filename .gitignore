@@ -1,11 +1,34 @@
-# Build and test output
+# Pinned tools: release binaries from `make tools`, Node.js tools from pnpm. No
+# slash at the end, since in a linked worktree they are symlinks
+/bin
+/node_modules
+
+# Build output, and what the tools keep between runs. Caches live here because
+# the agent sandbox cannot write to node_modules
+/dist/
+/.cache/
+
+# macOS
+.DS_Store
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Per-user Claude Code state; the shared settings are .claude/settings.json
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/
+
+# Go: test binaries, profiles, a local workspace
 *.test
 *.out
-coverage.*
+*.prof
+/go.work
+/go.work.sum
 
-# Pinned tools: release binaries from `make tools`, Node tools from pnpm
-/bin/
-/node_modules/
+# This project's own, below this line
 
 # Per run of `make conformance`: its certificate and key, and its results
 /conformance/tls/
@@ -15,16 +38,5 @@ coverage.*
 # docs/mutation-testing.md
 /mutation/
 
-# macOS
-.DS_Store
-
-# Plugin eval runs; summaries worth keeping go in results.md beside them
-/plugins/*/evals/results/
-
-# Secrets
-.env
-.env.*
-
-# Per-user agent state
-.claude/settings.local.json
-.claude/worktrees/
+# Skill eval runs; the summary worth keeping is results.md beside the cases
+/.claude/skills/*/evals/results/

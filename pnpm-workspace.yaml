@@ -1,11 +1,29 @@
-# pnpm settings for the repository's Node tools.
+# Marks this directory as the pnpm root, so pnpm never adopts a workspace
+# further up.
+
+# A release waits 7 days (in minutes) before pnpm takes it, because most bad
+# releases are caught within days. To take a security fix sooner, list its exact
+# version under minimumReleaseAgeExclude, with the advisory beside it.
+minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  # GHSA-jjvp-r8pp-c49x, fixed in this release of 2026-12-27. Remove from
+  # 2027-01-03, when it is 7 days old.
+  - markdown-it@15.2.2
+
+# Fail when a package is published with weaker proof of origin than before.
+trustPolicy: no-downgrade
+
+# `pnpm add` writes an exact version.
+savePrefix: ""
+
+# `pnpm run` and `pnpm exec` stop when node_modules is stale instead of
+# installing. Only `make tools` installs.
+verifyDepsBeforeRun: error
 
 overrides:
-  # GHSA-238p-pmpm-9mq7: KaTeX reads options from a polluted Object.prototype,
-  # fixed in 0.18.2. micromark-extension-math 3.1.0, which markdownlint pins,
-  # requires ^0.16.0. markdownlint loads katex through it but never calls it,
-  # so a version outside that range does no harm. Remove once markdownlint
-  # depends on a release of it that allows a fixed katex.
+  # GHSA-238p-pmpm-9mq7: prototype pollution in KaTeX, fixed in 0.18.2. It
+  # comes with markdownlint, which never calls it. Remove once markdownlint
+  # depends on a fixed version.
   katex: 0.18.2
   # GHSA-fr4w-pm8g-6jv6, GHSA-jhpg-x5vq-g93g and GHSA-j5w4-mvg7-mr9m: crafted
   # Markdown exhausts the parser, fixed by 15.2.1; that release's own

@@ -236,7 +236,7 @@ specified by the “go” command found on the PATH"
 ([documentation](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck)), not of
 the `go` line. On a machine with Go 1.27.5 it reported nothing while the
 repository still named 1.27.4, and run with 1.27.4 it reported three
-([go-and-terraform.md](go-and-terraform.md#go-releases)); since #125 the gate
+([go-dependencies.md](go-dependencies.md#go-releases)); since #125 the gate
 runs it with the release the repository names. CI runs only on a push or a
 pull request, so a quiet repository does not hear of one. A weekly scheduled
 run of `make vulncheck` would close that; it was not taken up.

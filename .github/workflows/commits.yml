@@ -1,34 +1,45 @@
-# Its own workflow so that editing a pull request's title reruns this check,
-# and only this check: a rerun replays the original event, old title and all.
+# A pull request's title, which a squash merge can make the commit on main. The
+# template's CI checks the commits, and not the title. This is a workflow of its
+# own so that editing the title runs it again: a rerun of CI replays the original
+# event, old title and all.
 name: Commits
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  commits:
+  title:
+    # The ruleset on main requires a check of this name.
     name: Conventional Commits
+    # Dependabot's titles cannot be configured to follow the rules. A job that is
+    # skipped counts as passed.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
-      # Untrusted text reaches the script through the environment, never by
-      # expression interpolation into the shell.
-      - name: Check the pull request title and every commit
+      # The checker does nothing, and passes, on a Node.js before 24.2, which has
+      # no import.meta.main.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+
+      # Untrusted text goes through the environment, never into the shell.
+      - name: Check the pull request's title
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          TITLE: ${{ github.event.pull_request.title }}
-          OPENER: ${{ github.event.pull_request.user.login }}
-        run: scripts/check-pull-request.sh
+          # With the number that GitHub adds to a squash commit's header, which
+          # CI checks on main, where it is too late to shorten it.
+          TITLE: ${{ github.event.pull_request.title }} (#${{ github.event.pull_request.number }})
+        run: scripts/check-title.sh

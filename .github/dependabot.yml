@@ -1,42 +1,37 @@
-# One pull request a month with every version update Dependabot can see; what
-# it cannot is added to it by hand (docs/harness.md, Versions). Version
-# updates wait out a cooldown, so a compromised release has time to be caught
-# and pulled before it is proposed here; security updates are exempt, and
-# arrive on their own. The cooldown does not apply to the distroless image,
-# though its entry sets one (docs/harness.md, Versions).
+# From the template; changes belong there.
 #
-# There is no npm entry. Dependabot supports pnpm 12, but is reported to fail
-# when packageManager pins another pnpm 12 than its own image has
-# (dependabot-core#17187), as it does here, so the Node tools are bumped by
-# hand. Alerts for them still come from the dependency graph.
+# One pull request a month, for releases that are at least 7 days old; a
+# security fix comes at once. Dependabot cannot update npm packages while
+# pnpm 12 is pinned, so Claude does (.claude/rules/dependencies.md).
 version: 2
 
 multi-ecosystem-groups:
-  pins:
+  dependencies:
     schedule:
       interval: monthly
     commit-message:
       prefix: build
 
 updates:
-  - package-ecosystem: gomod
-    directories: [/, /tools, /examples]
-    patterns: ["*"]
-    multi-ecosystem-group: pins
-    cooldown:
-      default-days: 7
-
   - package-ecosystem: github-actions
     directory: /
     patterns: ["*"]
-    multi-ecosystem-group: pins
+    multi-ecosystem-group: dependencies
     cooldown:
       default-days: 7
-
+  # This project's own: the modules of the tools and of the examples.
+  - package-ecosystem: gomod
+    directories: [/, /tools, /examples]
+    patterns: ["*"]
+    multi-ecosystem-group: dependencies
+    cooldown:
+      default-days: 7
+  # This project's own. The cooldown does not hold for the distroless image, whose
+  # publication date Dependabot does not find.
   - package-ecosystem: docker
     directories: [/, /conformance/runner]
     patterns: ["*"]
-    multi-ecosystem-group: pins
+    multi-ecosystem-group: dependencies
     cooldown:
       default-days: 7
     ignore:
@@ -44,15 +39,15 @@ updates:
       - dependency-name: python
         update-types:
           ["version-update:semver-major", "version-update:semver-minor"]
-
+  # This project's own: the stacks of the conformance suite and of the examples.
   - package-ecosystem: docker-compose
     directories: [/conformance, /examples, /internal/postgres/postgrestest]
     patterns: ["*"]
-    multi-ecosystem-group: pins
+    multi-ecosystem-group: dependencies
     cooldown:
       default-days: 7
     ignore:
-      # A new major version is a decision, not an update.
+      # A new major version is a decision: it needs a dump or pg_upgrade.
       - dependency-name: postgres
         update-types: ["version-update:semver-major"]
       # The suite's images move with its runner scripts, and MongoDB's version

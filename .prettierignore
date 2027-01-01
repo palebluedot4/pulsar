@@ -1,2 +1,6 @@
-# Written by pnpm; formatting it would only create churn.
+# Written by pnpm and by Copier.
 pnpm-lock.yaml
+.copier-answers.yml
+
+# This project's own, below this line, such as a third-party skill, which stays
+# as installed so that an update shows a clean diff.

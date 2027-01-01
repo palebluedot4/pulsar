@@ -5,7 +5,7 @@ Dex does with `staticClients` and `staticPasswords`. It has no admin API,
 CLI, or Dynamic Client Registration for them. PostgreSQL holds only state
 that pulsar creates while running, such as signing keys, authorization
 codes, token records, Login Sessions and Consents. There is no authoritative
-specification for managing End-Users, and AGENTS.md places it out of scope, so
+specification for managing End-Users, and `docs/scope.md` leaves it out, so
 pulsar needs nothing more than a reproducible registry, which the
 conformance configuration can also refer to.
 

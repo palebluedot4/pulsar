@@ -3,26 +3,48 @@ paths:
   - "docs/research/**"
 ---
 
-# Surveys in `docs/research/`
+# Research
 
-A survey is a dated record of what was found, not a description of today.
-Where it differs from the code or an ADR, they win. Why these rules:
-`docs/research/research-lifecycle.md`.
+This file belongs to the template: do not edit it. A rule listed under
+Departures in `AGENTS.md` does not apply here.
 
-- **What names it is its status.** While its opening names the open issue
-  that will decide, keep it whole. Once something in force outside
-  `docs/research/` cites it, trim it in the pull request that carries out the
-  decision, then leave it. When neither holds, delete it, and say in the
-  commit message where its conclusion went, or that nothing took it.
-- **A cited survey keeps, in at most 300 lines:** the question; the answer;
-  the evidence the decision rests on, with sources, versions and dates; the
-  alternatives rejected, a line each; and what would change the answer. Git
-  keeps the rest, so the full text is committed before it is trimmed.
-  #131 trimmed those that something cited before this rule did.
-- **An ADR states its reasons itself** and is not edited when a survey
-  changes. A survey may be corrected; if that defeats a reason, a new ADR
-  supersedes the old one.
-- **Recheck a survey when its decision is reopened** or what it rests on
-  changes, not on a schedule, and only the claims the decision rests on.
-- Mark what a source did not confirm **UNVERIFIED**. Quote exactly, and link
-  the page or commit read.
+A survey records what was found on one day, and why a choice was made. What
+applies now is in the code, the configuration and the rules. Where a survey
+differs from them, they win, and one of the two needs a correction: say so.
+
+- **RES-1. Look first**, in this folder and then in the
+  [template's surveys](https://github.com/palebluedot4/nebula/tree/main/docs/research):
+  the question may be answered. One subject is one file, named after it, with no date
+  or number, which would go wrong at the first correction.
+- **RES-2. Start with a header.** `checked` and `decides` are always there:
+
+  ```yaml
+  ---
+  checked: 2027-01-31
+  look_by: 2027-07-01
+  decides:
+    - vite.config.ts
+  watches: vite, vitest
+  ---
+  ```
+
+  - `checked`: the day on which every source behind the answer was last opened. An
+    edit alone never moves it.
+  - `decides`: the files that carry the answer, so that both change together. Write
+    `decides: []` while the question is open, and when the answer is to leave
+    something out. The text says which, and what would change that.
+  - `look_by`: when to look again. Leave it out if the subject is settled.
+  - `watches`: the tools whose next major version is a reason to look.
+
+- **RES-3. Put the answer first.** Then the evidence, each rejected alternative in
+  a line, and what would change the answer.
+- **RES-4. Open each source now**, the primary one: memory and an older survey are
+  only a start. Link it beside the claim and quote it exactly. Name the version in
+  the sentence, since a search shows one line without the header. Mark what no
+  source confirmed as **UNVERIFIED**, and your own judgment as that.
+- **RES-5. Correct it in place** when the answer changes, with a line on what it
+  said before and why that changed. Change the files in `decides` with it. An
+  "Update" at the end leaves a wrong answer at the top.
+- **RES-6. Delete a survey on which nothing rests**, because its choice was dropped
+  or replaced. Say so in the commit message; Git keeps the text. A "no" or a "not
+  yet" does rest on its survey: keep that one, or the question is researched again.

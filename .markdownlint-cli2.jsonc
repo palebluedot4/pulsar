@@ -1,12 +1,11 @@
-// markdownlint-cli2 runs the same engine as the markdownlint editor extension,
-// so the editor and the gate report the same problems. Prettier formats;
-// markdownlint lints what formatting cannot decide. The rules themselves are
-// in .markdownlint.jsonc.
+// Prettier formats Markdown; markdownlint checks what formatting cannot decide.
+// The rules are in .markdownlint.jsonc, which editors read too.
 {
-  "globs": ["**/*.md"],
+  // Skills follow their own format, and a third-party one stays as installed. Not
+  // in "ignores", which misses a skill that has a markdownlint file of its own.
+  "globs": ["**/*.md", "!**/.claude/skills/**"],
   // Skip what git ignores, node_modules above all.
   "gitignore": true,
-  // CLAUDE.md is a single import line, as Claude Code documents it. LICENSE
-  // is the license's own plain text, which editors sometimes treat as Markdown.
-  "ignores": ["CLAUDE.md", "LICENSE"],
+  // Otherwise it prints the name of every file it is given.
+  "noProgress": true,
 }

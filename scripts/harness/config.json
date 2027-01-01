@@ -1,0 +1,6 @@
+{
+  "languages": ["go"],
+  "commitScopes": [],
+  "ci": true,
+  "postgres": true
+}

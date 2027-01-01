@@ -1,0 +1,65 @@
+# The checks that run pulsar in Docker Compose. CI's own file, ci.yml, is the
+# template's, which has one job.
+name: Integration
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+# As in ci.yml: a new push replaces a pull request's older run, and none on main.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The ruleset on main requires a check of each job's name.
+jobs:
+  conformance:
+    name: make conformance
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The same command a developer runs. GitHub's ubuntu-latest image has
+      # Docker Compose, openssl and jq; Compose builds and pulls the rest.
+      - run: make conformance
+
+      # The suite's exported results and the services' logs, whether the
+      # plan passed or failed; not when the run was canceled. The runner's
+      # own output is in this step's log.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: success() || failure()
+        with:
+          name: conformance-results
+          path: conformance/results/
+          # Warn, not error: a run that fails before writing any results has
+          # already failed the job, with its own message.
+          if-no-files-found: warn
+
+  examples:
+    name: make examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The examples' tests run on the runner, against pulsar in Compose.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: examples/go.mod
+          cache-dependency-path: examples/go.sum
+
+      # The same command a developer runs. GitHub's ubuntu-latest image has
+      # Docker Compose and openssl; Compose builds pulsar and pulls the rest.
+      - run: make examples

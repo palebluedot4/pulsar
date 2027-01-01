@@ -1,8 +1,22 @@
-# Go and Terraform: dependencies, layout and style
+---
+checked: 2026-11-04
+look_by: 2027-07-01
+decides:
+  - go.mod
+  - tools/go.mod
+watches: go
+---
+
+# Go: dependencies, layout and releases
+
+**Changed in January 2027.** This was `go-and-terraform.md`. Its list of style
+authorities is gone: the template's
+[go-style.md](https://github.com/palebluedot4/nebula/blob/main/docs/research/go-style.md)
+decides them now, in another order. Its section on Terraform is gone too, since the
+repository holds none.
 
 Surveyed 2026-11-04; rechecked 2026-12-23. It asks which packages and tools
-pulsar should depend on, how its code is laid out, and which style documents
-have authority. Versions were checked against `proxy.golang.org`, importer
+pulsar should depend on, and how its code is laid out. Versions were checked against `proxy.golang.org`, importer
 counts against pkg.go.dev, and adoption by reading the `go.mod` files of
 reference projects. Go stable was then 1.27.5. Anything not confirmed is marked
 **UNVERIFIED**. The versions below were the latest on 2026-12-23, not the ones
@@ -15,8 +29,7 @@ major projects, maintenance activity and security history. A `golang.org/x`
 package comes from the Go project but not under its compatibility promise;
 see [The Go project's own `golang.org/x`](#the-go-projects-own-golangorgx).
 
-The answer is the choices in the next two tables, which pulsar uses, and the
-authorities `AGENTS.md` lists. Two differ: scs has a store of pulsar's own in
+The answer is the choices in the next two tables, which pulsar uses. Two differ: scs has a store of pulsar's own in
 place of `pgxstore`, for the reasons in `internal/login/store.go`; and pulsar
 reads its configuration with `os.Getenv` alone, while the examples use
 `os.LookupEnv` and `flag`.
@@ -150,47 +163,6 @@ returns an error. `cmd/pulsar`'s `run` has used it since #126, at the price of
 reporting only the first error; see
 [server-lifecycle.md](server-lifecycle.md#errgroup).
 
-## Style authorities
-
-In the order the documents themselves establish:
-
-1. The language specification, `gofmt`, `go vet`, `go fix`.
-2. Effective Go — Google's guide treats it as "a common baseline for Go code
-   across the entire Go community".
-3. Go Code Review Comments — "a supplement to Effective Go".
-   <https://go.dev/wiki/CodeReviewComments>
-4. Go Test Comments — "a supplement to Go Code Review Comments … targeted
-   specifically to test code".
-5. Go doc comments, <https://go.dev/doc/comment>, and the package names post.
-6. Google Go Style Guide: the Guide is normative and canonical; Decisions is
-   normative; Best Practices is neither.
-   <https://google.github.io/styleguide/go/>
-
-Settled conventions:
-
-- **Errors:** wrap with `%w` at the end; lowercase strings without
-  punctuation; sentinels for identity, types for data; `errors.AsType[T]`
-  (Go 1.26). OAuth protocol endpoints use RFC 6749 §5.2
-  `{"error","error_description"}`, not RFC 9457.
-- **Tests:** steps that depend on each other go in one test body: Google's
-  Decisions, Subtests, since 2026-12-06
-  ([`a5b696a`](https://github.com/google/styleguide/commit/a5b696a)):
-  "Sequential steps of a single test scenario that share state belong in one
-  test body without `t.Run`", since subtests must be able to run alone.
-  Unrelated subtests "belong in separate test functions".
-- **Time and randomness in tests:** `testing/synctest` for clocks. Since
-  Go 1.26 crypto key generation ignores a caller-supplied `io.Reader`; use
-  `testing/cryptotest.SetGlobalRandom`.
-- **Modernization:** since Go 1.26 `go fix` hosts the modernizers. Run
-  `go fix ./...` after each toolchain upgrade.
-- **Spelling:** American English is the Go project's written policy:
-  "American spellings over British spellings", and the page calls itself "a
-  statement of policy" (<https://go.dev/wiki/Spelling>). The OAuth wire
-  identifiers are American too (`authorization_endpoint`).
-- **Commit messages:** the Go project uses `pkg/path: summary`; Conventional
-  Commits, which pulsar uses, is the more widespread convention across the
-  wider ecosystem. Either is defensible if chosen deliberately.
-
 ## Go releases
 
 - **Go 1.27.5** (2026-12-08) has security fixes to `encoding/json`,
@@ -209,33 +181,11 @@ Settled conventions:
   urgent. `go vet` gains `scannererr` and `sqlrowserr`, and
   `testing/synctest.Subtest` combines `T.Run` and `synctest.Test`.
 
-## Terraform
-
-The repository holds no Terraform yet. The authorities are HashiCorp's
-[style guide](https://developer.hashicorp.com/terraform/language/style) and
-the standard module structure. What they and the community settle:
-
-- **Files:** `terraform.tf` (a single `terraform` block with
-  `required_version` and `required_providers`), `providers.tf`, `backend.tf`,
-  `main.tf`, `variables.tf` and `outputs.tf` (alphabetical), `locals.tf`.
-- **Structure:** a single root module until the stack grows; nested modules
-  under `modules/` only when something is reused.
-- **Secrets:** `sensitive = true` hides a value from output but leaves it in
-  plain text in state. To keep it out of state, use `ephemeral` variables,
-  outputs and blocks (Terraform 1.10) and write-only arguments (1.11), where
-  the provider offers them
-  (<https://developer.hashicorp.com/terraform/language/manage-sensitive-data>).
-- **Pinning:** pin providers, registry modules and a minimum
-  `required_version`; commit `.terraform.lock.hcl`; ignore state and
-  `.terraform/`.
-- **Tooling:** `terraform fmt -recursive`, `terraform validate`, TFLint,
-  `terraform test`; tfsec is deprecated in favor of Trivy.
-
 ## Repository supply-chain hygiene
 
 OpenSSF Scorecard checks these, and they matter more for an identity
 provider: dependency update automation (Dependabot for Go modules, GitHub
-Actions and Terraform), GitHub Actions pinned by commit SHA, read-only default
+Actions), GitHub Actions pinned by commit SHA, read-only default
 workflow `permissions:`, branch protection with CODEOWNERS, a `SECURITY.md`,
 and a published Scorecard result.
 <https://github.com/ossf/scorecard>

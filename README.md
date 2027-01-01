@@ -1,12 +1,15 @@
 # pulsar
 
 [![CI](https://github.com/palebluedot4/pulsar/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/palebluedot4/pulsar/actions/workflows/ci.yml?query=branch%3Amain)
+[![Integration](https://github.com/palebluedot4/pulsar/actions/workflows/integration.yml/badge.svg?branch=main)](https://github.com/palebluedot4/pulsar/actions/workflows/integration.yml?query=branch%3Amain)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/palebluedot4/pulsar/badge)](https://scorecard.dev/viewer/?uri=github.com/palebluedot4/pulsar)
 
-A reference OpenID Provider in Go, built by AI agents under a harness in
-which every control names the evidence behind it. The provider is the
-artifact; the method is the subject. What the specifications require of it
-is quoted under IDs, and a test cites the IDs it proves.
+A reference OpenID Provider in Go, built by AI agents under controls that each say why they exist
+
+The provider is the artifact; the method is the subject. Each control also says
+what proves that it works, or that nothing does yet. What the specifications
+require of the provider is quoted under IDs, and a test cites the IDs it
+proves.
 
 > [!IMPORTANT]
 > pulsar is a reference implementation, not for production use. The scope
@@ -102,7 +105,7 @@ by endpoint.
 | [RFC 10070](https://www.rfc-editor.org/rfc/rfc10070) JWT Client Authentication Updates                                                         | The issuer as a client assertion's sole audience                                               | [rfc10070](docs/requirements/rfc10070.md)                                          |
 
 Deliberately not implemented, each with its reason in
-[AGENTS.md](AGENTS.md#deliberately-not-doing):
+[docs/scope.md](docs/scope.md):
 
 - implicit and hybrid flows;
 - Dynamic Client Registration and Client ID Metadata Documents;
@@ -119,6 +122,7 @@ Deliberately not implemented, each with its reason in
 | [docs/behavior.md](docs/behavior.md)           | What each endpoint does, its error codes, and the lifetimes of what pulsar issues      |
 | [docs/configuration.md](docs/configuration.md) | The environment variables, and the registry of Clients, End-Users and Resource Servers |
 | [docs/operations.md](docs/operations.md)       | Starting and deploying it, its logs, replacing its keys and secrets, hashing passwords |
+| [docs/scope.md](docs/scope.md)                 | What pulsar leaves out, why, and what would change that                                |
 | [docs/adr/](docs/adr/)                         | Decisions, and the options considered                                                  |
 | [GLOSSARY.md](GLOSSARY.md)                     | The terms these documents use                                                          |
 | [conformance/](conformance/README.md)          | How the conformance suite runs, and why each accepted result is accepted               |
@@ -163,20 +167,20 @@ Client and a browser would, most with a real PostgreSQL behind it.
 ## How it was built
 
 [AGENTS.md](AGENTS.md) is the map agents work from.
-[docs/harness.md](docs/harness.md) lists every control on them and the
-evidence for each, and [docs/research/](docs/research/) holds the dated
-surveys the decisions rest on.
+[docs/harness.md](docs/harness.md) lists every control on them, why it exists,
+its proof and what gets past it, and [docs/research/](docs/research/) holds the
+dated surveys the decisions rest on.
 
 ## Verifying it
 
-Install Go, Node.js, pnpm, jq and Claude Code. Set
-`PULSAR_TEST_DATABASE_URL` to a PostgreSQL 18 server, for a role that may
+Install Go and pnpm, which brings the Node.js that the checks run on. Set
+`TEST_DATABASE_URL` to a PostgreSQL 18 server, for a role that may
 create databases; `make db` starts one in Docker (Compose v2) and prints its
 URL, and `make db-stop` deletes it. Then:
 
 ```sh
-make setup        # once per clone: pinned tools, git hooks, Claude Code plugins
-make verify       # what CI runs
+make setup        # once per clone: pinned tools and the git hook
+make verify       # every check, and known vulnerabilities
 make conformance  # the conformance suite, with Docker (Compose v2), openssl and jq
 make examples     # the examples' tests, with Docker (Compose v2), openssl and Go
 ```

@@ -1,6 +1,6 @@
 // Package postgrestest gives each test a PostgreSQL database of its own.
 //
-// The server is named by PULSAR_TEST_DATABASE_URL, a postgres:// URL for a
+// The server is named by TEST_DATABASE_URL, a postgres:// URL for a
 // role that may create databases. A test that asks for a database while it
 // is unset fails rather than skips, so a gate run without PostgreSQL cannot
 // pass by testing less.
@@ -13,8 +13,8 @@
 // migrations, so they accumulate as migrations change. While no tests run, list
 // them and drop those not wanted; the next test that needs one rebuilds it:
 //
-//	psql "$PULSAR_TEST_DATABASE_URL" -Atc "SELECT datname FROM pg_database WHERE datname LIKE 'pulsar\_template\_%'"
-//	psql "$PULSAR_TEST_DATABASE_URL" -c 'DROP DATABASE pulsar_template_<hash> WITH (FORCE)'
+//	psql "$TEST_DATABASE_URL" -Atc "SELECT datname FROM pg_database WHERE datname LIKE 'pulsar\_template\_%'"
+//	psql "$TEST_DATABASE_URL" -c 'DROP DATABASE pulsar_template_<hash> WITH (FORCE)'
 //
 // A test binary that is killed leaves its tests' databases behind. Each is
 // named by the time it was created, and a test binary that looks for its
@@ -51,7 +51,7 @@
 //
 // Other ways were set aside. A role without a privilege needs a role on
 // the server, and binds no superuser, which the role of
-// PULSAR_TEST_DATABASE_URL may be. Closing the pool, or renaming a table,
+// TEST_DATABASE_URL may be. Closing the pool, or renaming a table,
 // fails every later step that uses it, of every kind, not one. A pgx
 // tracer that cancels a query fails it in pgx, without PostgreSQL, so the
 // transaction is not aborted as a failure of PostgreSQL's would be.
@@ -79,7 +79,7 @@ import (
 	"github.com/palebluedot4/pulsar/internal/postgres"
 )
 
-const envURL = "PULSAR_TEST_DATABASE_URL"
+const envURL = "TEST_DATABASE_URL"
 
 // templateLockID is the advisory lock, taken on the server's maintenance
 // database, under which a template is built. Its value is arbitrary.
