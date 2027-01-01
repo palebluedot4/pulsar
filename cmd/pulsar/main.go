@@ -215,7 +215,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", cfg.Addr)
 	if err != nil {
-		return fmt.Errorf("listen: %v", err)
+		return fmt.Errorf("PULSAR_ADDR: %v", err)
 	}
 	// Requests' contexts derive from requestCtx, which a signal does not
 	// cancel, so that the requests in flight then can finish. It is canceled

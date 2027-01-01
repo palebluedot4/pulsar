@@ -73,7 +73,7 @@ func SignIn(ctx context.Context, cfg Config) (*Session, error) {
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
-		return nil, fmt.Errorf("listen on the loopback interface: %v", err)
+		return nil, err
 	}
 
 	endpoint := provider.Endpoint()

@@ -175,8 +175,5 @@ func (l *Limiter) Succeeded(ctx context.Context, target Target) error {
 // now. Attempt treats a forgotten count as none, so a count kept past it
 // is never used; deleting it only bounds how long it stays.
 func DeleteDue(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
-	if err := queries.New(db).DeleteForgottenTargets(ctx, now); err != nil {
-		return fmt.Errorf("delete forgotten login attempts: %v", err)
-	}
-	return nil
+	return queries.New(db).DeleteForgottenTargets(ctx, now)
 }
