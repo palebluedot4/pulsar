@@ -1,6 +1,3 @@
--- Every time is pulsar's, passed in: no query reads the database's clock,
--- so that tests control it.
-
 -- name: FindLoginSession :one
 SELECT data, version
 FROM login_sessions

@@ -55,8 +55,8 @@ type ListSigningKeysRow struct {
 	ActivatesAt      time.Time
 }
 
-// In the order they start signing, so that the key signing now is the last
-// whose activates_at has passed.
+// Returns the keys in the order they start signing, so that the key signing
+// now is the last whose activates_at has passed.
 func (q *Queries) ListSigningKeys(ctx context.Context) ([]ListSigningKeysRow, error) {
 	rows, err := q.db.Query(ctx, listSigningKeys)
 	if err != nil {
@@ -81,7 +81,8 @@ const lockSigningKeyGeneration = `-- name: LockSigningKeyGeneration :exec
 SELECT pg_advisory_xact_lock($1::bigint)
 `
 
-// Held until the transaction ends.
+// Takes the lock that lets one transaction at a time create a signing key,
+// and holds it until the transaction ends.
 func (q *Queries) LockSigningKeyGeneration(ctx context.Context, lockID int64) error {
 	_, err := q.db.Exec(ctx, lockSigningKeyGeneration, lockID)
 	return err

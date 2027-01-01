@@ -2,6 +2,9 @@
 # the goose migrations, which are the one schema. The generated code
 # imports only pgx. `make sqlc` regenerates it; `make check` fails when it
 # is stale.
+#
+# Every time in a query is pulsar's, passed in: none reads the database's
+# clock, so that tests control it.
 version: "2"
 sql:
   - engine: postgresql
@@ -16,6 +19,7 @@ sql:
         overrides:
           - db_type: timestamptz
             go_type: time.Time
+    rules: [no-not-in-subquery, limit-needs-order, write-needs-where]
   - engine: postgresql
     schema: internal/postgres/migrations
     queries: internal/login/queries.sql
@@ -28,6 +32,7 @@ sql:
         overrides:
           - db_type: timestamptz
             go_type: time.Time
+    rules: [no-not-in-subquery, limit-needs-order, write-needs-where]
   - engine: postgresql
     schema: internal/postgres/migrations
     queries: internal/oidc/queries.sql
@@ -40,6 +45,7 @@ sql:
         overrides:
           - db_type: timestamptz
             go_type: time.Time
+    rules: [no-not-in-subquery, limit-needs-order, write-needs-where]
   - engine: postgresql
     schema: internal/postgres/migrations
     queries: internal/guessing/queries.sql
@@ -52,3 +58,14 @@ sql:
         overrides:
           - db_type: timestamptz
             go_type: time.Time
+    rules: [no-not-in-subquery, limit-needs-order, write-needs-where]
+rules:
+  - name: no-not-in-subquery
+    message: "NOT IN (SELECT ...) finds nothing once the subquery yields a null; use NOT EXISTS"
+    rule: query.sql.matches("(?i)\\bnot\\s+in\\s*\\(\\s*select\\b")
+  - name: limit-needs-order
+    message: "LIMIT without ORDER BY returns arbitrary rows"
+    rule: query.cmd == "many" && query.sql.matches("(?i)\\blimit\\b") && !query.sql.matches("(?i)\\border\\s+by\\b")
+  - name: write-needs-where
+    message: "UPDATE or DELETE without WHERE changes every row"
+    rule: query.sql.matches("(?im)^\\s*(update|delete\\s+from)\\b") && !query.sql.matches("(?i)\\bwhere\\b")

@@ -150,7 +150,6 @@ func (q *Queries) FindConsent(ctx context.Context, arg FindConsentParams) (FindC
 }
 
 const findLoginSession = `-- name: FindLoginSession :one
-
 SELECT data, version
 FROM login_sessions
 WHERE token = $1 AND expiry > $2
@@ -166,8 +165,6 @@ type FindLoginSessionRow struct {
 	Version int64
 }
 
-// Every time is pulsar's, passed in: no query reads the database's clock,
-// so that tests control it.
 func (q *Queries) FindLoginSession(ctx context.Context, arg FindLoginSessionParams) (FindLoginSessionRow, error) {
 	row := q.db.QueryRow(ctx, findLoginSession, arg.Token, arg.Now)
 	var i FindLoginSessionRow
