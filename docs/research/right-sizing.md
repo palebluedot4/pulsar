@@ -1,4 +1,19 @@
+---
+checked: 2026-12-24
+look_by: 2027-04-01
+decides:
+  - .claude/skills/right-sizing/SKILL.md
+watches: claude-code
+---
+
 # Right-sizing: where its principles come from, and how to write the skill
+
+**Changed in January 2027.** The skill moved from a plugin to `.claude/skills/` and was
+rewritten. It now looks in the repository before it asks or researches: for the scale, for
+an earlier answer, and for a rule on how to record one. The record opens with the decision,
+so that the next reader finds it first. The principles below did not change.
+Its interview round, one round of questions each with a recommended default, borrows its
+shape from Matt Pocock's `grilling` skill (<https://github.com/mattpocock/skills>).
 
 Surveyed 2026-12-24 for #130, which rewrites the `right-sizing` skill for
 Opus. It asks two questions. Which engineering principles bear on sizing a
@@ -20,8 +35,8 @@ could not be checked against its original is marked **UNVERIFIED**.
 
 ## What the model already does
 
-[results.md](../../plugins/right-sizing/evals/results.md) records that the
-skill's effect is research: without it no run fetched a source, and
+The [results of 2026-12-24](https://github.com/palebluedot4/pulsar/blob/16441b1/plugins/right-sizing/evals/results.md)
+record that the skill's effect is research: without it no run fetched a source, and
 `right-sized` passed in every run of both arms. To see which principles are
 default behavior, the final replies of its runs on `claude-opus-5-6` were
 read: the four decision cases that state a scale. 0.1.0 is the skill before
@@ -268,7 +283,8 @@ Anthropic's pages print no publication date.
 ## What this means for the skill
 
 What the rewrite did with this, and what the eval showed. The scores are in
-[results.md](../../plugins/right-sizing/evals/results.md).
+the [results of 2026-12-24](https://github.com/palebluedot4/pulsar/blob/16441b1/plugins/right-sizing/evals/results.md);
+the [latest run](../../.claude/skills/right-sizing/evals/results.md) had the same.
 
 1. **The emphasis written for weaker models is gone.** In the description:
    "Use it before answering, not as an offer afterwards" and "even when the

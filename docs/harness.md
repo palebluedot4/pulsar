@@ -95,6 +95,20 @@ history of each control, is in
   other than Claude Code do not read them
 - **Remove when:** A linter gets the rule
 
+### Skill `right-sizing`, in `.claude/skills/`
+
+- **Why:** A model that is asked which tool to use answers from its training and
+  researches nothing. The skill has it read current primary sources, size the decision
+  to the project and record both
+- **Proof:** Its cases, in `evals/` beside it, last run on 2027-01-01: better in 5 of 5
+  cases where a model without it researched nothing, and it fired in none of 9 runs where
+  it should not
+- **Misses:** A decision costs several times as much with it. Whether the decisions are
+  better is not shown: they fitted the scale without it too
+- **Remove when:** The model researches unasked
+
+## Sensors, computational
+
 ### `make check`
 
 - **Why:** Work called done that is not. One definition of done, the same for a
