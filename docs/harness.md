@@ -204,7 +204,7 @@ history of each control, is in
   checks only the commits. An edited title runs it again, which a rerun of CI does not
   do (#7)
 - **Proof:** `internal/harness/title_test.go` tests its script, `scripts/check-title.sh`.
-  The workflow has not run yet in this form
+  The workflow passed a title on 2027-01-01 (#157); none that it refuses has reached it
 - **Misses:** Dependabot's titles, which cannot be configured to follow the rules
 
 ### Self-check, `scripts/harness/self-check.ts`
@@ -230,7 +230,7 @@ history of each control, is in
 
 - **Why:** A push that passed only on the machine it came from, or never ran the
   gate
-- **Proof:** None yet in this form
+- **Proof:** It ran on 2027-01-01 and passed (#157). It has caught nothing yet in this form
 - **Misses:** macOS: it runs on Linux only, where Bash accepts syntax that Bash 3.2
   does not have
 
@@ -240,7 +240,7 @@ history of each control, is in
   OpenID Foundation's suite does not: it checks the Config OP, Basic OP, Form Post
   Basic and RP-Initiated Logout plans over the wire. The maintainer's decision (#11)
 - **Proof:** `conformance/README.md` has the recorded run. Its job in
-  `.github/workflows/integration.yml` has not run yet from there
+  `.github/workflows/integration.yml` passed on 2027-01-01 (#157)
 - **Misses:** What the four plans do not cover, and pages that a person has to judge.
   An entry in `conformance/` accepts a result, with its reason
 - **Needs:** Docker, so the user or CI runs it
@@ -252,7 +252,7 @@ history of each control, is in
   network, with `golang.org/x/oauth2`, `go-oidc` and `go-jose`. The maintainer's
   decision (#70)
 - **Proof:** `examples/README.md` says what its tests prove. Its job in
-  `.github/workflows/integration.yml` has not run yet from there
+  `.github/workflows/integration.yml` passed on 2027-01-01 (#157)
 - **Misses:** Every other client library
 - **Needs:** Docker, so the user or CI runs it
 
