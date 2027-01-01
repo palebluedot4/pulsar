@@ -154,7 +154,6 @@ func (q *Queries) InsertAccessToken(ctx context.Context, arg InsertAccessTokenPa
 }
 
 const insertAuthorizationCode = `-- name: InsertAuthorizationCode :exec
-
 INSERT INTO authorization_codes (code_hash, client_id, redirect_uri, subject, scopes, nonce, code_challenge, claims, resource, auth_time, expiry, delete_after)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
 `
@@ -173,14 +172,6 @@ type InsertAuthorizationCodeParams struct {
 	Expiry        time.Time
 }
 
-// Every time is pulsar's, passed in: no query reads the database's clock,
-// so that tests control it.
-//
-// The periodic deletions, which DeleteDue runs, skip a row another
-// transaction has locked, so that none waits for one while it holds
-// others: two transactions that each lock several rows of a table, in
-// different orders, could otherwise each wait for the other. The next run
-// deletes the row, if it is still due.
 // A code not redeemed may be deleted once it has expired.
 func (q *Queries) InsertAuthorizationCode(ctx context.Context, arg InsertAuthorizationCodeParams) error {
 	_, err := q.db.Exec(ctx, insertAuthorizationCode,

@@ -41,7 +41,6 @@ func (q *Queries) ForgetTarget(ctx context.Context, target []byte) error {
 }
 
 const lockTarget = `-- name: LockTarget :one
-
 INSERT INTO login_attempts AS a (target, attempts, next_attempt, delete_after)
 VALUES ($1, 0, $2, $2)
 ON CONFLICT (target) DO UPDATE SET attempts = a.attempts
@@ -59,8 +58,6 @@ type LockTargetRow struct {
 	DeleteAfter time.Time
 }
 
-// Every time is pulsar's, passed in: no query reads the database's clock,
-// so that tests control it.
 // Returns the Target's count, adding one already forgotten if it has
 // none, and locks its row until the transaction ends. The update changes
 // nothing; it is there because ON CONFLICT DO UPDATE, unlike a SELECT

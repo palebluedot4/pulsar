@@ -1,5 +1,4 @@
--- pulsar's whole schema. It was 15 migrations until #129 combined them,
--- before any deployment. Once pulsar is deployed, a change to the schema is
+-- pulsar's whole schema. Once pulsar is deployed, a change to the schema is
 -- a new migration, never an edit of this one, which goose does not apply
 -- again to a database that has it.
 --
@@ -197,8 +196,7 @@ CREATE TABLE refresh_tokens (
     -- The SHA-256 of the refresh token, so that no row holds one a Client
     -- could redeem.
     token_hash bytea PRIMARY KEY,
-    family_id bigint NOT NULL
-    REFERENCES refresh_token_families (id) ON DELETE CASCADE,
+    family_id bigint NOT NULL REFERENCES refresh_token_families (id) ON DELETE CASCADE,
     -- Whether a token request has redeemed the refresh token, which may be
     -- redeemed once.
     used boolean NOT NULL DEFAULT false

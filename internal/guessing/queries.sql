@@ -1,6 +1,3 @@
--- Every time is pulsar's, passed in: no query reads the database's clock,
--- so that tests control it.
-
 -- name: LockTarget :one
 -- Returns the Target's count, adding one already forgotten if it has
 -- none, and locks its row until the transaction ends. The update changes

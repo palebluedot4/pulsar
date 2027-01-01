@@ -1,10 +1,17 @@
 package postgres_test
 
 import (
+	_ "embed"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/palebluedot4/pulsar/internal/postgres"
+	"github.com/palebluedot4/pulsar/internal/postgres/postgrestest"
 )
+
+//go:embed schema_check.sql
+var schemaCheck string
 
 // A pool holds at most ten connections, whatever the host's CPU count,
 // unless the connection string sets pool_max_conns, in either of its forms.
@@ -36,5 +43,24 @@ func TestOpenMaxConns(t *testing.T) {
 				t.Errorf("Open(%q) MaxConns = %d, want %d", tt.databaseURL, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestSchema looks at the result of all migrations, which a linter of single
+// files cannot see: for a foreign key without an index, and for a column of a
+// type that PostgreSQL advises against.
+func TestSchema(t *testing.T) {
+	t.Parallel()
+	type fault struct{ Object, Fault string }
+	rows, err := postgrestest.Open(t, postgrestest.NewDatabase(t)).Query(t.Context(), schemaCheck)
+	if err != nil {
+		t.Fatal(err)
+	}
+	faults, err := pgx.CollectRows(rows, pgx.RowToStructByPos[fault])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range faults {
+		t.Errorf("schema: %s: %s", f.Object, f.Fault)
 	}
 }
