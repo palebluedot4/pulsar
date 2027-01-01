@@ -88,11 +88,11 @@ type Interaction struct {
 	finish bool // whether Save removes what is recorded for the request
 }
 
-// Interaction loads r's Login Session, or a new empty one, and returns
+// FetchInteraction loads r's Login Session, or a new empty one, and returns
 // what it records about the authorization request whose parameters,
 // encoded as a query, are query: the same query the endpoint sends the
 // browser to the login page and the consent form with.
-func (s *Sessions) Interaction(r *http.Request, query string) (*Interaction, error) {
+func (s *Sessions) FetchInteraction(r *http.Request, query string) (*Interaction, error) {
 	r, err := s.load(r)
 	if err != nil {
 		return nil, err
@@ -191,7 +191,7 @@ const forgetAttempts = 5
 // returns the Subject of the End-User signed in, or "" if no one is.
 func (s *Sessions) Forget(r *http.Request, query string) (subject string, err error) {
 	for range forgetAttempts {
-		i, err := s.Interaction(r, query)
+		i, err := s.FetchInteraction(r, query)
 		if err != nil {
 			return "", err
 		}

@@ -39,8 +39,8 @@ const codeSize = 32
 
 // JWTKeys signs JWTs with the OP's active signing key, and verifies them
 // against the keys it publishes, as signing.KeySet does. It is an
-// interface because signing depends, through config, on this package's
-// Issuer.
+// interface because signing imports this package, for TokenLifetime and,
+// through config, for Issuer.
 type JWTKeys interface {
 	// SignJWT returns a JWT in the JWS Compact Serialization whose claims
 	// are claims, encoded as JSON, and whose header names typ as its type.

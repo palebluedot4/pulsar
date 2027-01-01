@@ -39,7 +39,7 @@ func (c *Consents) Covers(ctx context.Context, subject, clientID string, scopes 
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("find the Consent: %w", err)
+		return false, fmt.Errorf("find the Consent: %v", err)
 	}
 	if resourceServer != "" && !slices.Contains(allowed.ResourceServers, resourceServer) {
 		return false, nil
@@ -68,7 +68,7 @@ func (c *Consents) Allow(ctx context.Context, subject, clientID string, scopes [
 	}
 	params := queries.AddToConsentParams{Subject: subject, ClientID: clientID, Scopes: scopes, ResourceServers: resourceServers}
 	if err := c.queries.AddToConsent(ctx, params); err != nil {
-		return fmt.Errorf("add to the Consent: %w", err)
+		return fmt.Errorf("add to the Consent: %v", err)
 	}
 	return nil
 }
@@ -173,7 +173,7 @@ func WriteConsentPage(w http.ResponseWriter, p ConsentPage) error {
 		Allow:        allowValue,
 		Deny:         denyValue,
 	}
-	return writePage(w, consentTemplate, data)
+	return writePage(w, http.StatusOK, consentTemplate, data)
 }
 
 // ConsentHandler serves the consent form's submission, by POST, at path.

@@ -82,7 +82,7 @@ var logoutTemplate = template.Must(template.New("logout").Parse(`<!doctype html>
 // every page pulsar serves. It must be called after the Login Session is
 // saved.
 func WriteLogoutPage(w http.ResponseWriter, p LogoutPage) error {
-	return writePage(w, logoutTemplate, logoutPageData{
+	return writePage(w, http.StatusOK, logoutTemplate, logoutPageData{
 		LogoutPage:   p,
 		EndUserField: endUserField,
 		Logout:       logoutValue,
@@ -111,7 +111,7 @@ var logoutOutcomeTemplate = template.Must(template.New("logout outcome").Parse(`
 // left, or still signed in, if they declined and theirs is kept. It must
 // be called after the Login Session is ended or saved.
 func WriteLogoutOutcomePage(w http.ResponseWriter, signedOut bool) error {
-	return writePage(w, logoutOutcomeTemplate, signedOut)
+	return writePage(w, http.StatusOK, logoutOutcomeTemplate, signedOut)
 }
 
 // LogoutForm is a submission of the confirmation form.
@@ -156,9 +156,9 @@ type LogoutSession struct {
 	r        *http.Request // carries the loaded Login Session
 }
 
-// LogoutSession loads r's Login Session, or a new empty one, for a request
+// FetchLogoutSession loads r's Login Session, or a new empty one, for a request
 // to log out.
-func (s *Sessions) LogoutSession(r *http.Request) (*LogoutSession, error) {
+func (s *Sessions) FetchLogoutSession(r *http.Request) (*LogoutSession, error) {
 	r, err := s.load(r)
 	if err != nil {
 		return nil, err
@@ -210,7 +210,7 @@ func (l *LogoutSession) End(w http.ResponseWriter) (bool, error) {
 func (l *LogoutSession) delete() (bool, error) {
 	ended, err := l.sessions.store.end(l.r.Context())
 	if err != nil {
-		return false, fmt.Errorf("end the Login Session: %w", err)
+		return false, fmt.Errorf("end the Login Session: %v", err)
 	}
 	return ended, nil
 }

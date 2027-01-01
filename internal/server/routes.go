@@ -29,8 +29,9 @@ func addRoutes(mux *http.ServeMux, logger *slog.Logger, issuer *oidc.Issuer, poo
 	mux.Handle("GET "+oidc.JWKSPath(issuer), keys.HandleJWKS())
 
 	// The login page and the protocol endpoints below need the database's
-	// tables, and the token endpoint the signing keys, so they wait, as
-	// readiness does, until the schema is migrated and the keys loaded.
+	// tables, and the token, revocation, UserInfo and logout endpoints the
+	// signing keys, so they wait, as readiness does, until the schema is
+	// migrated and the keys loaded.
 	loginPath := issuer.Route(login.Path)
 	authorizationPath := oidc.AuthorizationPath(issuer)
 	sessions := login.NewSessions(pool, reg)

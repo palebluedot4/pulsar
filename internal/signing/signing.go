@@ -227,7 +227,7 @@ type Rotated struct {
 // replica could decrypt a key stored under it.
 func (s *KeySet) Rotate(ctx context.Context) (Rotated, error) {
 	if err := s.reload(ctx); errors.Is(err, errNoKey) {
-		return Rotated{}, fmt.Errorf("%w; start pulsar against it first, which generates one", err)
+		return Rotated{}, fmt.Errorf("%v; start pulsar against it first, which generates one", err)
 	} else if err != nil {
 		return Rotated{}, err
 	}
@@ -274,18 +274,18 @@ func (s *KeySet) SignJWT(typ string, claims any) (string, error) {
 	}
 	payload, err := json.Marshal(claims)
 	if err != nil {
-		return "", fmt.Errorf("signing: encode claims: %w", err)
+		return "", fmt.Errorf("signing: encode claims: %v", err)
 	}
 	signer, err := jose.NewSigner(
 		jose.SigningKey{Algorithm: algorithm, Key: jose.JSONWebKey{Key: key.Signer, KeyID: key.KID}},
 		(&jose.SignerOptions{}).WithType(jose.ContentType(typ)),
 	)
 	if err != nil {
-		return "", fmt.Errorf("signing: %w", err)
+		return "", fmt.Errorf("signing: %v", err)
 	}
 	jws, err := signer.Sign(payload)
 	if err != nil {
-		return "", fmt.Errorf("signing: sign: %w", err)
+		return "", fmt.Errorf("signing: sign: %v", err)
 	}
 	return jws.CompactSerialize()
 }
@@ -422,7 +422,7 @@ func (s *KeySet) ensureKey(ctx context.Context) error {
 func (s *KeySet) generate(delay time.Duration) (queries.InsertSigningKeyParams, error) {
 	key, err := rsa.GenerateKey(rand.Reader, keyBits)
 	if err != nil {
-		return queries.InsertSigningKeyParams{}, fmt.Errorf("generate signing key: %w", err)
+		return queries.InsertSigningKeyParams{}, fmt.Errorf("generate signing key: %v", err)
 	}
 	kid, err := thumbprint(&key.PublicKey)
 	if err != nil {
@@ -430,7 +430,7 @@ func (s *KeySet) generate(delay time.Duration) (queries.InsertSigningKeyParams, 
 	}
 	der, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
-		return queries.InsertSigningKeyParams{}, fmt.Errorf("encode signing key: %w", err)
+		return queries.InsertSigningKeyParams{}, fmt.Errorf("encode signing key: %v", err)
 	}
 	now := time.Now()
 	return queries.InsertSigningKeyParams{
@@ -489,7 +489,7 @@ func (s *KeySet) reload(ctx context.Context) error {
 		if !ok {
 			key, err = s.open(row.Kid, row.SealedPrivateKey)
 			if err != nil {
-				return fmt.Errorf("signing key %s: %w", row.Kid, err)
+				return fmt.Errorf("signing key %s: %v", row.Kid, err)
 			}
 		}
 		keys[row.Kid] = key
@@ -503,7 +503,7 @@ func (s *KeySet) reload(ctx context.Context) error {
 	}
 	jwks, err := json.Marshal(set)
 	if err != nil {
-		return fmt.Errorf("encode JWK Set: %w", err)
+		return fmt.Errorf("encode JWK Set: %v", err)
 	}
 	s.loaded.Store(&snapshot{keys: keys, hints: hints, signers: signers, jwks: jwks})
 	return nil
@@ -520,7 +520,7 @@ func (s *KeySet) publicKey(previous *snapshot, row queries.ListSigningKeysRow) (
 	}
 	key, err := s.open(row.Kid, row.SealedPrivateKey)
 	if err != nil {
-		return nil, fmt.Errorf("signing key %s: %w", row.Kid, err)
+		return nil, fmt.Errorf("signing key %s: %v", row.Kid, err)
 	}
 	return &key.PublicKey, nil
 }
@@ -536,7 +536,7 @@ func (s *KeySet) open(kid string, sealed []byte) (*rsa.PrivateKey, error) {
 	}
 	parsed, err := x509.ParsePKCS8PrivateKey(der)
 	if err != nil {
-		return nil, fmt.Errorf("decode: %w", err)
+		return nil, fmt.Errorf("decode: %v", err)
 	}
 	key, ok := parsed.(*rsa.PrivateKey)
 	if !ok || key.N.BitLen() < keyBits {
@@ -559,7 +559,7 @@ func thumbprint(pub *rsa.PublicKey) (string, error) {
 	jwk := jose.JSONWebKey{Key: pub}
 	b, err := jwk.Thumbprint(crypto.SHA256)
 	if err != nil {
-		return "", fmt.Errorf("compute thumbprint: %w", err)
+		return "", fmt.Errorf("compute thumbprint: %v", err)
 	}
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }

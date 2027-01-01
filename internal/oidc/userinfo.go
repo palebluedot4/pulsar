@@ -53,12 +53,7 @@ func (p *Provider) HandleUserInfo() http.Handler {
 }
 
 func (p *Provider) userInfo(w http.ResponseWriter, r *http.Request) {
-	// Every response is about an End-User or a credential, and no cache
-	// may keep it.
-	h := w.Header()
-	h.Set("Cache-Control", "no-store")
-	h.Set("Pragma", "no-cache")
-	h.Add("Vary", "Origin")
+	setCredentialHeaders(w)
 
 	claims, bErr := p.userInfoClaims(w, r)
 	if bErr != nil && bErr.status == http.StatusInternalServerError {
@@ -76,7 +71,7 @@ func (p *Provider) userInfo(w http.ResponseWriter, r *http.Request) {
 		if bErr.code != "" {
 			challenge += `, error="` + bErr.code + `", error_description="` + bErr.desc + `"`
 		}
-		h.Set("WWW-Authenticate", challenge)
+		w.Header().Set("WWW-Authenticate", challenge)
 		w.WriteHeader(bErr.status)
 		return
 	}

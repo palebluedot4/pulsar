@@ -37,7 +37,7 @@ func ParseIssuer(raw string) (*Issuer, error) {
 		if ue, ok := errors.AsType[*url.Error](err); ok {
 			err = ue.Err
 		}
-		return nil, fmt.Errorf("not a URL: %w", err)
+		return nil, fmt.Errorf("not a URL: %v", err)
 	}
 	if u.User != nil {
 		// The value is not quoted, since it holds credentials.

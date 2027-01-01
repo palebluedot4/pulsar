@@ -76,7 +76,7 @@ func (p *Provider) HandleLogout() http.Handler {
 			return
 		}
 		known := r.Method != http.MethodPost || p.sessions.HasCookie(r)
-		session, err := p.sessions.LogoutSession(r)
+		session, err := p.sessions.FetchLogoutSession(r)
 		if err != nil {
 			p.logoutFailed(w, r, err)
 			return
@@ -143,7 +143,7 @@ func (p *Provider) HandleLogoutConfirmation() http.Handler {
 			p.errorPage(w, msg)
 			return
 		}
-		session, err := p.sessions.LogoutSession(r)
+		session, err := p.sessions.FetchLogoutSession(r)
 		if err != nil {
 			p.logoutFailed(w, r, err)
 			return

@@ -30,9 +30,13 @@ const assertionMargin = time.Minute
 //
 // Every endpoint checks a record's expiry itself, so a record kept past
 // the time it is due is never accepted; deleting it then only bounds how
-// long it stays. Each
-// deletion is attempted even if another fails, and their errors are
-// returned joined.
+// long it stays. Each deletion is attempted even if another fails, and
+// their errors are returned joined.
+//
+// A deletion skips a row that another transaction has locked, so that none
+// waits for one while it holds others: two transactions that each lock
+// several rows of a table, in different orders, could otherwise each wait
+// for the other. The next run deletes the row, if it is still due.
 func DeleteDue(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 	q := queries.New(db)
 	deletions := []struct {
@@ -49,7 +53,7 @@ func DeleteDue(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 	var errs []error
 	for _, d := range deletions {
 		if err := d.delete(ctx, now); err != nil {
-			errs = append(errs, fmt.Errorf("delete %s: %w", d.what, err))
+			errs = append(errs, fmt.Errorf("delete %s: %v", d.what, err))
 		}
 	}
 	return errors.Join(errs...)

@@ -147,7 +147,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 
 	cfg, err := config.Load(getenv)
 	if err != nil {
-		return fmt.Errorf("load config: %w", err)
+		return fmt.Errorf("load config: %v", err)
 	}
 	logger := slog.New(slog.NewJSONHandler(stdout, nil))
 	if rotating {
@@ -159,7 +159,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	// after a connection.
 	reg, err := registry.Load(cfg.RegistryFile)
 	if err != nil {
-		return fmt.Errorf("load the registry at PULSAR_REGISTRY: %w", err)
+		return fmt.Errorf("load the registry at PULSAR_REGISTRY: %v", err)
 	}
 	// The issuer is the default resource, for UserInfo (RFC 9068 §3). An
 	// access token for a Resource Server of that identifier would name the
@@ -174,7 +174,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	if cfg.TLSCertFile != "" {
 		cert, err := tls.LoadX509KeyPair(cfg.TLSCertFile, cfg.TLSKeyFile)
 		if err != nil {
-			return fmt.Errorf("load PULSAR_TLS_CERT and PULSAR_TLS_KEY: %w", err)
+			return fmt.Errorf("load PULSAR_TLS_CERT and PULSAR_TLS_KEY: %v", err)
 		}
 		tlsConfig = &tls.Config{
 			Certificates: []tls.Certificate{cert},
@@ -189,7 +189,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	// wait for a connection.
 	pool, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
-		return fmt.Errorf("open the database at PULSAR_DATABASE_URL: %w", err)
+		return fmt.Errorf("open the database at PULSAR_DATABASE_URL: %v", err)
 	}
 	// Close waits for every connection to be given back: by the goroutines
 	// below, which have returned by then, and by the requests still running
@@ -201,7 +201,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", cfg.Addr)
 	if err != nil {
-		return fmt.Errorf("listen: %w", err)
+		return fmt.Errorf("listen: %v", err)
 	}
 	// Requests' contexts derive from requestCtx, which a signal does not
 	// cancel, so that the requests in flight then can finish. It is canceled
@@ -239,7 +239,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 			serve = func() error { return srv.ServeTLS(ln, "", "") }
 		}
 		if err := serve(); !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("serve: %w", err)
+			return fmt.Errorf("serve: %v", err)
 		}
 		return nil
 	})
@@ -253,8 +253,6 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		}
 		return nil
 	})
-	// Migrate and load the signing keys, and then reload the keys and delete
-	// the records due until the run ends.
 	g.Go(func() error {
 		if err := prepare(runCtx, pool, keys, logger); err != nil {
 			if ctx.Err() != nil {
@@ -284,12 +282,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 func rotateKeys(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	pool, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
-		return fmt.Errorf("open the database at PULSAR_DATABASE_URL: %w", err)
+		return fmt.Errorf("open the database at PULSAR_DATABASE_URL: %v", err)
 	}
 	defer pool.Close()
 	rotated, err := signing.New(pool, cfg.Secret).Rotate(ctx)
 	if err != nil {
-		return fmt.Errorf("rotate the signing key: %w", err)
+		return fmt.Errorf("rotate the signing key: %v", err)
 	}
 	logger.InfoContext(ctx, "signing key stored", "kid", rotated.KID, "signs_from", rotated.SignsFrom)
 	return nil
@@ -350,16 +348,16 @@ func runDeletion(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) {
 
 // prepare migrates the database and then loads the signing keys,
 // generating the first one if there is none. A failure of either ends the
-// run, as a failed migration always has: a replica that cannot serve
-// tokens must not stay up looking healthy to its liveness probe.
+// run: a replica that cannot serve tokens must not stay up looking healthy to
+// its liveness probe.
 func prepare(ctx context.Context, pool *pgxpool.Pool, keys *signing.KeySet, logger *slog.Logger) error {
 	applied, err := postgres.Migrate(ctx, pool)
 	if err != nil {
-		return fmt.Errorf("migrate the database at PULSAR_DATABASE_URL: %w", err)
+		return fmt.Errorf("migrate the database at PULSAR_DATABASE_URL: %v", err)
 	}
 	logger.InfoContext(ctx, "migrated", "applied", applied)
 	if err := keys.Load(ctx); err != nil {
-		return fmt.Errorf("load the signing keys: %w", err)
+		return fmt.Errorf("load the signing keys: %v", err)
 	}
 	return nil
 }

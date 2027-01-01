@@ -9,8 +9,12 @@
 // migrations and named by their content's hash. Test binaries running in
 // parallel, or worktrees with different migrations, therefore never share a
 // database or a stale template. Each test's database is dropped when the
-// test ends; templates are kept for the next run (docs/harness.md says how
-// to drop them).
+// test ends; templates are kept for the next run, one for each distinct set of
+// migrations, so they accumulate as migrations change. While no tests run, list
+// them and drop those not wanted; the next test that needs one rebuilds it:
+//
+//	psql "$PULSAR_TEST_DATABASE_URL" -Atc "SELECT datname FROM pg_database WHERE datname LIKE 'pulsar\_template\_%'"
+//	psql "$PULSAR_TEST_DATABASE_URL" -c 'DROP DATABASE pulsar_template_<hash> WITH (FORCE)'
 //
 // A test binary that is killed leaves its tests' databases behind. Each is
 // named by the time it was created, and a test binary that looks for its
@@ -342,7 +346,7 @@ func withDatabase(server *url.URL, name string) string {
 func withConn(ctx context.Context, databaseURL, name string, f func(*pgx.Conn) error) error {
 	conn, err := pgx.Connect(ctx, databaseURL)
 	if err != nil {
-		return fmt.Errorf("connect to %s: %w", name, err)
+		return fmt.Errorf("connect to %s: %v", name, err)
 	}
 	defer conn.Close(ctx) //nolint:errcheck // Closing after use; a failure loses nothing, and ends the session's locks.
 	return f(conn)
@@ -470,12 +474,12 @@ func buildTemplate(server *url.URL) (string, error) {
 
 	err = withServer(ctx, server, func(conn *pgx.Conn) error {
 		if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", templateLockID); err != nil {
-			return fmt.Errorf("lock: %w", err)
+			return fmt.Errorf("lock: %v", err)
 		}
 		defer dropStale(ctx, conn)
 		var exists bool
 		if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)", name).Scan(&exists); err != nil {
-			return fmt.Errorf("look up template: %w", err)
+			return fmt.Errorf("look up template: %v", err)
 		}
 		if exists {
 			return nil
@@ -566,7 +570,7 @@ func migrationsSum() (string, error) {
 		return nil
 	})
 	if err != nil {
-		return "", fmt.Errorf("hash migrations: %w", err)
+		return "", fmt.Errorf("hash migrations: %v", err)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:16], nil
 }

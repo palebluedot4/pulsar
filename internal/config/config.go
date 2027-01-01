@@ -62,7 +62,7 @@ func Load(getenv func(string) string) (Config, error) {
 
 	issuer, err := oidc.ParseIssuer(getenv("PULSAR_ISSUER"))
 	if err != nil {
-		return Config{}, fmt.Errorf("PULSAR_ISSUER: %w", err)
+		return Config{}, fmt.Errorf("PULSAR_ISSUER: %v", err)
 	}
 	cfg.Issuer = issuer
 
