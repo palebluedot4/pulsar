@@ -102,7 +102,7 @@ func TestClientCredentials(t *testing.T) {
 			scope: "orders:read", wantScope: "orders:read",
 		},
 		{
-			name: "client_secret_basic, several scopes, one twice", clientID: "batch", basic: credentials{"batch", batchSecret},
+			name: "client_secret_basic_several_scopes_one_twice", clientID: "batch", basic: credentials{"batch", batchSecret},
 			scope: "orders:write orders:read orders:write", wantScope: "orders:write orders:read",
 		},
 		{
@@ -184,11 +184,13 @@ func TestClientCredentialsTokenElsewhere(t *testing.T) {
 	handler := newFlowHandlerFor(t, pool, machineRegistry(t))
 	accessToken := tokenResponseOf(t, tokenRequest(t, handler, "batch", batchSecret, clientCredentialsForm(ordersServer, "orders:read"))).AccessToken
 
-	if got := userInfoError(t, userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized); got != "invalid_token" {
-		t.Errorf("UserInfo with a machine Client's access token error = %q, want %q", got, "invalid_token")
+	if diff := userInfoErrorDiff(userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized, "invalid_token"); diff != "" {
+		t.Errorf("UserInfo with a machine Client's access token response mismatch (-want +got):\n%s", diff)
 	}
 	b := &browser{t: t, handler: handler}
-	wantRevocationOK(t, b.do(newRevocationRequest(t, "batch", batchSecret, revocationForm(accessToken, "access_token"))))
+	if diff := revocationDiff(b.do(newRevocationRequest(t, "batch", batchSecret, revocationForm(accessToken, "access_token")))); diff != "" {
+		t.Fatalf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
+	}
 
 	var recorded int
 	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM access_tokens").Scan(&recorded); err != nil {
@@ -231,58 +233,58 @@ func TestClientCredentialsErrors(t *testing.T) {
 		wantStatus int
 		wantError  string
 	}{
-		{name: "Client that lists no grant_types", basic: credentials{"rp", rpSecret}, form: valid, wantStatus: http.StatusBadRequest, wantError: "unauthorized_client"},
+		{name: "Client_that_lists_no_grant_types", basic: credentials{"rp", rpSecret}, form: valid, wantStatus: http.StatusBadRequest, wantError: "unauthorized_client"},
 		{
-			name: "Client not registered for the grant, unknown resource", basic: credentials{"rp", rpSecret},
+			name: "Client_not_registered_for_the_grant_unknown_resource", basic: credentials{"rp", rpSecret},
 			form:       with(func(v url.Values) { v.Set("resource", "https://api.example/unknown") }),
 			wantStatus: http.StatusBadRequest, wantError: "unauthorized_client",
 		},
 		{
-			name:       "public Client",
+			name:       "public_Client",
 			form:       with(func(v url.Values) { v.Set("client_id", "public") }),
 			wantStatus: http.StatusBadRequest, wantError: "unauthorized_client",
 		},
 		{
-			name: "machine Client, authorization_code", basic: batch,
+			name: "machine_Client_authorization_code", basic: batch,
 			form:       url.Values{"grant_type": {"authorization_code"}, "code": {"x"}, "redirect_uri": {rpRedirectURI}},
 			wantStatus: http.StatusBadRequest, wantError: "unauthorized_client",
 		},
 		{
-			name: "machine Client, refresh_token", basic: batch,
+			name: "machine_Client_refresh_token", basic: batch,
 			form:       url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"x"}},
 			wantStatus: http.StatusBadRequest, wantError: "unauthorized_client",
 		},
-		{name: "wrong secret", basic: credentials{"batch", otherSecret}, form: valid, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
-		{name: "no authentication", form: valid, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
-		{name: "no resource", basic: batch, form: with(func(v url.Values) { v.Del("resource") }), wantStatus: http.StatusBadRequest, wantError: "invalid_target"},
-		{name: "empty resource", basic: batch, form: with(func(v url.Values) { v.Set("resource", "") }), wantStatus: http.StatusBadRequest, wantError: "invalid_target"},
+		{name: "wrong_secret", basic: credentials{"batch", otherSecret}, form: valid, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "no_authentication", form: valid, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "no_resource", basic: batch, form: with(func(v url.Values) { v.Del("resource") }), wantStatus: http.StatusBadRequest, wantError: "invalid_target"},
+		{name: "empty_resource", basic: batch, form: with(func(v url.Values) { v.Set("resource", "") }), wantStatus: http.StatusBadRequest, wantError: "invalid_target"},
 		{
-			name: "no resource, wrong secret", basic: credentials{"batch", otherSecret},
+			name: "no_resource_wrong_secret", basic: credentials{"batch", otherSecret},
 			form:       with(func(v url.Values) { v.Del("resource") }),
 			wantStatus: http.StatusBadRequest, wantError: "invalid_target",
 		},
-		{name: "resource twice", basic: batch, form: with(func(v url.Values) { v.Add("resource", ordersServer) }), wantStatus: http.StatusBadRequest, wantError: "invalid_target"},
-		{name: "two resources", basic: batch, form: with(func(v url.Values) { v.Add("resource", billingServer) }), wantStatus: http.StatusBadRequest, wantError: "invalid_target"},
+		{name: "resource_twice", basic: batch, form: with(func(v url.Values) { v.Add("resource", ordersServer) }), wantStatus: http.StatusBadRequest, wantError: "invalid_target"},
+		{name: "two_resources", basic: batch, form: with(func(v url.Values) { v.Add("resource", billingServer) }), wantStatus: http.StatusBadRequest, wantError: "invalid_target"},
 		{
-			name: "unknown resource", basic: batch,
+			name: "unknown_resource", basic: batch,
 			form:       with(func(v url.Values) { v.Set("resource", "https://api.example/unknown") }),
 			wantStatus: http.StatusBadRequest, wantError: "invalid_target",
 		},
 		{
-			name: "resource not permitted", basic: batch,
+			name: "resource_not_permitted", basic: batch,
 			form:       with(func(v url.Values) { v.Set("resource", adminServer) }),
 			wantStatus: http.StatusBadRequest, wantError: "invalid_target",
 		},
-		{name: "no scope", basic: batch, form: with(func(v url.Values) { v.Del("scope") }), wantStatus: http.StatusBadRequest, wantError: "invalid_scope"},
-		{name: "blank scope", basic: batch, form: with(func(v url.Values) { v.Set("scope", " ") }), wantStatus: http.StatusBadRequest, wantError: "invalid_scope"},
+		{name: "no_scope", basic: batch, form: with(func(v url.Values) { v.Del("scope") }), wantStatus: http.StatusBadRequest, wantError: "invalid_scope"},
+		{name: "blank_scope", basic: batch, form: with(func(v url.Values) { v.Set("scope", " ") }), wantStatus: http.StatusBadRequest, wantError: "invalid_scope"},
 		{
-			name: "no scope, wrong secret", basic: credentials{"batch", otherSecret},
+			name: "no_scope_wrong_secret", basic: credentials{"batch", otherSecret},
 			form:       with(func(v url.Values) { v.Del("scope") }),
 			wantStatus: http.StatusBadRequest, wantError: "invalid_scope",
 		},
-		{name: "scope repeated", basic: batch, form: with(func(v url.Values) { v.Add("scope", "orders:read") }), wantStatus: http.StatusBadRequest, wantError: "invalid_request"},
+		{name: "scope_repeated", basic: batch, form: with(func(v url.Values) { v.Add("scope", "orders:read") }), wantStatus: http.StatusBadRequest, wantError: "invalid_request"},
 		{
-			name: "scope of the Resource Server not registered for the Client",
+			name: "scope_of_the_Resource_Server_not_registered_for_the_Client",
 			form: with(func(v url.Values) {
 				v.Set("scope", "orders:write")
 				v.Set("client_id", "batch-post")
@@ -290,15 +292,15 @@ func TestClientCredentialsErrors(t *testing.T) {
 			}),
 			wantStatus: http.StatusBadRequest, wantError: "invalid_scope",
 		},
-		{name: "unknown scope", basic: batch, form: with(func(v url.Values) { v.Set("scope", "orders:read orders:delete") }), wantStatus: http.StatusBadRequest, wantError: "invalid_scope"},
+		{name: "unknown_scope", basic: batch, form: with(func(v url.Values) { v.Set("scope", "orders:read orders:delete") }), wantStatus: http.StatusBadRequest, wantError: "invalid_scope"},
 		{name: "openid", basic: batch, form: with(func(v url.Values) { v.Set("scope", "openid orders:read") }), wantStatus: http.StatusBadRequest, wantError: "invalid_scope"},
 		{
-			name: "scope of a Resource Server the Client may not request", basic: batch,
+			name: "scope_of_a_Resource_Server_the_Client_may_not_request", basic: batch,
 			form:       with(func(v url.Values) { v.Set("scope", "orders:read admin") }),
 			wantStatus: http.StatusBadRequest, wantError: "invalid_scope",
 		},
 		{
-			name: "scope of another Resource Server", basic: batch,
+			name: "scope_of_another_Resource_Server", basic: batch,
 			form:       with(func(v url.Values) { v.Set("scope", "orders:read billing:read") }),
 			wantStatus: http.StatusBadRequest, wantError: "invalid_target",
 		},
@@ -306,8 +308,8 @@ func TestClientCredentialsErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tokenErrorCode(t, tokenRequest(t, handler, tt.basic.id, tt.basic.secret, tt.form), tt.wantStatus); got != tt.wantError {
-				t.Errorf("POST %s error = %q, want %q", tokenPath, got, tt.wantError)
+			if diff := jsonErrorDiff(tokenRequest(t, handler, tt.basic.id, tt.basic.secret, tt.form), tt.wantStatus, tt.wantError); diff != "" {
+				t.Errorf("POST %s response mismatch (-want +got):\n%s", tokenPath, diff)
 			}
 		})
 	}
@@ -325,9 +327,11 @@ func TestClientCredentialsClientAtAuthorization(t *testing.T) {
 			t.Parallel()
 			b := &browser{t: t, handler: handler}
 			resp := b.authorize(method, clientParams("batch", rpRedirectURI))
-			wantErrorPage(t, resp, "authorization request from a machine Client")
+			if diff := errorPageDiff(resp); diff != "" {
+				t.Errorf("authorization request from a machine Client: error page mismatch (-want +got):\n%s", diff)
+			}
 			if want := "not registered for the authorization code flow"; !strings.Contains(resp.body, want) {
-				t.Errorf("error page body %q, want one that contains %q", resp.body, want)
+				t.Errorf("error page body = %q, want it to contain %q", resp.body, want)
 			}
 		})
 	}

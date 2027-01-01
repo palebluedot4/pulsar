@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -81,8 +82,11 @@ func TestRunFinishesRequestInFlight(t *testing.T) {
 
 	stopped := make(chan error, 1)
 	go func() { stopped <- p.stop() }()
-	waitRefused(t, addr)
+	refused := waitRefused(t.Context(), addr)
 	request.release()
+	if refused != nil {
+		t.Error(refused)
+	}
 
 	if got := <-request.status; got != http.StatusOK {
 		t.Errorf("GET /login in flight when pulsar was stopped status = %d, want %d", got, http.StatusOK)
@@ -92,20 +96,20 @@ func TestRunFinishesRequestInFlight(t *testing.T) {
 	}
 }
 
-// waitRefused waits until addr refuses connections.
-func waitRefused(t *testing.T, addr string) {
-	t.Helper()
+// waitRefused waits until addr refuses connections, and returns an error if it
+// still accepts them after logWait.
+func waitRefused(ctx context.Context, addr string) error {
 	var d net.Dialer
 	for deadline := time.Now().Add(logWait); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-		conn, err := d.DialContext(t.Context(), "tcp", addr)
+		conn, err := d.DialContext(ctx, "tcp", addr)
 		if errors.Is(err, syscall.ECONNREFUSED) {
-			return
+			return nil
 		}
 		if err == nil {
 			_ = conn.Close() // Only the dial mattered.
 		}
 	}
-	t.Fatalf("%s still accepts connections %v after pulsar was stopped", addr, logWait)
+	return fmt.Errorf("%s still accepts connections %v after pulsar was stopped", addr, logWait)
 }
 
 // A request that outlasts the shutdown, here one whose query waits for a

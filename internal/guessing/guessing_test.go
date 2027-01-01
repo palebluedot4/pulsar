@@ -3,6 +3,7 @@ package guessing_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -25,11 +26,7 @@ const subject = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
 // databaseURL must name an address rather than a host name.
 func newLimiter(t *testing.T, databaseURL string) (*pgxpool.Pool, *guessing.Limiter) {
 	t.Helper()
-	pool, err := pgxpool.New(t.Context(), databaseURL)
-	if err != nil {
-		t.Fatalf("pgxpool.New() error = %v", err)
-	}
-	t.Cleanup(pool.Close)
+	pool := postgrestest.Open(t, databaseURL)
 	return pool, guessing.New(pool, []byte("secret"))
 }
 
@@ -44,14 +41,19 @@ func attempt(t *testing.T, l *guessing.Limiter, target guessing.Target) time.Dur
 	return wait
 }
 
-// attemptFree makes n attempts at target, each of which must be made.
-func attemptFree(t *testing.T, l *guessing.Limiter, target guessing.Target, n int) {
-	t.Helper()
+// attemptN makes n attempts at target and returns an error if one of them was
+// refused.
+func attemptN(ctx context.Context, l *guessing.Limiter, target guessing.Target, n int) error {
 	for i := range n {
-		if got := attempt(t, l, target); got != 0 {
-			t.Fatalf("Attempt() number %d = %v, want 0", i+1, got)
+		wait, err := l.Attempt(ctx, target)
+		if err != nil {
+			return fmt.Errorf("Attempt() number %d error = %v", i+1, err)
+		}
+		if wait != 0 {
+			return fmt.Errorf("Attempt() number %d = %v, want 0", i+1, wait)
 		}
 	}
+	return nil
 }
 
 // REQ-OAUTH-45: five attempts are made at once; after them each must wait
@@ -65,7 +67,9 @@ func TestAttemptDelay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		_, l := newLimiter(t, databaseURL)
 		alice := l.EndUser(subject)
-		attemptFree(t, l, alice, 5)
+		if err := attemptN(t.Context(), l, alice, 5); err != nil {
+			t.Fatal(err)
+		}
 		const s = time.Second
 		for _, want := range []time.Duration{s, 2 * s, 4 * s, 8 * s, 16 * s, 32 * s, 64 * s, 128 * s, 256 * s, 512 * s, 15 * time.Minute, 15 * time.Minute} {
 			if got := attempt(t, l, alice); got != want {
@@ -92,11 +96,15 @@ func TestAttemptSucceeded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		_, l := newLimiter(t, databaseURL)
 		alice := l.EndUser(subject)
-		attemptFree(t, l, alice, 5)
+		if err := attemptN(t.Context(), l, alice, 5); err != nil {
+			t.Fatal(err)
+		}
 		if err := l.Succeeded(t.Context(), alice); err != nil {
 			t.Fatalf("Succeeded() error = %v", err)
 		}
-		attemptFree(t, l, alice, 5)
+		if err := attemptN(t.Context(), l, alice, 5); err != nil {
+			t.Fatal(err)
+		}
 		if got := attempt(t, l, alice); got != time.Second {
 			t.Errorf("Attempt() after five more = %v, want %v", got, time.Second)
 		}
@@ -113,8 +121,8 @@ func TestAttemptForgotten(t *testing.T) {
 		sleep time.Duration
 		want  time.Duration // the wait for the attempt after the one made then
 	}{
-		{name: "a day later", sleep: 24 * time.Hour, want: 0},
-		{name: "a nanosecond before a day", sleep: 24*time.Hour - time.Nanosecond, want: 2 * time.Second},
+		{name: "a_day_later", sleep: 24 * time.Hour, want: 0},
+		{name: "a_nanosecond_before_a_day", sleep: 24*time.Hour - time.Nanosecond, want: 2 * time.Second},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -123,9 +131,13 @@ func TestAttemptForgotten(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				_, l := newLimiter(t, databaseURL)
 				alice := l.EndUser(subject)
-				attemptFree(t, l, alice, 5)
+				if err := attemptN(t.Context(), l, alice, 5); err != nil {
+					t.Fatal(err)
+				}
 				time.Sleep(tt.sleep)
-				attemptFree(t, l, alice, 1)
+				if err := attemptN(t.Context(), l, alice, 1); err != nil {
+					t.Fatal(err)
+				}
 				if got := attempt(t, l, alice); got != tt.want {
 					t.Errorf("Attempt() %v after five, and one then = %v, want %v", tt.sleep, got, tt.want)
 				}
@@ -142,7 +154,9 @@ func TestAttemptTargets(t *testing.T) {
 	databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 	synctest.Test(t, func(t *testing.T) {
 		pool, l := newLimiter(t, databaseURL)
-		attemptFree(t, l, l.EndUser(subject), 5)
+		if err := attemptN(t.Context(), l, l.EndUser(subject), 5); err != nil {
+			t.Fatal(err)
+		}
 		if got := attempt(t, l, l.EndUser(subject)); got != time.Second {
 			t.Fatalf("Attempt() at the End-User after five = %v, want %v", got, time.Second)
 		}
@@ -169,7 +183,9 @@ func TestAttemptsAtOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		_, l := newLimiter(t, databaseURL)
 		alice := l.EndUser(subject)
-		attemptFree(t, l, alice, 4)
+		if err := attemptN(t.Context(), l, alice, 4); err != nil {
+			t.Fatal(err)
+		}
 		var (
 			mu    sync.Mutex
 			waits = map[time.Duration]int{}
@@ -207,7 +223,9 @@ func TestAttemptsAtOnceAreEachCounted(t *testing.T) {
 	pool := postgrestest.Open(t, databaseURL)
 	l := guessing.New(pool, []byte("secret"))
 	alice := l.EndUser(subject)
-	attemptFree(t, l, alice, 1)
+	if err := attemptN(t.Context(), l, alice, 1); err != nil {
+		t.Fatal(err)
+	}
 
 	release := postgrestest.Hold(t, databaseURL, "SELECT FROM login_attempts FOR UPDATE")
 	errs := make(chan error, 4)
@@ -252,69 +270,63 @@ func TestAttemptWaitsForAnother(t *testing.T) {
 		{
 			// Its next_attempt is long past, since the server's clock may be
 			// ahead of this host's, by which Attempt compares it.
-			name:   "the first",
+			name:   "the_first",
 			before: "DELETE FROM login_attempts WHERE target = $1",
 			other:  "INSERT INTO login_attempts (target, attempts, next_attempt, delete_after) VALUES ($1, 1, now() - interval '1 hour', now() + interval '1 day')",
 			want:   2,
 		},
-		{name: "one more", other: "UPDATE login_attempts SET attempts = attempts + 1 WHERE target = $1", want: 3},
-		{name: "a success", other: "DELETE FROM login_attempts WHERE target = $1", want: 1},
+		{name: "one_more", other: "UPDATE login_attempts SET attempts = attempts + 1 WHERE target = $1", want: 3},
+		{name: "a_success", other: "DELETE FROM login_attempts WHERE target = $1", want: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			testAttemptWaits(t, tt.before, tt.other, tt.want)
+			pool := postgrestest.Open(t, postgrestest.WithParam(t, postgrestest.NewDatabase(t), "default_transaction_isolation", "serializable"))
+			l := guessing.New(pool, []byte("secret"))
+			alice := l.EndUser(subject)
+			if err := attemptN(t.Context(), l, alice, 1); err != nil {
+				t.Fatal(err)
+			}
+			var target []byte
+			if err := pool.QueryRow(t.Context(), "SELECT target FROM login_attempts").Scan(&target); err != nil {
+				t.Fatal(err)
+			}
+			if tt.before != "" {
+				if _, err := pool.Exec(t.Context(), tt.before, target); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// The other attempt, in progress: it has counted, or cleared the count,
+			// and not yet committed.
+			tx, err := pool.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(context.WithoutCancel(t.Context())) //nolint:errcheck // After Commit it does nothing; before, the test has failed.
+			if _, err := tx.Exec(t.Context(), tt.other, target); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() {
+				_, err := l.Attempt(t.Context(), alice)
+				done <- err
+			}()
+			postgrestest.WaitBlocked(t, pool, 1)
+			if err := tx.Commit(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatalf("Attempt() after waiting for another error = %v", err)
+			}
+			var got int
+			if err := pool.QueryRow(t.Context(), "SELECT attempts FROM login_attempts").Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("attempts counted = %d, want %d", got, tt.want)
+			}
 		})
-	}
-}
-
-// testAttemptWaits makes an attempt at a Target that has been counted once,
-// after running before unless it is "", while a transaction that has run
-// other is in progress, and checks that want attempts are then counted.
-func testAttemptWaits(t *testing.T, before, other string, want int) {
-	t.Helper()
-	pool := postgrestest.Open(t, postgrestest.WithParam(t, postgrestest.NewDatabase(t), "default_transaction_isolation", "serializable"))
-	l := guessing.New(pool, []byte("secret"))
-	alice := l.EndUser(subject)
-	attemptFree(t, l, alice, 1)
-	var target []byte
-	if err := pool.QueryRow(t.Context(), "SELECT target FROM login_attempts").Scan(&target); err != nil {
-		t.Fatal(err)
-	}
-	if before != "" {
-		if _, err := pool.Exec(t.Context(), before, target); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	// The other attempt, in progress: it has counted, or cleared the count,
-	// and not yet committed.
-	tx, err := pool.Begin(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback(context.WithoutCancel(t.Context())) //nolint:errcheck // After Commit it does nothing; before, the test has failed.
-	if _, err := tx.Exec(t.Context(), other, target); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() {
-		_, err := l.Attempt(t.Context(), alice)
-		done <- err
-	}()
-	postgrestest.WaitBlocked(t, pool, 1)
-	if err := tx.Commit(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil {
-		t.Fatalf("Attempt() after waiting for another error = %v", err)
-	}
-	var attempts int
-	if err := pool.QueryRow(t.Context(), "SELECT attempts FROM login_attempts").Scan(&attempts); err != nil {
-		t.Fatal(err)
-	}
-	if attempts != want {
-		t.Errorf("attempts counted = %d, want %d", attempts, want)
 	}
 }
 
@@ -328,7 +340,9 @@ func TestAttemptStoresNoUsername(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		pool, l := newLimiter(t, databaseURL)
 		const typed = "correct horse battery staple"
-		attemptFree(t, l, l.Username(typed), 1)
+		if err := attemptN(t.Context(), l, l.Username(typed), 1); err != nil {
+			t.Fatal(err)
+		}
 		rows, err := pool.Query(t.Context(), "SELECT target FROM login_attempts")
 		if err != nil {
 			t.Fatal(err)

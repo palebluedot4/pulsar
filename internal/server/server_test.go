@@ -104,10 +104,10 @@ func TestReady(t *testing.T) {
 		{name: "unreachable", handler: unreachable, method: http.MethodGet, want: http.StatusServiceUnavailable},
 		{name: "unreachable", handler: unreachable, method: http.MethodHead, want: http.StatusServiceUnavailable},
 		{name: "saturated", handler: saturated, method: http.MethodGet, want: http.StatusServiceUnavailable},
-		{name: "reachable, not yet migrated or without keys", handler: starting, method: http.MethodGet, want: http.StatusServiceUnavailable},
+		{name: "reachable_not_yet_migrated_or_without_keys", handler: starting, method: http.MethodGet, want: http.StatusServiceUnavailable},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name+"/"+tt.method, func(t *testing.T) {
+		t.Run(tt.name+"_"+tt.method, func(t *testing.T) {
 			t.Parallel()
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequestWithContext(t.Context(), tt.method, "/readyz", http.NoBody)
@@ -133,13 +133,13 @@ func TestContentTypeNotGuessed(t *testing.T) {
 		want   int // status
 	}{
 		{name: "page", method: http.MethodGet, target: loginPath, want: http.StatusOK},
-		{name: "error page", method: http.MethodGet, target: authorizationPath, want: http.StatusBadRequest},
+		{name: "error_page", method: http.MethodGet, target: authorizationPath, want: http.StatusBadRequest},
 		{name: "redirect", method: http.MethodGet, target: authorizationPath + "?" + authorizationParams().Encode(), want: http.StatusSeeOther},
 		{name: "JSON", method: http.MethodGet, target: oidc.DiscoveryPath(mustParse(t, loginIssuer)), want: http.StatusOK},
-		{name: "JSON error", method: http.MethodPost, target: tokenPath, want: http.StatusBadRequest},
-		{name: "no body", method: http.MethodGet, target: "/livez", want: http.StatusOK},
-		{name: "not found", method: http.MethodGet, target: "/", want: http.StatusNotFound},
-		{name: "method not allowed", method: http.MethodDelete, target: loginPath, want: http.StatusMethodNotAllowed},
+		{name: "JSON_error", method: http.MethodPost, target: tokenPath, want: http.StatusBadRequest},
+		{name: "no_body", method: http.MethodGet, target: "/livez", want: http.StatusOK},
+		{name: "not_found", method: http.MethodGet, target: "/", want: http.StatusNotFound},
+		{name: "method_not_allowed", method: http.MethodDelete, target: loginPath, want: http.StatusMethodNotAllowed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -31,8 +31,7 @@ func newRevocationRequest(t *testing.T, clientID, secret string, form url.Values
 // is, for its form-encoded body.
 func newRevocationRequestWithBody(t *testing.T, clientID, secret, body string) *http.Request {
 	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://op.example"+revocationPath, strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req := newFormRequestWithBody(t, revocationPath, body)
 	if clientID != "" {
 		req.SetBasicAuth(url.QueryEscape(clientID), url.QueryEscape(secret))
 	}
@@ -67,28 +66,26 @@ func (c pkceClient) revoke(t *testing.T, handler http.Handler, token, hint strin
 	return b.do(c.revocationRequest(t, token, hint))
 }
 
-// wantRevocationOK fails the test unless resp is a successful revocation
-// response: 200 with an empty body, which no cache may keep.
-func wantRevocationOK(t *testing.T, resp response) {
-	t.Helper()
-	if resp.status != http.StatusOK {
-		t.Fatalf("POST %s status = %d, want %d; body %q", revocationPath, resp.status, http.StatusOK, resp.body)
+// revocationDiff returns how resp differs from a successful revocation
+// response, 200 with an empty body, which no cache may keep, or "" if it does
+// not.
+func revocationDiff(resp response) string {
+	type revocation struct {
+		Status int
+		Body   string
+		Header map[string]string
 	}
-	if resp.body != "" {
-		t.Errorf("POST %s body = %q, want none", revocationPath, resp.body)
-	}
-	wantHeader := map[string]string{"Cache-Control": "no-store", "Pragma": "no-cache"}
-	if diff := cmp.Diff(wantHeader, headers(resp.header, wantHeader)); diff != "" {
-		t.Errorf("POST %s headers mismatch (-want +got):\n%s", revocationPath, diff)
-	}
+	want := revocation{Status: http.StatusOK, Header: map[string]string{"Cache-Control": "no-store", "Pragma": "no-cache"}}
+	return cmp.Diff(want, revocation{Status: resp.status, Body: resp.body, Header: headers(resp.header, want.Header)})
 }
 
-// revocationErrorCode returns the error code of a revocation error
-// response, failing the test unless it has status and the form of RFC 6749
-// §5.2.
-func revocationErrorCode(t *testing.T, resp response, status int) string {
+// mustRevoke revokes token by the Client's revocationRequest, failing the
+// test if that does not succeed.
+func (c pkceClient) mustRevoke(t *testing.T, handler http.Handler, token, hint string) {
 	t.Helper()
-	return jsonErrorCode(t, revocationPath, resp, status)
+	if diff := revocationDiff(c.revoke(t, handler, token, hint)); diff != "" {
+		t.Fatalf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
+	}
 }
 
 // REQ-REVOKE-1, REQ-REVOKE-2, REQ-REVOKE-5, REQ-REVOKE-6, REQ-REVOKE-8,
@@ -109,13 +106,13 @@ func TestRevokeRefreshToken(t *testing.T) {
 		revoked  int // which refresh token is revoked: 0 for the code's, 1 for the newest
 		hint     string
 	}{
-		{name: "confidential Client, newest, no hint", client: rpNoPKCE, revoked: 1},
-		{name: "confidential Client, newest, hint refresh_token", client: rpNoPKCE, revoked: 1, hint: "refresh_token"},
-		{name: "confidential Client, newest, hint access_token", client: rpNoPKCE, revoked: 1, hint: "access_token"},
-		{name: "confidential Client, newest, unknown hint", client: rpNoPKCE, revoked: 1, hint: "id_token"},
-		{name: "confidential Client, already redeemed", client: rpNoPKCE, revoked: 0},
-		{name: "public Client, newest", client: publicPKCE, verifier: pkceVerifier, revoked: 1},
-		{name: "public Client, hint access_token", client: publicPKCE, verifier: pkceVerifier, revoked: 1, hint: "access_token"},
+		{name: "confidential_Client_newest_no_hint", client: rpNoPKCE, revoked: 1},
+		{name: "confidential_Client_newest_hint_refresh_token", client: rpNoPKCE, revoked: 1, hint: "refresh_token"},
+		{name: "confidential_Client_newest_hint_access_token", client: rpNoPKCE, revoked: 1, hint: "access_token"},
+		{name: "confidential_Client_newest_unknown_hint", client: rpNoPKCE, revoked: 1, hint: "id_token"},
+		{name: "confidential_Client_already_redeemed", client: rpNoPKCE, revoked: 0},
+		{name: "public_Client_newest", client: publicPKCE, verifier: pkceVerifier, revoked: 1},
+		{name: "public_Client_hint_access_token", client: publicPKCE, verifier: pkceVerifier, revoked: 1, hint: "access_token"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -124,10 +121,16 @@ func TestRevokeRefreshToken(t *testing.T) {
 			second := tokenResponseOf(t, tt.client.refresh(t, handler, first.RefreshToken, ""))
 			refreshTokens := []string{first.RefreshToken, second.RefreshToken}
 			accessTokens := []string{first.AccessToken, second.AccessToken}
-			wantAccepted(t, handler, "before the revocation", claimsOf(), accessTokens)
+			if diff := userInfoDiff(claimsOf(), userInfos(t, handler, accessTokens)...); diff != "" {
+				t.Errorf("UserInfo before the revocation response mismatch (-want +got):\n%s", diff)
+			}
 
-			wantRevocationOK(t, tt.client.revoke(t, handler, refreshTokens[tt.revoked], tt.hint))
-			tt.client.wantRevoked(t, handler, second.RefreshToken, accessTokens)
+			if diff := revocationDiff(tt.client.revoke(t, handler, refreshTokens[tt.revoked], tt.hint)); diff != "" {
+				t.Fatalf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
+			}
+			if diff := revokedDiff(tt.client.refresh(t, handler, second.RefreshToken, ""), userInfos(t, handler, accessTokens)...); diff != "" {
+				t.Errorf("requests with the tokens of the revoked Refresh Token Family mismatch (-want +got):\n%s", diff)
+			}
 		})
 	}
 }
@@ -148,11 +151,11 @@ func TestRevokeAccessToken(t *testing.T) {
 		verifier string
 		hint     string
 	}{
-		{name: "confidential Client, no hint", client: rpNoPKCE},
-		{name: "confidential Client, hint access_token", client: rpNoPKCE, hint: "access_token"},
-		{name: "confidential Client, hint refresh_token", client: rpNoPKCE, hint: "refresh_token"},
-		{name: "public Client, hint access_token", client: publicPKCE, verifier: pkceVerifier, hint: "access_token"},
-		{name: "public Client, hint refresh_token", client: publicPKCE, verifier: pkceVerifier, hint: "refresh_token"},
+		{name: "confidential_Client_no_hint", client: rpNoPKCE},
+		{name: "confidential_Client_hint_access_token", client: rpNoPKCE, hint: "access_token"},
+		{name: "confidential_Client_hint_refresh_token", client: rpNoPKCE, hint: "refresh_token"},
+		{name: "public_Client_hint_access_token", client: publicPKCE, verifier: pkceVerifier, hint: "access_token"},
+		{name: "public_Client_hint_refresh_token", client: publicPKCE, verifier: pkceVerifier, hint: "refresh_token"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -160,12 +163,18 @@ func TestRevokeAccessToken(t *testing.T) {
 			first := tt.client.offlineTokens(t, handler, tt.verifier, nil)
 			second := tokenResponseOf(t, tt.client.refresh(t, handler, first.RefreshToken, ""))
 
-			wantRevocationOK(t, tt.client.revoke(t, handler, first.AccessToken, tt.hint))
-			if got := userInfoError(t, userInfo(t, handler, getHeader, first.AccessToken), http.StatusUnauthorized); got != "invalid_token" {
-				t.Errorf("UserInfo with the revoked access token error = %q, want %q", got, "invalid_token")
+			if diff := revocationDiff(tt.client.revoke(t, handler, first.AccessToken, tt.hint)); diff != "" {
+				t.Fatalf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
 			}
-			wantAccepted(t, handler, "after another is revoked", claimsOf(), []string{second.AccessToken})
-			tokenResponseOf(t, tt.client.refresh(t, handler, second.RefreshToken, ""))
+			if diff := userInfoErrorDiff(userInfo(t, handler, getHeader, first.AccessToken), http.StatusUnauthorized, "invalid_token"); diff != "" {
+				t.Errorf("UserInfo with the revoked access token response mismatch (-want +got):\n%s", diff)
+			}
+			if diff := userInfoDiff(claimsOf(), userInfo(t, handler, getHeader, second.AccessToken)); diff != "" {
+				t.Errorf("UserInfo after another is revoked response mismatch (-want +got):\n%s", diff)
+			}
+			if _, err := readTokenResponse(tt.client.refresh(t, handler, second.RefreshToken, "")); err != nil {
+				t.Errorf("POST %s with the refresh token after an access token is revoked: %v", tokenPath, err)
+			}
 		})
 	}
 }
@@ -185,38 +194,44 @@ func TestRevokeInvalidToken(t *testing.T) {
 		token func(t *testing.T, tokens tokenResponse) string
 	}{
 		{name: "unknown", token: func(*testing.T, tokenResponse) string { return "unknown" }},
-		{name: "ID token", token: func(_ *testing.T, tokens tokenResponse) string { return tokens.IDToken }},
+		{name: "ID_token", token: func(_ *testing.T, tokens tokenResponse) string { return tokens.IDToken }},
 		{
-			name: "refresh token already revoked",
+			name: "refresh_token_already_revoked",
 			token: func(t *testing.T, tokens tokenResponse) string {
 				t.Helper()
-				wantRevocationOK(t, rpNoPKCE.revoke(t, handler, tokens.RefreshToken, ""))
+				rpNoPKCE.mustRevoke(t, handler, tokens.RefreshToken, "")
 				return tokens.RefreshToken
 			},
 		},
 		{
-			name: "access token already revoked",
+			name: "access_token_already_revoked",
 			token: func(t *testing.T, tokens tokenResponse) string {
 				t.Helper()
-				wantRevocationOK(t, rpNoPKCE.revoke(t, handler, tokens.AccessToken, ""))
+				rpNoPKCE.mustRevoke(t, handler, tokens.AccessToken, "")
 				return tokens.AccessToken
 			},
 		},
 		{
-			name: "access token revoked with its family",
+			name: "access_token_revoked_with_its_family",
 			token: func(t *testing.T, tokens tokenResponse) string {
 				t.Helper()
-				wantRevocationOK(t, rpNoPKCE.revoke(t, handler, tokens.RefreshToken, ""))
+				rpNoPKCE.mustRevoke(t, handler, tokens.RefreshToken, "")
 				return tokens.AccessToken
 			},
 		},
 	}
 	for _, tt := range tests {
 		for _, hint := range []string{"", "refresh_token", "access_token"} {
-			t.Run(tt.name+"/hint "+hint, func(t *testing.T) {
+			name := tt.name + "_without_hint"
+			if hint != "" {
+				name = tt.name + "_hint_" + hint
+			}
+			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				token := tt.token(t, rpNoPKCE.offlineTokens(t, handler, "", nil))
-				wantRevocationOK(t, rpNoPKCE.revoke(t, handler, token, hint))
+				if diff := revocationDiff(rpNoPKCE.revoke(t, handler, token, hint)); diff != "" {
+					t.Fatalf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
+				}
 			})
 		}
 	}
@@ -235,25 +250,31 @@ func TestRevokeExpiredToken(t *testing.T) {
 		name string
 		auth revocationAuth
 	}{
-		{name: "by its own Client", auth: revocationAuth{basic: credentials{"rp", rpSecret}}},
-		{name: "by another Client", auth: revocationAuth{basic: credentials{"other", otherSecret}}},
+		{name: "by_its_own_Client", auth: revocationAuth{basic: credentials{"rp", rpSecret}}},
+		{name: "by_another_Client", auth: revocationAuth{basic: credentials{"other", otherSecret}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 			synctest.Test(t, func(t *testing.T) {
-				pool := newBubblePool(t, databaseURL)
+				pool := postgrestest.Open(t, databaseURL)
 				handler := newFlowHandler(t, pool)
 				tokens := rpNoPKCE.offlineTokens(t, handler, "", nil)
 
 				time.Sleep(10 * time.Minute)
-				wantRevocationOK(t, tt.auth.send(t, handler, tokens.AccessToken))
+				if diff := revocationDiff(tt.auth.send(t, handler, tokens.AccessToken)); diff != "" {
+					t.Errorf("POST %s with an expired access token response mismatch (-want +got):\n%s", revocationPath, diff)
+				}
 
 				time.Sleep(30 * 24 * time.Hour)
-				wantRevocationOK(t, tt.auth.send(t, handler, tokens.RefreshToken))
+				if diff := revocationDiff(tt.auth.send(t, handler, tokens.RefreshToken)); diff != "" {
+					t.Errorf("POST %s with a refresh token whose family has ended response mismatch (-want +got):\n%s", revocationPath, diff)
+				}
 				deleteDue(t, pool)
-				wantRevocationOK(t, tt.auth.send(t, handler, tokens.RefreshToken))
+				if diff := revocationDiff(tt.auth.send(t, handler, tokens.RefreshToken)); diff != "" {
+					t.Errorf("POST %s with a refresh token whose family is deleted response mismatch (-want +got):\n%s", revocationPath, diff)
+				}
 			})
 		})
 	}
@@ -273,15 +294,9 @@ func TestRevokeAccessTokenClaims(t *testing.T) {
 
 	pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
 	handler := newFlowHandler(t, pool)
-	keys := forger(t, pool)
+	keys := loadedKeys(t, pool)
 	set := func(name string, value any) func(map[string]any) {
-		return func(c map[string]any) {
-			if value == nil {
-				delete(c, name)
-			} else {
-				c[name] = value
-			}
-		}
+		return func(c map[string]any) { setClaim(c, name, value) }
 	}
 	other := set("client_id", "other")
 	tests := []struct {
@@ -290,14 +305,14 @@ func TestRevokeAccessTokenClaims(t *testing.T) {
 		status  int  // of the revocation
 		revoked bool // whether UserInfo then refuses rp's access token
 	}{
-		{name: "another iss", edits: []func(map[string]any){other, set("iss", "https://op.example")}, status: http.StatusOK},
-		{name: "another aud", edits: []func(map[string]any){other, set("aud", "https://rs.example")}, status: http.StatusOK},
-		{name: "no aud", edits: []func(map[string]any){other, set("aud", nil)}, status: http.StatusOK},
-		{name: "no jti", edits: []func(map[string]any){other, set("jti", nil)}, status: http.StatusOK},
-		{name: "empty jti", edits: []func(map[string]any){other, set("jti", "")}, status: http.StatusOK},
-		{name: "no exp", edits: []func(map[string]any){other, set("exp", nil)}, status: http.StatusOK},
-		{name: "valid, another Client's", edits: []func(map[string]any){other}, status: http.StatusBadRequest},
-		{name: "valid, rp's own", status: http.StatusOK, revoked: true},
+		{name: "another_iss", edits: []func(map[string]any){other, set("iss", "https://op.example")}, status: http.StatusOK},
+		{name: "another_aud", edits: []func(map[string]any){other, set("aud", "https://rs.example")}, status: http.StatusOK},
+		{name: "no_aud", edits: []func(map[string]any){other, set("aud", nil)}, status: http.StatusOK},
+		{name: "no_jti", edits: []func(map[string]any){other, set("jti", nil)}, status: http.StatusOK},
+		{name: "empty_jti", edits: []func(map[string]any){other, set("jti", "")}, status: http.StatusOK},
+		{name: "no_exp", edits: []func(map[string]any){other, set("exp", nil)}, status: http.StatusOK},
+		{name: "valid_another_Clients", edits: []func(map[string]any){other}, status: http.StatusBadRequest},
+		{name: "valid_rps_own", status: http.StatusOK, revoked: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -309,17 +324,21 @@ func TestRevokeAccessTokenClaims(t *testing.T) {
 			}
 			resp := rpNoPKCE.revoke(t, handler, forge(t, keys, "at+jwt", claims), "")
 			if tt.status == http.StatusOK {
-				wantRevocationOK(t, resp)
-			} else if got := revocationErrorCode(t, resp, tt.status); got != "invalid_request" {
-				t.Errorf("POST %s error = %q, want %q", revocationPath, got, "invalid_request")
+				if diff := revocationDiff(resp); diff != "" {
+					t.Fatalf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
+				}
+			} else if diff := jsonErrorDiff(resp, tt.status, "invalid_request"); diff != "" {
+				t.Errorf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
 			}
 			if tt.revoked {
-				if got := userInfoError(t, userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized); got != "invalid_token" {
-					t.Errorf("UserInfo with the revoked access token error = %q, want %q", got, "invalid_token")
+				if diff := userInfoErrorDiff(userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized, "invalid_token"); diff != "" {
+					t.Errorf("UserInfo with the revoked access token response mismatch (-want +got):\n%s", diff)
 				}
 				return
 			}
-			wantAccepted(t, handler, "after the revocation", claimsOf(aliceProfile), []string{accessToken})
+			if diff := userInfoDiff(claimsOf(aliceProfile), userInfo(t, handler, getHeader, accessToken)); diff != "" {
+				t.Errorf("UserInfo after the revocation response mismatch (-want +got):\n%s", diff)
+			}
 		})
 	}
 }
@@ -373,15 +392,15 @@ func TestRevokeOtherClientsToken(t *testing.T) {
 		verifier string
 		auth     revocationAuth // the other Client's
 	}{
-		{name: "by client_secret_basic", owner: publicPKCE, verifier: pkceVerifier, auth: revocationAuth{basic: credentials{"rp", rpSecret}}},
-		{name: "by client_secret_basic, another confidential Client", owner: rpNoPKCE, auth: revocationAuth{basic: credentials{"other", otherSecret}}},
-		{name: "by client_secret_post", owner: rpNoPKCE, auth: formAuth(url.Values{"client_id": {"post"}, "client_secret": {postSecret}})},
-		{name: "by private_key_jwt", owner: rpNoPKCE, auth: assertionAuth()},
-		{name: "as a public Client", owner: rpNoPKCE, auth: formAuth(url.Values{"client_id": {"public"}})},
+		{name: "by_client_secret_basic", owner: publicPKCE, verifier: pkceVerifier, auth: revocationAuth{basic: credentials{"rp", rpSecret}}},
+		{name: "by_client_secret_basic_another_confidential_Client", owner: rpNoPKCE, auth: revocationAuth{basic: credentials{"other", otherSecret}}},
+		{name: "by_client_secret_post", owner: rpNoPKCE, auth: formAuth(url.Values{"client_id": {"post"}, "client_secret": {postSecret}})},
+		{name: "by_private_key_jwt", owner: rpNoPKCE, auth: assertionAuth()},
+		{name: "as_a_public_Client", owner: rpNoPKCE, auth: formAuth(url.Values{"client_id": {"public"}})},
 	}
 	for _, tt := range tests {
 		for _, kind := range []string{"refresh_token", "access_token"} {
-			t.Run(tt.name+"/"+kind, func(t *testing.T) {
+			t.Run(tt.name+"_"+kind, func(t *testing.T) {
 				t.Parallel()
 				tokens := tt.owner.offlineTokens(t, handler, tt.verifier, nil)
 				token := tokens.RefreshToken
@@ -389,11 +408,15 @@ func TestRevokeOtherClientsToken(t *testing.T) {
 					token = tokens.AccessToken
 				}
 				resp := tt.auth.send(t, handler, token)
-				if got := revocationErrorCode(t, resp, http.StatusBadRequest); got != "invalid_request" {
-					t.Errorf("POST %s with another Client's %s error = %q, want %q", revocationPath, kind, got, "invalid_request")
+				if diff := jsonErrorDiff(resp, http.StatusBadRequest, "invalid_request"); diff != "" {
+					t.Errorf("POST %s with another Client's %s response mismatch (-want +got):\n%s", revocationPath, kind, diff)
 				}
-				wantAccepted(t, handler, "after another Client's revocation", claimsOf(), []string{tokens.AccessToken})
-				tokenResponseOf(t, tt.owner.refresh(t, handler, tokens.RefreshToken, ""))
+				if diff := userInfoDiff(claimsOf(), userInfo(t, handler, getHeader, tokens.AccessToken)); diff != "" {
+					t.Errorf("UserInfo after another Client's revocation response mismatch (-want +got):\n%s", diff)
+				}
+				if _, err := readTokenResponse(tt.owner.refresh(t, handler, tokens.RefreshToken, "")); err != nil {
+					t.Errorf("POST %s with the refresh token after another Client's revocation: %v", tokenPath, err)
+				}
 			})
 		}
 	}
@@ -449,9 +472,11 @@ func TestRevocationClientAuthentication(t *testing.T) {
 		t.Run(tt.clientID, func(t *testing.T) {
 			t.Parallel()
 			accessToken := accessTokenOf(t, handler, tt.clientID)
-			wantRevocationOK(t, tt.auth.send(t, handler, accessToken))
-			if got := userInfoError(t, userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized); got != "invalid_token" {
-				t.Errorf("UserInfo with %s's revoked access token error = %q, want %q", tt.clientID, got, "invalid_token")
+			if diff := revocationDiff(tt.auth.send(t, handler, accessToken)); diff != "" {
+				t.Fatalf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
+			}
+			if diff := userInfoErrorDiff(userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized, "invalid_token"); diff != "" {
+				t.Errorf("UserInfo with %s's revoked access token response mismatch (-want +got):\n%s", tt.clientID, diff)
 			}
 		})
 	}
@@ -473,33 +498,33 @@ func TestRevocationClientAuthenticationFails(t *testing.T) {
 		wantStatus int
 		wantError  string
 	}{
-		{name: "wrong secret", owner: "rp", auth: revocationAuth{basic: credentials{"rp", otherSecret}}, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
-		{name: "unknown Client", owner: "rp", auth: revocationAuth{basic: credentials{"unknown", rpSecret}}, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
-		{name: "no credentials", owner: "rp", wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
-		{name: "confidential Client by client_id alone", owner: "rp", auth: formAuth(url.Values{"client_id": {"rp"}}), wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "wrong_secret", owner: "rp", auth: revocationAuth{basic: credentials{"rp", otherSecret}}, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "unknown_Client", owner: "rp", auth: revocationAuth{basic: credentials{"unknown", rpSecret}}, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "no_credentials", owner: "rp", wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "confidential_Client_by_client_id_alone", owner: "rp", auth: formAuth(url.Values{"client_id": {"rp"}}), wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
 		{
-			name: "client_secret_basic Client by the body", owner: "rp",
+			name: "client_secret_basic_Client_by_the_body", owner: "rp",
 			auth:       formAuth(url.Values{"client_id": {"rp"}, "client_secret": {rpSecret}}),
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "client_secret_post Client by Basic", owner: "post",
+			name: "client_secret_post_Client_by_Basic", owner: "post",
 			auth:       revocationAuth{basic: credentials{"post", postSecret}},
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "private_key_jwt Client by the body", owner: "jwt",
+			name: "private_key_jwt_Client_by_the_body", owner: "jwt",
 			auth:       formAuth(url.Values{"client_id": {"jwt"}, "client_secret": {postSecret}}),
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "invalid assertion", owner: "jwt",
+			name: "invalid_assertion", owner: "jwt",
 			auth:       formAuth(url.Values{"client_assertion_type": {jwtBearer}, "client_assertion": {"not-a-jwt"}}),
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
-		{name: "public Client without client_id", owner: "public", wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "public_Client_without_client_id", owner: "public", wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
 		{
-			name: "Basic and the body", owner: "post",
+			name: "Basic_and_the_body", owner: "post",
 			auth: revocationAuth{
 				basic: credentials{"post", postSecret},
 				form:  func(*testing.T) url.Values { return url.Values{"client_id": {"post"}, "client_secret": {postSecret}} },
@@ -511,10 +536,12 @@ func TestRevocationClientAuthenticationFails(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			accessToken := accessTokenOf(t, handler, tt.owner)
-			if got := revocationErrorCode(t, tt.auth.send(t, handler, accessToken), tt.wantStatus); got != tt.wantError {
-				t.Errorf("POST %s error = %q, want %q", revocationPath, got, tt.wantError)
+			if diff := jsonErrorDiff(tt.auth.send(t, handler, accessToken), tt.wantStatus, tt.wantError); diff != "" {
+				t.Errorf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
 			}
-			wantAccepted(t, handler, "after a revocation that failed", claimsOf(aliceProfile), []string{accessToken})
+			if diff := userInfoDiff(claimsOf(aliceProfile), userInfo(t, handler, getHeader, accessToken)); diff != "" {
+				t.Errorf("UserInfo after a revocation that failed response mismatch (-want +got):\n%s", diff)
+			}
 		})
 	}
 }
@@ -548,11 +575,13 @@ func TestRevocationClientSecretNotThrottled(t *testing.T) {
 			t.Parallel()
 			accessToken := accessTokenOf(t, handler, tt.clientID)
 			for i := range 20 {
-				if got := revocationErrorCode(t, tt.wrong.send(t, handler, accessToken), http.StatusUnauthorized); got != "invalid_client" {
-					t.Fatalf("POST %s with a wrong secret, number %d: error = %q, want %q", revocationPath, i+1, got, "invalid_client")
+				if diff := jsonErrorDiff(tt.wrong.send(t, handler, accessToken), http.StatusUnauthorized, "invalid_client"); diff != "" {
+					t.Fatalf("POST %s with a wrong secret, number %d: response mismatch (-want +got):\n%s", revocationPath, i+1, diff)
 				}
 			}
-			wantRevocationOK(t, tt.right.send(t, handler, accessToken))
+			if diff := revocationDiff(tt.right.send(t, handler, accessToken)); diff != "" {
+				t.Fatalf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
+			}
 		})
 	}
 }
@@ -568,19 +597,21 @@ func TestRevocationAssertionReplay(t *testing.T) {
 	assertion := url.Values{"client_assertion_type": {jwtBearer}, "client_assertion": {signAssertion(t, k.alg, k.key, k.kid, assertionClaims())}}
 	first, second := accessTokenOf(t, handler, "jwt"), accessTokenOf(t, handler, "jwt")
 
-	wantRevocationOK(t, formAuth(assertion).send(t, handler, first))
-	if got := revocationErrorCode(t, formAuth(assertion).send(t, handler, second), http.StatusUnauthorized); got != "invalid_client" {
-		t.Errorf("POST %s with the assertion again error = %q, want %q", revocationPath, got, "invalid_client")
+	if diff := revocationDiff(formAuth(assertion).send(t, handler, first)); diff != "" {
+		t.Fatalf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
 	}
-	wantAccepted(t, handler, "after a replayed assertion", claimsOf(aliceProfile), []string{second})
+	if diff := jsonErrorDiff(formAuth(assertion).send(t, handler, second), http.StatusUnauthorized, "invalid_client"); diff != "" {
+		t.Errorf("POST %s with the assertion again response mismatch (-want +got):\n%s", revocationPath, diff)
+	}
+	if diff := userInfoDiff(claimsOf(aliceProfile), userInfo(t, handler, getHeader, second)); diff != "" {
+		t.Errorf("UserInfo after a replayed assertion response mismatch (-want +got):\n%s", diff)
+	}
 }
 
-// REQ-REVOKE-2, REQ-REVOKE-4, REQ-REVOKE-14, REQ-OAUTH-5, REQ-OAUTH-15: a
-// revocation request without token, that repeats a parameter, or whose body
-// is not a form, by its media type or its escapes, fails with
+// REQ-REVOKE-4, REQ-REVOKE-14, REQ-OAUTH-5, REQ-OAUTH-15: a revocation
+// request without token, or that repeats a parameter, fails with
 // invalid_request, before its Client authenticates, so that a client
-// assertion sent with it authenticates the corrected request. The endpoint
-// answers no method but POST, and OPTIONS for a preflight.
+// assertion sent with it authenticates the corrected request.
 func TestRevocationRequestErrors(t *testing.T) {
 	t.Parallel()
 
@@ -590,11 +621,11 @@ func TestRevocationRequestErrors(t *testing.T) {
 		name string
 		edit func(url.Values)
 	}{
-		{name: "no token", edit: func(v url.Values) { v.Del("token") }},
-		{name: "empty token", edit: func(v url.Values) { v.Set("token", "") }},
-		{name: "repeated token", edit: func(v url.Values) { v.Add("token", v.Get("token")) }},
-		{name: "repeated token_type_hint", edit: func(v url.Values) { v["token_type_hint"] = []string{"access_token", "access_token"} }},
-		{name: "repeated client_assertion", edit: func(v url.Values) { v.Add("client_assertion", v.Get("client_assertion")) }},
+		{name: "no_token", edit: func(v url.Values) { v.Del("token") }},
+		{name: "empty_token", edit: func(v url.Values) { v.Set("token", "") }},
+		{name: "repeated_token", edit: func(v url.Values) { v.Add("token", v.Get("token")) }},
+		{name: "repeated_token_type_hint", edit: func(v url.Values) { v["token_type_hint"] = []string{"access_token", "access_token"} }},
+		{name: "repeated_client_assertion", edit: func(v url.Values) { v.Add("client_assertion", v.Get("client_assertion")) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -606,37 +637,60 @@ func TestRevocationRequestErrors(t *testing.T) {
 			malformed := maps.Clone(form)
 			tt.edit(malformed)
 			b := &browser{t: t, handler: handler}
-			if got := revocationErrorCode(t, b.do(newRevocationRequest(t, "", "", malformed)), http.StatusBadRequest); got != "invalid_request" {
-				t.Errorf("POST %s error = %q, want %q", revocationPath, got, "invalid_request")
+			if diff := jsonErrorDiff(b.do(newRevocationRequest(t, "", "", malformed)), http.StatusBadRequest, "invalid_request"); diff != "" {
+				t.Errorf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
 			}
-			wantAccepted(t, handler, "after a malformed revocation", claimsOf(aliceProfile), []string{accessToken})
-			wantRevocationOK(t, b.do(newRevocationRequest(t, "", "", form)))
+			if diff := userInfoDiff(claimsOf(aliceProfile), userInfo(t, handler, getHeader, accessToken)); diff != "" {
+				t.Errorf("UserInfo after a malformed revocation response mismatch (-want +got):\n%s", diff)
+			}
+			if diff := revocationDiff(b.do(newRevocationRequest(t, "", "", form))); diff != "" {
+				t.Errorf("POST %s with the request corrected response mismatch (-want +got):\n%s", revocationPath, diff)
+			}
 		})
 	}
+}
 
-	t.Run("body with a malformed escape", func(t *testing.T) {
-		t.Parallel()
-		accessToken := accessTokenOf(t, handler, "rp")
-		req := newRevocationRequestWithBody(t, "rp", rpSecret, revocationForm(accessToken, "").Encode()+"&%zz")
-		b := &browser{t: t, handler: handler}
-		if got := revocationErrorCode(t, b.do(req), http.StatusBadRequest); got != "invalid_request" {
-			t.Errorf("POST %s with a malformed escape error = %q, want %q", revocationPath, got, "invalid_request")
-		}
-		wantAccepted(t, handler, "after a revocation with a malformed escape", claimsOf(aliceProfile), []string{accessToken})
-	})
+// REQ-REVOKE-4, REQ-OAUTH-15: a revocation request whose body is not a
+// form, by its escapes, fails with invalid_request, and revokes nothing.
+func TestRevocationMalformedEscape(t *testing.T) {
+	t.Parallel()
 
-	t.Run("body not a form", func(t *testing.T) {
-		t.Parallel()
-		accessToken := accessTokenOf(t, handler, "rp")
-		req := newRevocationRequest(t, "rp", rpSecret, revocationForm(accessToken, ""))
-		req.Header.Set("Content-Type", "application/json")
-		b := &browser{t: t, handler: handler}
-		if got := revocationErrorCode(t, b.do(req), http.StatusBadRequest); got != "invalid_request" {
-			t.Errorf("POST %s with a JSON body error = %q, want %q", revocationPath, got, "invalid_request")
-		}
-		wantAccepted(t, handler, "after a revocation with a JSON body", claimsOf(aliceProfile), []string{accessToken})
-	})
+	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
+	accessToken := accessTokenOf(t, handler, "rp")
+	req := newRevocationRequestWithBody(t, "rp", rpSecret, revocationForm(accessToken, "").Encode()+"&%zz")
+	b := &browser{t: t, handler: handler}
+	if diff := jsonErrorDiff(b.do(req), http.StatusBadRequest, "invalid_request"); diff != "" {
+		t.Errorf("POST %s with a malformed escape response mismatch (-want +got):\n%s", revocationPath, diff)
+	}
+	if diff := userInfoDiff(claimsOf(aliceProfile), userInfo(t, handler, getHeader, accessToken)); diff != "" {
+		t.Errorf("UserInfo after a revocation with a malformed escape response mismatch (-want +got):\n%s", diff)
+	}
+}
 
+// REQ-REVOKE-4, REQ-OAUTH-15: a revocation request whose body is not a
+// form, by its media type, fails with invalid_request, and revokes nothing.
+func TestRevocationBodyNotForm(t *testing.T) {
+	t.Parallel()
+
+	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
+	accessToken := accessTokenOf(t, handler, "rp")
+	req := newRevocationRequest(t, "rp", rpSecret, revocationForm(accessToken, ""))
+	req.Header.Set("Content-Type", "application/json")
+	b := &browser{t: t, handler: handler}
+	if diff := jsonErrorDiff(b.do(req), http.StatusBadRequest, "invalid_request"); diff != "" {
+		t.Errorf("POST %s with a JSON body response mismatch (-want +got):\n%s", revocationPath, diff)
+	}
+	if diff := userInfoDiff(claimsOf(aliceProfile), userInfo(t, handler, getHeader, accessToken)); diff != "" {
+		t.Errorf("UserInfo after a revocation with a JSON body response mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// REQ-REVOKE-2: the revocation endpoint answers no method but POST, and
+// OPTIONS for a preflight.
+func TestRevocationMethodNotAllowed(t *testing.T) {
+	t.Parallel()
+
+	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
 	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
 		t.Run(method, func(t *testing.T) {
 			t.Parallel()
@@ -649,39 +703,46 @@ func TestRevocationRequestErrors(t *testing.T) {
 	}
 }
 
+// newRevocationRequestOfSize returns a revocation request from rp for
+// accessToken whose body is size bytes long, padded by a parameter the
+// endpoint ignores.
+func newRevocationRequestOfSize(t *testing.T, accessToken string, size int) *http.Request {
+	t.Helper()
+	body := revocationForm(accessToken, "").Encode() + "&pad="
+	return newRevocationRequestWithBody(t, "rp", rpSecret, body+strings.Repeat("a", size-len(body)))
+}
+
 // A request to the revocation endpoint, as to the token endpoint, is read
 // up to 64 KiB of form-encoded body: a revocation request of that size is
-// answered, and one a byte longer fails with invalid_request and revokes
-// nothing. It cites no requirement: no clause in scope bounds the size of
+// answered. It cites no requirement: no clause in scope bounds the size of
 // a request.
-func TestRevocationBodySize(t *testing.T) {
+func TestRevocationLargestBody(t *testing.T) {
 	t.Parallel()
 
 	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
-	// request returns a revocation request for accessToken whose body is
-	// size bytes long, padded by a parameter the endpoint ignores.
-	request := func(t *testing.T, accessToken string, size int) *http.Request {
-		t.Helper()
-		body := revocationForm(accessToken, "").Encode() + "&pad="
-		return newRevocationRequestWithBody(t, "rp", rpSecret, body+strings.Repeat("a", size-len(body)))
+	accessToken := accessTokenOf(t, handler, "rp")
+	b := &browser{t: t, handler: handler}
+	if diff := revocationDiff(b.do(newRevocationRequestOfSize(t, accessToken, 64<<10))); diff != "" {
+		t.Fatalf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
 	}
+	if diff := userInfoErrorDiff(userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized, "invalid_token"); diff != "" {
+		t.Errorf("UserInfo with the access token revoked by a request of 64 KiB response mismatch (-want +got):\n%s", diff)
+	}
+}
 
-	t.Run("64 KiB", func(t *testing.T) {
-		t.Parallel()
-		accessToken := accessTokenOf(t, handler, "rp")
-		b := &browser{t: t, handler: handler}
-		wantRevocationOK(t, b.do(request(t, accessToken, 64<<10)))
-		if got := userInfoError(t, userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized); got != "invalid_token" {
-			t.Errorf("UserInfo with the access token revoked by a request of 64 KiB error = %q, want %q", got, "invalid_token")
-		}
-	})
-	t.Run("a byte more", func(t *testing.T) {
-		t.Parallel()
-		accessToken := accessTokenOf(t, handler, "rp")
-		b := &browser{t: t, handler: handler}
-		if got := revocationErrorCode(t, b.do(request(t, accessToken, 64<<10+1)), http.StatusBadRequest); got != "invalid_request" {
-			t.Errorf("POST %s with a body of 64 KiB and a byte error = %q, want %q", revocationPath, got, "invalid_request")
-		}
-		wantAccepted(t, handler, "after a revocation of 64 KiB and a byte", claimsOf(aliceProfile), []string{accessToken})
-	})
+// A revocation request a byte longer than TestRevocationLargestBody's fails
+// with invalid_request, and revokes nothing. It cites no requirement: no
+// clause in scope bounds the size of a request.
+func TestRevocationBodyTooLarge(t *testing.T) {
+	t.Parallel()
+
+	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
+	accessToken := accessTokenOf(t, handler, "rp")
+	b := &browser{t: t, handler: handler}
+	if diff := jsonErrorDiff(b.do(newRevocationRequestOfSize(t, accessToken, 64<<10+1)), http.StatusBadRequest, "invalid_request"); diff != "" {
+		t.Errorf("POST %s with a body of 64 KiB and a byte response mismatch (-want +got):\n%s", revocationPath, diff)
+	}
+	if diff := userInfoDiff(claimsOf(aliceProfile), userInfo(t, handler, getHeader, accessToken)); diff != "" {
+		t.Errorf("UserInfo after a revocation of 64 KiB and a byte response mismatch (-want +got):\n%s", diff)
+	}
 }

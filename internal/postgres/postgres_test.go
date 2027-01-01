@@ -18,11 +18,11 @@ func TestOpenMaxConns(t *testing.T) {
 		want        int32
 	}{
 		{name: "URL", databaseURL: "postgres://pulsar@127.0.0.1/pulsar", want: 10},
-		{name: "keyword/value", databaseURL: "host=127.0.0.1 user=pulsar dbname=pulsar", want: 10},
-		{name: "URL with pool_max_conns", databaseURL: "postgres://pulsar@127.0.0.1/pulsar?pool_max_conns=3", want: 3},
-		{name: "keyword/value with pool_max_conns", databaseURL: "host=127.0.0.1 user=pulsar dbname=pulsar pool_max_conns=25", want: 25},
-		{name: "another pool parameter", databaseURL: "postgres://pulsar@127.0.0.1/pulsar?pool_max_conn_lifetime=5m", want: 10},
-		{name: "database named like the parameter", databaseURL: "postgres://pulsar@127.0.0.1/pool_max_conns=3", want: 10},
+		{name: "keyword_value", databaseURL: "host=127.0.0.1 user=pulsar dbname=pulsar", want: 10},
+		{name: "URL_with_pool_max_conns", databaseURL: "postgres://pulsar@127.0.0.1/pulsar?pool_max_conns=3", want: 3},
+		{name: "keyword_value_with_pool_max_conns", databaseURL: "host=127.0.0.1 user=pulsar dbname=pulsar pool_max_conns=25", want: 25},
+		{name: "another_pool_parameter", databaseURL: "postgres://pulsar@127.0.0.1/pulsar?pool_max_conn_lifetime=5m", want: 10},
+		{name: "database_named_like_the_parameter", databaseURL: "postgres://pulsar@127.0.0.1/pool_max_conns=3", want: 10},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

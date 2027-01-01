@@ -123,10 +123,10 @@ func TestPKCE(t *testing.T) {
 		client   pkceClient
 		verifier string
 	}{
-		{name: "public Client", client: publicPKCE, verifier: pkceVerifier},
-		{name: "public Client, verifier of 128 characters", client: publicFor(longest), verifier: longest},
-		{name: "confidential Client with PKCE", client: rpPKCE, verifier: pkceVerifier},
-		{name: "confidential Client without PKCE", client: rpNoPKCE},
+		{name: "public_Client", client: publicPKCE, verifier: pkceVerifier},
+		{name: "public_Client_verifier_of_128_characters", client: publicFor(longest), verifier: longest},
+		{name: "confidential_Client_with_PKCE", client: rpPKCE, verifier: pkceVerifier},
+		{name: "confidential_Client_without_PKCE", client: rpNoPKCE},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -191,71 +191,71 @@ func TestPKCETokenErrors(t *testing.T) {
 		wantStatus int
 		wantError  string
 	}{
-		{name: "public Client, wrong verifier", client: publicPKCE, verifier: wrongVerifier, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
-		{name: "public Client, the challenge as verifier", client: publicPKCE, verifier: pkceChallenge, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
-		{name: "public Client, no verifier", client: publicPKCE, wantStatus: http.StatusBadRequest, wantError: "invalid_request"},
+		{name: "public_Client_wrong_verifier", client: publicPKCE, verifier: wrongVerifier, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
+		{name: "public_Client_the_challenge_as_verifier", client: publicPKCE, verifier: pkceChallenge, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
+		{name: "public_Client_no_verifier", client: publicPKCE, wantStatus: http.StatusBadRequest, wantError: "invalid_request"},
 		{
-			name: "verifier of 42 characters, matching its challenge", client: publicFor(short), verifier: short,
+			name: "verifier_of_42_characters_matching_its_challenge", client: publicFor(short), verifier: short,
 			wantStatus: http.StatusBadRequest, wantError: "invalid_grant",
 		},
 		{
-			name: "verifier of 129 characters, matching its challenge", client: publicFor(long), verifier: long,
+			name: "verifier_of_129_characters_matching_its_challenge", client: publicFor(long), verifier: long,
 			wantStatus: http.StatusBadRequest, wantError: "invalid_grant",
 		},
 		{
-			name: "verifier with a character that is not unreserved, matching its challenge", client: publicFor(plus), verifier: plus,
+			name: "verifier_with_a_character_that_is_not_unreserved_matching_its_challenge", client: publicFor(plus), verifier: plus,
 			wantStatus: http.StatusBadRequest, wantError: "invalid_grant",
 		},
 		{
-			name: "verifier with the character after Z, matching its challenge", client: publicFor(afterUpper), verifier: afterUpper,
+			name: "verifier_with_the_character_after_Z_matching_its_challenge", client: publicFor(afterUpper), verifier: afterUpper,
 			wantStatus: http.StatusBadRequest, wantError: "invalid_grant",
 		},
 		{
-			name: "verifier with the character after z, matching its challenge", client: publicFor(afterLower), verifier: afterLower,
+			name: "verifier_with_the_character_after_z_matching_its_challenge", client: publicFor(afterLower), verifier: afterLower,
 			wantStatus: http.StatusBadRequest, wantError: "invalid_grant",
 		},
 		{
-			name: "verifier with the character after 9, matching its challenge", client: publicFor(afterDigit), verifier: afterDigit,
+			name: "verifier_with_the_character_after_9_matching_its_challenge", client: publicFor(afterDigit), verifier: afterDigit,
 			wantStatus: http.StatusBadRequest, wantError: "invalid_grant",
 		},
-		{name: "confidential Client, wrong verifier", client: rpPKCE, verifier: wrongVerifier, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
-		{name: "confidential Client, no verifier", client: rpPKCE, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
+		{name: "confidential_Client_wrong_verifier", client: rpPKCE, verifier: wrongVerifier, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
+		{name: "confidential_Client_no_verifier", client: rpPKCE, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
 		{
-			name: "verifier for a code issued without a challenge", client: rpNoPKCE, verifier: pkceVerifier,
+			name: "verifier_for_a_code_issued_without_a_challenge", client: rpNoPKCE, verifier: pkceVerifier,
 			wantStatus: http.StatusBadRequest, wantError: "invalid_grant",
 		},
 		{
-			name: "repeated verifier", client: publicPKCE, verifier: pkceVerifier,
+			name: "repeated_verifier", client: publicPKCE, verifier: pkceVerifier,
 			edit:       func(v url.Values) { v.Add("code_verifier", pkceVerifier) },
 			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
 		},
 		{
-			name: "public Client, no client_id", client: publicPKCE, verifier: pkceVerifier,
+			name: "public_Client_no_client_id", client: publicPKCE, verifier: pkceVerifier,
 			edit:       func(v url.Values) { v.Del("client_id") },
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "public Client, unknown client_id", client: publicPKCE, verifier: pkceVerifier,
+			name: "public_Client_unknown_client_id", client: publicPKCE, verifier: pkceVerifier,
 			edit:       func(v url.Values) { v.Set("client_id", "unknown") },
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "public Client, a client_secret", client: publicPKCE, verifier: pkceVerifier,
+			name: "public_Client_a_client_secret", client: publicPKCE, verifier: pkceVerifier,
 			edit:       func(v url.Values) { v.Set("client_secret", rpSecret) },
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "public Client, by Basic", client: publicPKCE, verifier: pkceVerifier,
+			name: "public_Client_by_Basic", client: publicPKCE, verifier: pkceVerifier,
 			redeemer:   &pkceClient{clientID: "public", redirectURI: publicRedirectURI, basic: credentials{"public", ""}},
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "confidential Client by its client_id alone", client: rpPKCE, verifier: pkceVerifier,
+			name: "confidential_Client_by_its_client_id_alone", client: rpPKCE, verifier: pkceVerifier,
 			redeemer:   &pkceClient{clientID: "rp", redirectURI: rpRedirectURI},
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "public Client, code issued to another Client", client: rpPKCE, verifier: pkceVerifier,
+			name: "public_Client_code_issued_to_another_Client", client: rpPKCE, verifier: pkceVerifier,
 			redeemer:   &pkceClient{clientID: "public", redirectURI: rpRedirectURI},
 			wantStatus: http.StatusBadRequest, wantError: "invalid_grant",
 		},
@@ -271,8 +271,8 @@ func TestPKCETokenErrors(t *testing.T) {
 			if tt.edit != nil {
 				tt.edit(form)
 			}
-			if got := tokenErrorCode(t, redeemer.redeem(t, handler, form), tt.wantStatus); got != tt.wantError {
-				t.Errorf("POST %s error = %q, want %q", tokenPath, got, tt.wantError)
+			if diff := jsonErrorDiff(redeemer.redeem(t, handler, form), tt.wantStatus, tt.wantError); diff != "" {
+				t.Errorf("POST %s response mismatch (-want +got):\n%s", tokenPath, diff)
 			}
 		})
 	}
@@ -287,11 +287,11 @@ func TestPKCEWrongVerifierUsesUpCode(t *testing.T) {
 	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
 	issued := publicPKCE.code(t, handler)
 	wrong, right := publicPKCE.form(issued, wrongVerifier), publicPKCE.form(issued, pkceVerifier)
-	if got := tokenErrorCode(t, publicPKCE.redeem(t, handler, wrong), http.StatusBadRequest); got != "invalid_grant" {
-		t.Errorf("POST %s with a wrong verifier error = %q, want %q", tokenPath, got, "invalid_grant")
+	if diff := jsonErrorDiff(publicPKCE.redeem(t, handler, wrong), http.StatusBadRequest, "invalid_grant"); diff != "" {
+		t.Errorf("POST %s with a wrong verifier response mismatch (-want +got):\n%s", tokenPath, diff)
 	}
-	if got := tokenErrorCode(t, publicPKCE.redeem(t, handler, right), http.StatusBadRequest); got != "invalid_grant" {
-		t.Errorf("POST %s with the right verifier after a wrong one error = %q, want %q", tokenPath, got, "invalid_grant")
+	if diff := jsonErrorDiff(publicPKCE.redeem(t, handler, right), http.StatusBadRequest, "invalid_grant"); diff != "" {
+		t.Errorf("POST %s with the right verifier after a wrong one response mismatch (-want +got):\n%s", tokenPath, diff)
 	}
 }
 
@@ -307,8 +307,8 @@ func TestPKCEMalformedVerifierKeepsAssertion(t *testing.T) {
 	k := jwtKey(jose.RS256)
 	form := jwtForm(code(t, handler, params), signAssertion(t, k.alg, k.key, k.kid, assertionClaims()))
 	form.Set("code_verifier", pkceVerifier[1:])
-	if got := tokenErrorCode(t, postTokenRequest(t, handler, form), http.StatusBadRequest); got != "invalid_grant" {
-		t.Errorf("POST %s with a verifier of 42 characters error = %q, want %q", tokenPath, got, "invalid_grant")
+	if diff := jsonErrorDiff(postTokenRequest(t, handler, form), http.StatusBadRequest, "invalid_grant"); diff != "" {
+		t.Errorf("POST %s with a verifier of 42 characters response mismatch (-want +got):\n%s", tokenPath, diff)
 	}
 	form.Set("code_verifier", pkceVerifier)
 	if got := idTokenAudience(t, handler, postTokenRequest(t, handler, form)); got != "jwt" {
@@ -329,7 +329,9 @@ func TestPublicClientConsentNotRemembered(t *testing.T) {
 		t.Fatalf("first request, allowed: redirected to %q, want a code", u)
 	}
 
-	parseConsentPage(t, b.authorize(http.MethodGet, params))
+	if _, err := readConsentPage(b.authorize(http.MethodGet, params)); err != nil {
+		t.Errorf("request sent again: %v", err)
+	}
 
 	params.Set("prompt", "none")
 	u := location(t, b.authorize(http.MethodGet, params))

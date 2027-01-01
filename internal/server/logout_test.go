@@ -3,9 +3,7 @@ package server
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"html"
-	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -47,10 +45,11 @@ var longState = strings.Repeat("a/b+c=d&e~", 12) + "f g%h?i#"
 // What the logout pages show, as their templates write them. The
 // confirmation page's Client, form and hidden fields are written as the
 // consent page's are, and read with consentClient, consentAction and
-// consentHidden.
+// hiddenFields.
 var (
 	logoutSignedIn = regexp.MustCompile(`<p id="signed-in">Signed in as ([^<]*)\.</p>`)
 	logoutOutcome  = regexp.MustCompile(`<p id="outcome">([^<]*)</p>`)
+	pageHeading    = regexp.MustCompile(`<h1>([^<]*)</h1>`)
 )
 
 // What the pages that end a logout without a redirect say, and the title
@@ -105,15 +104,12 @@ func parseLogoutPage(t *testing.T, resp response) logoutPage {
 	if err != nil {
 		t.Fatalf("logout form action %q is not a URL: %v", action[1], err)
 	}
-	page := logoutPage{action: u, hidden: url.Values{}}
+	page := logoutPage{action: u, hidden: hiddenFields(resp.body)}
 	if m := consentClient.FindStringSubmatch(resp.body); m != nil {
 		page.client = html.UnescapeString(m[1])
 	}
 	if m := logoutSignedIn.FindStringSubmatch(resp.body); m != nil {
 		page.signedIn = html.UnescapeString(m[1])
-	}
-	for _, m := range consentHidden.FindAllStringSubmatch(resp.body, -1) {
-		page.hidden.Add(html.UnescapeString(m[1]), html.UnescapeString(m[2]))
 	}
 	return page
 }
@@ -169,10 +165,14 @@ func (b *browser) answerLogout(resp response, decision string) response {
 // on the OP's origin.
 func newFormRequest(t *testing.T, target string, form url.Values) *http.Request {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://op.example"+target, strings.NewReader(form.Encode()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	return newFormRequestWithBody(t, target, form.Encode())
+}
+
+// newFormRequestWithBody is newFormRequest with body, as it is, for its
+// form-encoded body.
+func newFormRequestWithBody(t *testing.T, target, body string) *http.Request {
+	t.Helper()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://op.example"+target, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	return req
 }
@@ -189,24 +189,12 @@ func signedInWithHint(t *testing.T, handler http.Handler) (*browser, string) {
 	return b, idToken(t, handler, resp)
 }
 
-// wantSignedOut checks that the browser with the Login Session cookie
-// session is signed in no longer: an authorization request with
-// prompt=none gets login_required.
-func wantSignedOut(t *testing.T, handler http.Handler, session *http.Cookie, when string) {
-	t.Helper()
-	b := &browser{t: t, handler: handler, session: session}
-	resp := b.authorize(http.MethodGet, requestWith(url.Values{"prompt": {"none"}}))
-	want := url.Values{"error": {"login_required"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
-	if diff := cmp.Diff(want, errorResponse(t, resp)); diff != "" {
-		t.Errorf("%s: prompt=none response mismatch (-want +got):\n%s", when, diff)
-	}
-}
-
-// wantSignedIn checks that the browser b is still signed in: an
-// authorization request with prompt=none gets a code.
-func wantSignedIn(t *testing.T, b *browser, when string) {
-	t.Helper()
-	wantCode(t, b.authorize(http.MethodGet, requestWith(url.Values{"prompt": {"none"}})), when)
+// promptNone sends an authorization request from rp with prompt=none, which
+// shows no page: a browser signed in with a Consent gets a code, and one not
+// signed in gets loginRequired.
+func (b *browser) promptNone() response {
+	b.t.Helper()
+	return b.authorize(http.MethodGet, requestWith(url.Values{"prompt": {"none"}}))
 }
 
 // REQ-LOGOUT-1, REQ-LOGOUT-2, REQ-LOGOUT-5, REQ-LOGOUT-6, REQ-LOGOUT-8,
@@ -225,17 +213,18 @@ func TestLogout(t *testing.T) {
 
 	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
 	tests := []struct {
+		name         string
 		method       string
 		redirectURI  string
 		wantSignedIn string // the End-User the page names
 		want         string // where confirming sends the browser
 	}{
-		{method: http.MethodGet, redirectURI: rpSignedOutURI, wantSignedIn: "alice", want: rpSignedOutURI + "?" + url.Values{"state": {longState}}.Encode()},
-		{method: http.MethodPost, redirectURI: rpSignedOutURI, want: rpSignedOutURI + "?" + url.Values{"state": {longState}}.Encode()},
-		{method: http.MethodGet, redirectURI: rpQuerySignedOutURI, wantSignedIn: "alice", want: rpQuerySignedOutURI + "&" + url.Values{"state": {longState}}.Encode()},
+		{name: "GET", method: http.MethodGet, redirectURI: rpSignedOutURI, wantSignedIn: "alice", want: rpSignedOutURI + "?" + url.Values{"state": {longState}}.Encode()},
+		{name: "POST", method: http.MethodPost, redirectURI: rpSignedOutURI, want: rpSignedOutURI + "?" + url.Values{"state": {longState}}.Encode()},
+		{name: "redirect_URI_with_a_query", method: http.MethodGet, redirectURI: rpQuerySignedOutURI, wantSignedIn: "alice", want: rpQuerySignedOutURI + "&" + url.Values{"state": {longState}}.Encode()},
 	}
 	for _, tt := range tests {
-		t.Run(tt.method+" "+tt.redirectURI, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			b, hint := signedInWithHint(t, handler)
 			old := b.session
@@ -269,22 +258,33 @@ func TestLogout(t *testing.T) {
 			if b.session == nil || b.session.MaxAge >= 0 || b.session.Value != "" {
 				t.Errorf("confirmed logout Login Session cookie = %v, want it cleared", b.session)
 			}
-			wantSignedOut(t, handler, b.session, "with the cleared cookie")
-			wantSignedOut(t, handler, old, "with the old cookie")
+			if diff := errorResponseDiff(b.promptNone(), loginRequired); diff != "" {
+				t.Errorf("prompt=none with the cleared cookie: error response mismatch (-want +got):\n%s", diff)
+			}
+			if diff := errorResponseDiff((&browser{t: t, handler: handler, session: old}).promptNone(), loginRequired); diff != "" {
+				t.Errorf("prompt=none with the old cookie: error response mismatch (-want +got):\n%s", diff)
+			}
 		})
 	}
 }
 
-// wantErrorPage checks that resp is the error page, which redirects
-// nowhere.
-func wantErrorPage(t *testing.T, resp response, when string) {
-	t.Helper()
-	if resp.status != http.StatusBadRequest || !strings.Contains(resp.body, "<h1>"+errorPageTitle+"</h1>") {
-		t.Errorf("%s: status = %d, Location %q, body %q; want %d and the error page", when, resp.status, resp.header.Get("Location"), resp.body, http.StatusBadRequest)
+// errorPageDiff returns how resp differs from the error page, which redirects
+// nowhere, or "" if it does not.
+func errorPageDiff(resp response) string {
+	type errorPage struct {
+		Status   int
+		Location string
+		Heading  string
+		Header   map[string]string
 	}
-	if diff := cmp.Diff(pageHeaders, headers(resp.header, pageHeaders)); diff != "" {
-		t.Errorf("%s: error page headers mismatch (-want +got):\n%s", when, diff)
+	var heading string
+	if m := pageHeading.FindStringSubmatch(resp.body); m != nil {
+		heading = m[1]
 	}
+	return cmp.Diff(
+		errorPage{Status: http.StatusBadRequest, Heading: errorPageTitle, Header: pageHeaders},
+		errorPage{Status: resp.status, Location: resp.header.Get("Location"), Heading: heading, Header: headers(resp.header, pageHeaders)},
+	)
 }
 
 // REQ-LOGOUT-2, REQ-LOGOUT-12: an id_token_hint that is not an ID token
@@ -297,18 +297,10 @@ func TestLogoutInvalidHint(t *testing.T) {
 
 	pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
 	handler := newFlowHandler(t, pool)
-	keys := forger(t, pool)
+	keys := loadedKeys(t, pool)
 	signedIn, hint := signedInWithHint(t, handler)
 	valid := verify(t, handler, hint)
-	with := func(name string, value any) map[string]any {
-		c := maps.Clone(valid.claims)
-		if value == nil {
-			delete(c, name)
-		} else {
-			c[name] = value
-		}
-		return c
-	}
+	with := func(name string, value any) map[string]any { return withClaim(valid.claims, name, value) }
 	parts := strings.Split(hint, ".")
 	enc := base64.RawURLEncoding.EncodeToString
 	other := jwtKey(jose.RS256)
@@ -316,28 +308,34 @@ func TestLogoutInvalidHint(t *testing.T) {
 		name string
 		hint string
 	}{
-		{name: "alg none, signature dropped", hint: enc([]byte(`{"alg":"none"}`)) + "." + parts[1] + "."},
-		{name: "HS256 keyed with rp's secret", hint: signAssertion(t, jose.HS256, []byte(rpSecret), valid.kid, valid.claims)},
-		{name: "signed by another key under the OP's kid", hint: signAssertion(t, other.alg, other.key, valid.kid, valid.claims)},
-		{name: "claims changed after signing", hint: parts[0] + "." + enc([]byte(`{"iss":"`+loginIssuer+`","aud":"other","sub":"`+aliceSubject+`"}`)) + "." + parts[2]},
-		{name: "another issuer", hint: forge(t, keys, "JWT", with("iss", "https://other.example"))},
-		{name: "no issuer", hint: forge(t, keys, "JWT", with("iss", nil))},
-		{name: "aud of no registered Client", hint: forge(t, keys, "JWT", with("aud", "unknown"))},
-		{name: "two audiences", hint: forge(t, keys, "JWT", with("aud", []string{"rp", "other"}))},
-		{name: "no aud", hint: forge(t, keys, "JWT", with("aud", nil))},
-		{name: "typ of an access token", hint: forge(t, keys, "at+jwt", valid.claims)},
-		{name: "not a JWT", hint: "not-a-jwt"},
+		{name: "alg_none_signature_dropped", hint: enc([]byte(`{"alg":"none"}`)) + "." + parts[1] + "."},
+		{name: "HS256_keyed_with_rps_secret", hint: signAssertion(t, jose.HS256, []byte(rpSecret), valid.kid, valid.claims)},
+		{name: "signed_by_another_key_under_the_OPs_kid", hint: signAssertion(t, other.alg, other.key, valid.kid, valid.claims)},
+		{name: "claims_changed_after_signing", hint: parts[0] + "." + enc([]byte(`{"iss":"`+loginIssuer+`","aud":"other","sub":"`+aliceSubject+`"}`)) + "." + parts[2]},
+		{name: "another_issuer", hint: forge(t, keys, "JWT", with("iss", "https://other.example"))},
+		{name: "no_issuer", hint: forge(t, keys, "JWT", with("iss", nil))},
+		{name: "aud_of_no_registered_Client", hint: forge(t, keys, "JWT", with("aud", "unknown"))},
+		{name: "two_audiences", hint: forge(t, keys, "JWT", with("aud", []string{"rp", "other"}))},
+		{name: "no_aud", hint: forge(t, keys, "JWT", with("aud", nil))},
+		{name: "typ_of_an_access_token", hint: forge(t, keys, "at+jwt", valid.claims)},
+		{name: "not_a_JWT", hint: "not-a-jwt"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			b := &browser{t: t, handler: handler, session: signedIn.session}
 			params := url.Values{"id_token_hint": {tt.hint}, "post_logout_redirect_uri": {rpSignedOutURI}, "state": {"xyz"}}
-			wantErrorPage(t, b.logout(http.MethodGet, params), "logout request")
+			if diff := errorPageDiff(b.logout(http.MethodGet, params)); diff != "" {
+				t.Errorf("logout request: error page mismatch (-want +got):\n%s", diff)
+			}
 
 			form := confirmationForm(params, confirmLogout, aliceSubject)
-			wantErrorPage(t, b.do(newFormRequest(t, logoutConfirmationPath, form)), "confirmation submitted directly")
-			wantSignedIn(t, b, "after an invalid id_token_hint")
+			if diff := errorPageDiff(b.do(newFormRequest(t, logoutConfirmationPath, form))); diff != "" {
+				t.Errorf("confirmation submitted directly: error page mismatch (-want +got):\n%s", diff)
+			}
+			if err := codeError(b.promptNone()); err != nil {
+				t.Fatalf("prompt=none after an invalid id_token_hint: %v", err)
+			}
 		})
 	}
 }
@@ -357,21 +355,27 @@ func TestLogoutClientIDDisagreesWithHint(t *testing.T) {
 		clientID string
 		uri      string
 	}{
-		{name: "GET, another Client with its URI", method: http.MethodGet, clientID: "other", uri: otherSignedOutURI},
-		{name: "GET, another Client with the hint's Client's URI", method: http.MethodGet, clientID: "other", uri: rpSignedOutURI},
-		{name: "POST, another Client with its URI", method: http.MethodPost, clientID: "other", uri: otherSignedOutURI},
-		{name: "GET, no registered Client", method: http.MethodGet, clientID: "unknown", uri: rpSignedOutURI},
+		{name: "GET_another_Client_with_its_URI", method: http.MethodGet, clientID: "other", uri: otherSignedOutURI},
+		{name: "GET_another_Client_with_the_hints_Clients_URI", method: http.MethodGet, clientID: "other", uri: rpSignedOutURI},
+		{name: "POST_another_Client_with_its_URI", method: http.MethodPost, clientID: "other", uri: otherSignedOutURI},
+		{name: "GET_no_registered_Client", method: http.MethodGet, clientID: "unknown", uri: rpSignedOutURI},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			b := &browser{t: t, handler: handler, session: signedIn.session}
 			params := url.Values{"id_token_hint": {hint}, "client_id": {tt.clientID}, "post_logout_redirect_uri": {tt.uri}, "state": {"xyz"}}
-			wantErrorPage(t, b.logout(tt.method, params), "logout request")
+			if diff := errorPageDiff(b.logout(tt.method, params)); diff != "" {
+				t.Errorf("logout request: error page mismatch (-want +got):\n%s", diff)
+			}
 
 			form := confirmationForm(params, confirmLogout, aliceSubject)
-			wantErrorPage(t, b.do(newFormRequest(t, logoutConfirmationPath, form)), "confirmation submitted directly")
-			wantSignedIn(t, b, "after a client_id that disagrees with the hint")
+			if diff := errorPageDiff(b.do(newFormRequest(t, logoutConfirmationPath, form))); diff != "" {
+				t.Errorf("confirmation submitted directly: error page mismatch (-want +got):\n%s", diff)
+			}
+			if err := codeError(b.promptNone()); err != nil {
+				t.Fatalf("prompt=none after a client_id that disagrees with the hint: %v", err)
+			}
 		})
 	}
 }
@@ -399,75 +403,75 @@ func TestLogoutRedirectOnlyToRegisteredURI(t *testing.T) {
 		want       string // where confirming sends the browser; "" for the signed-out page
 	}{
 		{
-			name:       "hint and client_id that agree",
+			name:       "hint_and_client_id_that_agree",
 			params:     url.Values{"id_token_hint": {"HINT"}, "client_id": {"rp"}, "post_logout_redirect_uri": {rpSignedOutURI}, "state": {"xyz"}},
 			wantClient: "rp", want: withState(rpSignedOutURI),
 		},
 		{
-			name:       "client_id alone",
+			name:       "client_id_alone",
 			params:     url.Values{"client_id": {"rp"}, "post_logout_redirect_uri": {rpSignedOutURI}, "state": {"xyz"}},
 			wantClient: "rp", want: withState(rpSignedOutURI),
 		},
 		{
-			name:       "no state",
+			name:       "no_state",
 			params:     url.Values{"id_token_hint": {"HINT"}, "post_logout_redirect_uri": {rpSignedOutURI}},
 			wantClient: "rp", want: rpSignedOutURI,
 		},
 		{
-			name:       "logout_hint and ui_locales",
+			name:       "logout_hint_and_ui_locales",
 			params:     url.Values{"id_token_hint": {"HINT"}, "post_logout_redirect_uri": {rpSignedOutURI}, "state": {"xyz"}, "logout_hint": {"alice"}, "ui_locales": {"tlh fr-CA"}},
 			wantClient: "rp", want: withState(rpSignedOutURI),
 		},
 		{
-			name:       "unregistered URI",
+			name:       "unregistered_URI",
 			params:     url.Values{"id_token_hint": {"HINT"}, "post_logout_redirect_uri": {"https://attacker.example/"}, "state": {"xyz"}},
 			wantClient: "rp",
 		},
 		{
-			name:       "registered URI with a query added",
+			name:       "registered_URI_with_a_query_added",
 			params:     url.Values{"id_token_hint": {"HINT"}, "post_logout_redirect_uri": {rpSignedOutURI + "?foo=bar"}, "state": {"xyz"}},
 			wantClient: "rp",
 		},
 		{
-			name:       "registered URI with a trailing slash",
+			name:       "registered_URI_with_a_trailing_slash",
 			params:     url.Values{"id_token_hint": {"HINT"}, "post_logout_redirect_uri": {rpSignedOutURI + "/"}, "state": {"xyz"}},
 			wantClient: "rp",
 		},
 		{
-			name:       "registered URI in another case",
+			name:       "registered_URI_in_another_case",
 			params:     url.Values{"id_token_hint": {"HINT"}, "post_logout_redirect_uri": {"https://RP.example/signed-out"}, "state": {"xyz"}},
 			wantClient: "rp",
 		},
 		{
-			name:       "redirect URI rather than post-logout redirect URI",
+			name:       "redirect_URI_rather_than_post_logout_redirect_URI",
 			params:     url.Values{"id_token_hint": {"HINT"}, "post_logout_redirect_uri": {rpRedirectURI}, "state": {"xyz"}},
 			wantClient: "rp",
 		},
 		{
-			name:       "URI another Client registered",
+			name:       "URI_another_Client_registered",
 			params:     url.Values{"id_token_hint": {"HINT"}, "post_logout_redirect_uri": {otherSignedOutURI}, "state": {"xyz"}},
 			wantClient: "rp",
 		},
 		{
-			name:   "no hint and no client_id",
+			name:   "no_hint_and_no_client_id",
 			params: url.Values{"post_logout_redirect_uri": {rpSignedOutURI}, "state": {"xyz"}},
 		},
 		{
-			name:   "client_id of no registered Client",
+			name:   "client_id_of_no_registered_Client",
 			params: url.Values{"client_id": {"unknown"}, "post_logout_redirect_uri": {rpSignedOutURI}, "state": {"xyz"}},
 		},
 		{
-			name:       "client_id of a Client that registered none",
+			name:       "client_id_of_a_Client_that_registered_none",
 			params:     url.Values{"client_id": {"public"}, "post_logout_redirect_uri": {rpSignedOutURI}, "state": {"xyz"}},
 			wantClient: "public",
 		},
 		{
-			name:       "hint alone",
+			name:       "hint_alone",
 			params:     url.Values{"id_token_hint": {"HINT"}, "state": {"xyz"}},
 			wantClient: "rp",
 		},
-		{name: "state alone", params: url.Values{"state": {"xyz"}}},
-		{name: "no parameters", params: url.Values{}},
+		{name: "state_alone", params: url.Values{"state": {"xyz"}}},
+		{name: "no_parameters", params: url.Values{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -496,7 +500,9 @@ func TestLogoutRedirectOnlyToRegisteredURI(t *testing.T) {
 					t.Errorf("signed-out page headers mismatch (-want +got):\n%s", diff)
 				}
 			}
-			wantSignedOut(t, handler, b.session, "after the logout")
+			if diff := errorResponseDiff(b.promptNone(), loginRequired); diff != "" {
+				t.Errorf("prompt=none after the logout: error response mismatch (-want +got):\n%s", diff)
+			}
 		})
 	}
 }
@@ -513,8 +519,8 @@ func TestLogoutDeclined(t *testing.T) {
 		redirectURI string
 		want        string // where declining sends the browser; "" for the page
 	}{
-		{name: "registered URI", redirectURI: rpSignedOutURI, want: rpSignedOutURI + "?state=xyz"},
-		{name: "unregistered URI", redirectURI: "https://attacker.example/"},
+		{name: "registered_URI", redirectURI: rpSignedOutURI, want: rpSignedOutURI + "?state=xyz"},
+		{name: "unregistered_URI", redirectURI: "https://attacker.example/"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -529,7 +535,9 @@ func TestLogoutDeclined(t *testing.T) {
 			} else if got := outcome(t, resp); got != stillSignedIn {
 				t.Errorf("declined logout page says %q, want %q", got, stillSignedIn)
 			}
-			wantSignedIn(t, b, "after declining")
+			if err := codeError(b.promptNone()); err != nil {
+				t.Fatalf("prompt=none after declining: %v", err)
+			}
 		})
 	}
 }
@@ -552,7 +560,9 @@ func TestLogoutDeclinedEndUserRemoved(t *testing.T) {
 	if got := resp.header.Values("Set-Cookie"); len(got) != 0 {
 		t.Errorf("declined logout sets cookies %q, want none", got)
 	}
-	wantSignedOut(t, b.handler, b.session, "where the registry lists the End-User, after declining")
+	if diff := errorResponseDiff(b.promptNone(), loginRequired); diff != "" {
+		t.Errorf("prompt=none where the registry lists the End-User, after declining: error response mismatch (-want +got):\n%s", diff)
+	}
 }
 
 // REQ-LOGOUT-11: a browser without a Login Session can be sent to the
@@ -571,10 +581,10 @@ func TestLogoutWithoutLoginSession(t *testing.T) {
 		decision string
 		want     string // where answering sends the browser; "" for the signed-out page
 	}{
-		{name: "hint and registered URI, confirmed", params: withURI, decision: confirmLogout, want: rpSignedOutURI + "?state=xyz"},
-		{name: "hint and registered URI, declined", params: withURI, decision: declineLogout, want: rpSignedOutURI + "?state=xyz"},
-		{name: "no parameters, confirmed", params: url.Values{}, decision: confirmLogout},
-		{name: "no parameters, declined", params: url.Values{}, decision: declineLogout},
+		{name: "hint_and_registered_URI_confirmed", params: withURI, decision: confirmLogout, want: rpSignedOutURI + "?state=xyz"},
+		{name: "hint_and_registered_URI_declined", params: withURI, decision: declineLogout, want: rpSignedOutURI + "?state=xyz"},
+		{name: "no_parameters_confirmed", params: url.Values{}, decision: confirmLogout},
+		{name: "no_parameters_declined", params: url.Values{}, decision: declineLogout},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -638,26 +648,26 @@ func TestLogoutConfirmationCannotBeForged(t *testing.T) {
 		wantAskAgain bool // whether the response is the confirmation page, naming alice
 	}{
 		{
-			name:       "cross-origin submission",
+			name:       "cross_origin_submission",
 			form:       confirmationForm(params, confirmLogout, aliceSubject),
 			header:     http.Header{"Sec-Fetch-Site": {"cross-site"}},
 			wantStatus: http.StatusForbidden,
 		},
 		{
-			name:       "submission from another origin without Sec-Fetch-Site",
+			name:       "submission_from_another_origin_without_Sec_Fetch_Site",
 			form:       confirmationForm(params, confirmLogout, aliceSubject),
 			header:     http.Header{"Origin": {"https://attacker.example"}},
 			wantStatus: http.StatusForbidden,
 		},
-		{name: "no answer", form: confirmationForm(params, "", aliceSubject), wantStatus: http.StatusBadRequest},
-		{name: "unknown answer", form: confirmationForm(params, "yes", aliceSubject), wantStatus: http.StatusBadRequest},
+		{name: "no_answer", form: confirmationForm(params, "", aliceSubject), wantStatus: http.StatusBadRequest},
+		{name: "unknown_answer", form: confirmationForm(params, "yes", aliceSubject), wantStatus: http.StatusBadRequest},
 		{
-			name:       "shown for another End-User",
+			name:       "shown_for_another_End_User",
 			form:       confirmationForm(params, confirmLogout, bobSubject),
 			wantStatus: http.StatusOK, wantAskAgain: true,
 		},
 		{
-			name:       "shown with no one signed in",
+			name:       "shown_with_no_one_signed_in",
 			form:       confirmationForm(params, confirmLogout, ""),
 			wantStatus: http.StatusOK, wantAskAgain: true,
 		},
@@ -677,7 +687,9 @@ func TestLogoutConfirmationCannotBeForged(t *testing.T) {
 					t.Errorf("POST %s asks again for %q, want alice", logoutConfirmationPath, got)
 				}
 			}
-			wantSignedIn(t, b, "after "+tt.name)
+			if err := codeError(b.promptNone()); err != nil {
+				t.Fatalf("prompt=none after %s: %v", tt.name, err)
+			}
 		})
 	}
 }
@@ -689,47 +701,60 @@ func TestLogoutConfirmationMalformed(t *testing.T) {
 
 	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
 	for name, body := range map[string]string{
-		"not form-encoded": "decision=logout&state=%zz",
-		"too large":        "decision=logout&state=" + strings.Repeat("a", 64<<10),
+		"not_form_encoded": "decision=logout&state=%zz",
+		"too_large":        "decision=logout&state=" + strings.Repeat("a", 64<<10),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			b, _ := signedInWithHint(t, handler)
-			req := newFormRequest(t, logoutConfirmationPath, nil)
-			req.Body = io.NopCloser(strings.NewReader(body))
-			if resp := b.do(req); resp.status != http.StatusBadRequest {
+			if resp := b.do(newFormRequestWithBody(t, logoutConfirmationPath, body)); resp.status != http.StatusBadRequest {
 				t.Errorf("POST %s with a form %s status = %d, want %d", logoutConfirmationPath, name, resp.status, http.StatusBadRequest)
 			}
-			wantSignedIn(t, b, "after a malformed confirmation")
+			if err := codeError(b.promptNone()); err != nil {
+				t.Fatalf("prompt=none after a malformed confirmation: %v", err)
+			}
 		})
 	}
 }
 
-// REQ-LOGOUT-12: a logout request that repeats a parameter pulsar reads,
-// or that it cannot read, gets the error page and logs no one out.
+// REQ-LOGOUT-12: a logout request that repeats a parameter pulsar reads
+// gets the error page and logs no one out.
 func TestLogoutMalformedRequest(t *testing.T) {
 	t.Parallel()
 
 	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
 	signedIn, hint := signedInWithHint(t, handler)
 	for _, name := range []string{"id_token_hint", "client_id", "post_logout_redirect_uri", "state"} {
-		t.Run("repeated "+name, func(t *testing.T) {
+		t.Run("repeated_"+name, func(t *testing.T) {
 			t.Parallel()
 			b := &browser{t: t, handler: handler, session: signedIn.session}
 			params := url.Values{"id_token_hint": {hint}, "client_id": {"rp"}, "post_logout_redirect_uri": {rpSignedOutURI}, "state": {"xyz"}}
 			params.Add(name, params.Get(name))
-			wantErrorPage(t, b.logout(http.MethodGet, params), "logout request")
-			wantSignedIn(t, b, "after a malformed request")
+			if diff := errorPageDiff(b.logout(http.MethodGet, params)); diff != "" {
+				t.Errorf("logout request: error page mismatch (-want +got):\n%s", diff)
+			}
+			if err := codeError(b.promptNone()); err != nil {
+				t.Fatalf("prompt=none after a malformed request: %v", err)
+			}
 		})
 	}
-	t.Run("POST not form-encoded", func(t *testing.T) {
-		t.Parallel()
-		b := &browser{t: t, handler: handler, session: signedIn.session}
-		req := newFormRequest(t, logoutPath, url.Values{"id_token_hint": {hint}})
-		req.Header.Set("Content-Type", "application/json")
-		wantErrorPage(t, b.do(req), "logout request")
-		wantSignedIn(t, b, "after a malformed request")
-	})
+}
+
+// REQ-LOGOUT-12: a logout request that pulsar cannot read, since its body is
+// not a form, gets the error page and logs no one out.
+func TestLogoutRequestNotFormEncoded(t *testing.T) {
+	t.Parallel()
+
+	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
+	b, hint := signedInWithHint(t, handler)
+	req := newFormRequest(t, logoutPath, url.Values{"id_token_hint": {hint}})
+	req.Header.Set("Content-Type", "application/json")
+	if diff := errorPageDiff(b.do(req)); diff != "" {
+		t.Errorf("logout request: error page mismatch (-want +got):\n%s", diff)
+	}
+	if err := codeError(b.promptNone()); err != nil {
+		t.Fatalf("prompt=none after a malformed request: %v", err)
+	}
 }
 
 // REQ-LOGOUT-3: an id_token_hint whose exp has passed is accepted. The
@@ -748,7 +773,9 @@ func TestLogoutExpiredHint(t *testing.T) {
 		// under its 30, and an hour in all, under its 10.
 		for range 3 {
 			time.Sleep(20 * time.Minute)
-			wantSignedIn(t, b, "while waiting")
+			if err := codeError(b.promptNone()); err != nil {
+				t.Fatalf("prompt=none while waiting: %v", err)
+			}
 		}
 		if now := float64(time.Now().Unix()); now < exp {
 			t.Fatalf("now = %v, want past the hint's exp %v", now, exp)
@@ -759,7 +786,9 @@ func TestLogoutExpiredHint(t *testing.T) {
 		if got, want := location(t, resp).String(), rpSignedOutURI+"?state=xyz"; got != want {
 			t.Errorf("confirmed logout with an expired hint redirects to %q, want %q", got, want)
 		}
-		wantSignedOut(t, handler, b.session, "after the logout")
+		if diff := errorResponseDiff(b.promptNone(), loginRequired); diff != "" {
+			t.Errorf("prompt=none after the logout: error response mismatch (-want +got):\n%s", diff)
+		}
 	})
 }
 
@@ -779,8 +808,8 @@ func TestLogoutKeepsTokens(t *testing.T) {
 		client   pkceClient
 		verifier string
 	}{
-		{name: "confidential Client", client: rpNoPKCE},
-		{name: "public Client", client: publicPKCE, verifier: pkceVerifier},
+		{name: "confidential_Client", client: rpNoPKCE},
+		{name: "public_Client", client: publicPKCE, verifier: pkceVerifier},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -800,10 +829,12 @@ func TestLogoutKeepsTokens(t *testing.T) {
 			if got := outcome(t, b.answerLogout(resp, confirmLogout)); got != signedOut {
 				t.Fatalf("confirmed logout page says %q, want %q", got, signedOut)
 			}
-			wantSignedOut(t, handler, b.session, "after the logout")
+			if diff := errorResponseDiff(b.promptNone(), loginRequired); diff != "" {
+				t.Errorf("prompt=none after the logout: error response mismatch (-want +got):\n%s", diff)
+			}
 
-			if diff := cmp.Diff(claimsOf(aliceEmail), userInfoClaims(t, userInfo(t, handler, getHeader, tokens.AccessToken))); diff != "" {
-				t.Errorf("UserInfo claims after logout mismatch (-want +got):\n%s", diff)
+			if diff := userInfoDiff(claimsOf(aliceEmail), userInfo(t, handler, getHeader, tokens.AccessToken)); diff != "" {
+				t.Errorf("UserInfo response after logout mismatch (-want +got):\n%s", diff)
 			}
 			if r := tokenResponseOf(t, c.refresh(t, handler, tokens.RefreshToken, "")); r.RefreshToken == "" {
 				t.Errorf("refresh after logout issued no refresh_token")
@@ -817,11 +848,8 @@ func TestLogoutKeepsTokens(t *testing.T) {
 // serving replica's do, and the pool behind it.
 func newReloadingBubbleFlowHandler(t *testing.T, databaseURL string) (http.Handler, *pgxpool.Pool) {
 	t.Helper()
-	pool := newBubblePool(t, databaseURL)
-	keys := signing.New(pool, config.Secret{})
-	if err := keys.Load(t.Context()); err != nil {
-		t.Fatalf("Load() error = %v", err)
-	}
+	pool := postgrestest.Open(t, databaseURL)
+	keys := loadedKeys(t, pool)
 	logger := slog.New(slog.NewTextHandler(t.Output(), nil))
 	ctx, cancel := context.WithCancel(t.Context())
 	reloading := make(chan struct{})
@@ -839,14 +867,8 @@ func newReloadingBubbleFlowHandler(t *testing.T, databaseURL string) (http.Handl
 // publishedKids returns the kids of the JWK Set the handler serves, sorted.
 func publishedKids(t *testing.T, handler http.Handler) []string {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://op.example"+jwksPath, http.NoBody))
-	var set jose.JSONWebKeySet
-	if err := json.Unmarshal(rec.Body.Bytes(), &set); err != nil {
-		t.Fatalf("GET %s body is not a JWK Set: %v", jwksPath, err)
-	}
 	var kids []string
-	for _, k := range set.Keys {
+	for _, k := range jwksOf(t, handler).Keys {
 		kids = append(kids, k.KeyID)
 	}
 	slices.Sort(kids)
@@ -891,7 +913,9 @@ func TestLogoutHintSignedByRetiredKey(t *testing.T) {
 		if diff := cmp.Diff([]string{rotated.KID}, publishedKids(t, handler)); diff != "" {
 			t.Errorf("GET %s once the old key has left it kids mismatch (-want +got):\n%s", jwksPath, diff)
 		}
-		wantSignedIn(t, b, "once the old key has left the JWK Set")
+		if err := codeError(b.promptNone()); err != nil {
+			t.Fatalf("prompt=none once the old key has left the JWK Set: %v", err)
+		}
 		_, idToken := signedInWithHint(t, handler)
 		if got := verify(t, handler, idToken).kid; got != rotated.KID {
 			t.Errorf("ID token issued after the rotation signed with %q, want the new key %q", got, rotated.KID)
@@ -900,7 +924,9 @@ func TestLogoutHintSignedByRetiredKey(t *testing.T) {
 		// Idle for 20 minutes at a time, under the Login Session's 30.
 		for time.Until(sessionEnds) > 20*time.Minute {
 			time.Sleep(20 * time.Minute)
-			wantSignedIn(t, b, "while waiting")
+			if err := codeError(b.promptNone()); err != nil {
+				t.Fatalf("prompt=none while waiting: %v", err)
+			}
 		}
 		if got := publishedKids(t, handler); slices.Contains(got, retired) {
 			t.Errorf("GET %s near the Login Session's end kids = %q, want no retired key %q", jwksPath, got, retired)
@@ -914,7 +940,9 @@ func TestLogoutHintSignedByRetiredKey(t *testing.T) {
 		if got, want := location(t, resp).String(), rpSignedOutURI+"?state=xyz"; got != want {
 			t.Errorf("confirmed logout with a retired key's hint redirects to %q, want %q", got, want)
 		}
-		wantSignedOut(t, handler, b.session, "after the logout")
+		if diff := errorResponseDiff(b.promptNone(), loginRequired); diff != "" {
+			t.Errorf("prompt=none after the logout: error response mismatch (-want +got):\n%s", diff)
+		}
 
 		// The Login Session's lifetime and one reload interval after the new
 		// key started signing.
@@ -925,44 +953,51 @@ func TestLogoutHintSignedByRetiredKey(t *testing.T) {
 			t.Errorf("logout confirmation page 1ns before a retired key's hints are refused names the client %q, want rp", got)
 		}
 		sleepUntil(refusedFrom)
-		wantErrorPage(t, late.logout(http.MethodGet, params), "hint signed by a key retired a Login Session's lifetime ago")
+		if diff := errorPageDiff(late.logout(http.MethodGet, params)); diff != "" {
+			t.Errorf("hint signed by a key retired a Login Session's lifetime ago: error page mismatch (-want +got):\n%s", diff)
+		}
 		if diff := cmp.Diff([]string{rotated.KID}, publishedKids(t, handler)); diff != "" {
 			t.Errorf("GET %s at the end kids mismatch (-want +got):\n%s", jwksPath, diff)
 		}
 	})
 }
 
-// The confirmation page is shown for the End-User whom the request's
-// Login Session cookie names, or for no one if it names none, and its form
-// carries their Subject, so that confirming counts only for them: so it is
-// for a request by GET, and for a POST that carries the cookie, as one
-// from pulsar's own origin does. Only a POST without the cookie, as from a
-// Client's site, gets a page for whoever is signed in when it is answered
-// (TestLogout). It cites no requirement: no clause in scope says for whom
-// a confirmation counts.
-func TestLogoutPageEndUser(t *testing.T) {
+// shownEndUser is what the logout confirmation page shows of the End-User it
+// is for: their username, and their Subject in its form.
+type shownEndUser struct {
+	SignedIn string
+	Subject  []string
+}
+
+// The confirmation page is shown for no one if the request's Login Session
+// cookie names no one, and its form then carries an empty Subject. It cites
+// no requirement: no clause in scope says for whom a confirmation counts.
+func TestLogoutPageSignedOut(t *testing.T) {
 	t.Parallel()
 
 	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
-	type shown struct {
-		SignedIn string
-		EndUser  []string
+	b := &browser{t: t, handler: handler}
+	page := parseLogoutPage(t, b.logout(http.MethodGet, url.Values{}))
+	if diff := cmp.Diff(shownEndUser{Subject: []string{""}}, shownEndUser{SignedIn: page.signedIn, Subject: page.hidden["end_user"]}); diff != "" {
+		t.Errorf("logout confirmation page by GET, signed out, mismatch (-want +got):\n%s", diff)
 	}
+}
 
-	t.Run("GET, signed out", func(t *testing.T) {
-		t.Parallel()
-		b := &browser{t: t, handler: handler}
-		page := parseLogoutPage(t, b.logout(http.MethodGet, url.Values{}))
-		if diff := cmp.Diff(shown{EndUser: []string{""}}, shown{SignedIn: page.signedIn, EndUser: page.hidden["end_user"]}); diff != "" {
-			t.Errorf("logout confirmation page by GET, signed out, mismatch (-want +got):\n%s", diff)
-		}
-	})
-	t.Run("POST with the cookie", func(t *testing.T) {
-		t.Parallel()
-		b, hint := signedInWithHint(t, handler)
-		page := parseLogoutPage(t, b.send(http.MethodPost, logoutPath, url.Values{"id_token_hint": {hint}}))
-		if diff := cmp.Diff(shown{SignedIn: "alice", EndUser: []string{aliceSubject}}, shown{SignedIn: page.signedIn, EndUser: page.hidden["end_user"]}); diff != "" {
-			t.Errorf("logout confirmation page by POST with the cookie mismatch (-want +got):\n%s", diff)
-		}
-	})
+// The confirmation page is shown for the End-User whom the request's
+// Login Session cookie names, and its form carries their Subject, so that
+// confirming counts only for them: so it is for a request by GET
+// (TestLogout), and for a POST that carries the cookie, as one from
+// pulsar's own origin does. Only a POST without the cookie, as from a
+// Client's site, gets a page for whoever is signed in when it is answered
+// (TestLogout). It cites no requirement: no clause in scope says for whom
+// a confirmation counts.
+func TestLogoutPageByPOSTWithCookie(t *testing.T) {
+	t.Parallel()
+
+	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
+	b, hint := signedInWithHint(t, handler)
+	page := parseLogoutPage(t, b.send(http.MethodPost, logoutPath, url.Values{"id_token_hint": {hint}}))
+	if diff := cmp.Diff(shownEndUser{SignedIn: "alice", Subject: []string{aliceSubject}}, shownEndUser{SignedIn: page.signedIn, Subject: page.hidden["end_user"]}); diff != "" {
+		t.Errorf("logout confirmation page by POST with the cookie mismatch (-want +got):\n%s", diff)
+	}
 }

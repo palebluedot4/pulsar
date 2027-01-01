@@ -2,7 +2,6 @@ package signing_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"log/slog"
 	"strings"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/palebluedot4/pulsar/internal/postgres/postgrestest"
 	"github.com/palebluedot4/pulsar/internal/signing"
@@ -51,31 +49,16 @@ func TestKeyChangeLogged(t *testing.T) {
 		// loaded, so that every later reload fails.
 		lost bool
 	}{
-		{name: "reloads succeed"},
-		{name: "reloads fail", lost: true},
+		{name: "reloads_succeed"},
+		{name: "reloads_fail", lost: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 			synctest.Test(t, func(t *testing.T) {
-				pool, err := pgxpool.New(t.Context(), databaseURL)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer pool.Close()
-				keys := load(t, pool)
 				var buf lockedBuffer
-				ctx, cancel := context.WithCancel(t.Context())
-				stopped := make(chan struct{})
-				go func() {
-					defer close(stopped)
-					keys.Run(ctx, slog.New(slog.NewJSONHandler(&buf, nil)))
-				}()
-				defer func() {
-					cancel()
-					<-stopped
-				}()
+				pool := startLoggedReplica(t, databaseURL, slog.New(slog.NewJSONHandler(&buf, nil))).pool
 				// logged returns the lines logged since the last call, but for
 				// errors, each without its time, once Run waits for the next
 				// reload.

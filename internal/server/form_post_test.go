@@ -3,8 +3,8 @@ package server
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
 	"html"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -13,17 +13,13 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/palebluedot4/pulsar/internal/config"
-	"github.com/palebluedot4/pulsar/internal/guessing"
 	"github.com/palebluedot4/pulsar/internal/postgres/postgrestest"
 	"github.com/palebluedot4/pulsar/internal/registry"
-	"github.com/palebluedot4/pulsar/internal/signing"
 )
 
 // What the form-post page holds, as its template writes it.
 var (
 	formPostForm   = regexp.MustCompile(`(?s)<form method="post" action="([^"]*)">(.*?)</form>`)
-	formPostHidden = regexp.MustCompile(`<input type="hidden" name="([^"]*)" value="([^"]*)">`)
 	formPostButton = regexp.MustCompile(`<button type="submit">[^<]+</button>`)
 	formPostScript = regexp.MustCompile(`(?s)<script>(.*?)</script>`)
 )
@@ -35,31 +31,25 @@ type formPost struct {
 	params url.Values
 }
 
-// parseFormPost returns the form-post page that resp shows, failing the
-// test unless it is one: a 200 page, with the headers of pulsar's pages,
+// readFormPost returns the form-post page that resp shows, or an error unless
+// it is one: a 200 page, with the headers of pulsar's pages,
 // whose one form, which a visible button submits, is also submitted by
 // its one script, which the Content-Security-Policy allows by its hash
 // and no other way.
-func parseFormPost(t *testing.T, resp response) formPost {
-	t.Helper()
+func readFormPost(resp response) (formPost, error) {
 	if resp.status != http.StatusOK {
-		t.Fatalf("status = %d, want %d and the form-post page; Location %q, body %q", resp.status, http.StatusOK, resp.header.Get("Location"), resp.body)
+		return formPost{}, fmt.Errorf("status = %d, want %d and the form-post page; Location %q, body %q", resp.status, http.StatusOK, resp.header.Get("Location"), resp.body)
 	}
 	forms := formPostForm.FindAllStringSubmatch(resp.body, -1)
 	if len(forms) != 1 {
-		t.Fatalf("body = %q, want one form with method post", resp.body)
+		return formPost{}, fmt.Errorf("body = %q, want one form with method post", resp.body)
 	}
 	if !formPostButton.MatchString(forms[0][2]) {
-		t.Errorf("form = %q, want a submit button for a browser without script", forms[0][2])
+		return formPost{}, fmt.Errorf("form = %q, want a submit button for a browser without script", forms[0][2])
 	}
-	params := url.Values{}
-	for _, m := range formPostHidden.FindAllStringSubmatch(forms[0][2], -1) {
-		params.Add(html.UnescapeString(m[1]), html.UnescapeString(m[2]))
-	}
-
 	scripts := formPostScript.FindAllStringSubmatch(resp.body, -1)
 	if len(scripts) != 1 || !strings.Contains(scripts[0][1], "submit()") {
-		t.Fatalf("body = %q, want one script that submits the form", resp.body)
+		return formPost{}, fmt.Errorf("body = %q, want one script that submits the form", resp.body)
 	}
 	// A hash-source (CSP Level 3 §2.3.1): the script's text, hashed with
 	// SHA-256 and base64-encoded.
@@ -73,9 +63,9 @@ func parseFormPost(t *testing.T, resp response) formPost {
 		"Location":                "",
 	}
 	if diff := cmp.Diff(wantHeader, headers(resp.header, wantHeader)); diff != "" {
-		t.Errorf("form-post page headers mismatch (-want +got):\n%s", diff)
+		return formPost{}, fmt.Errorf("form-post page headers mismatch (-want +got):\n%s", diff)
 	}
-	return formPost{action: html.UnescapeString(forms[0][1]), params: params}
+	return formPost{action: html.UnescapeString(forms[0][1]), params: hiddenFields(forms[0][2])}, nil
 }
 
 // withFormPost returns the parameters of requestWith(set), with
@@ -98,7 +88,10 @@ func TestFormPostFlow(t *testing.T) {
 
 	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
 	b := &browser{t: t, handler: handler}
-	page := parseFormPost(t, b.decide(b.signIn(b.authorize(http.MethodGet, withFormPost(nil))), "allow"))
+	page, err := readFormPost(b.decide(b.signIn(b.authorize(http.MethodGet, withFormPost(nil))), "allow"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if page.action != rpRedirectURI {
 		t.Errorf("form action = %q, want %q", page.action, rpRedirectURI)
 	}
@@ -107,7 +100,9 @@ func TestFormPostFlow(t *testing.T) {
 	if diff := cmp.Diff(want, page.params); diff != "" {
 		t.Errorf("form-post parameters mismatch (-want +got):\n%s", diff)
 	}
-	wantAtLeast160Bits(t, "form-post code", code)
+	if got := tokenBits(code); got < 160 {
+		t.Errorf("form-post code = %q, of %d bits, want at least 160", code, got)
+	}
 	verify(t, handler, redeem(t, handler, code))
 }
 
@@ -131,17 +126,17 @@ func TestFormPostErrors(t *testing.T) {
 		want       url.Values
 	}{
 		{
-			name: "no response_type",
+			name: "no_response_type",
 			del:  "response_type",
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}},
 		},
 		{
-			name: "response_type token",
+			name: "response_type_token",
 			set:  url.Values{"response_type": {"token"}},
 			want: url.Values{"error": {"unsupported_response_type"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}},
 		},
 		{
-			name: "repeated scope",
+			name: "repeated_scope",
 			set:  url.Values{"scope": {"openid", "openid profile"}},
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}},
 		},
@@ -151,29 +146,29 @@ func TestFormPostErrors(t *testing.T) {
 			want: url.Values{"error": {"request_not_supported"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}},
 		},
 		{
-			name: "scope without openid",
+			name: "scope_without_openid",
 			set:  url.Values{"scope": {"profile"}},
 			want: url.Values{"error": {"invalid_scope"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}},
 		},
 		{
-			name: "prompt=none without a Login Session",
+			name: "prompt_none_without_a_Login_Session",
 			set:  url.Values{"prompt": {"none"}},
-			want: url.Values{"error": {"login_required"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}},
+			want: loginRequired,
 		},
 		{
-			name:    "denied on the consent page",
+			name:    "denied_on_the_consent_page",
 			respond: func(b *browser, resp response) response { return b.decide(b.signIn(resp), "deny") },
-			want:    url.Values{"error": {"access_denied"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}},
+			want:    accessDenied,
 		},
 		{
-			name:       "redirect URI with a query",
+			name:       "redirect_URI_with_a_query",
 			set:        url.Values{"redirect_uri": {rpQueryRedirectURI}},
 			del:        "response_type",
 			wantAction: rpQueryRedirectURI,
 			want:       url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}},
 		},
 		{
-			name: "no state",
+			name: "no_state",
 			set:  url.Values{"response_type": {"token"}},
 			del:  "state",
 			want: url.Values{"error": {"unsupported_response_type"}, "iss": {loginIssuer}},
@@ -189,7 +184,10 @@ func TestFormPostErrors(t *testing.T) {
 			if tt.respond != nil {
 				resp = tt.respond(b, resp)
 			}
-			page := parseFormPost(t, resp)
+			page, err := readFormPost(resp)
+			if err != nil {
+				t.Fatal(err)
+			}
 			wantAction := tt.wantAction
 			if wantAction == "" {
 				wantAction = rpRedirectURI
@@ -221,7 +219,10 @@ func TestFormPostEscapesState(t *testing.T) {
 	params := withFormPost(url.Values{"state": {state}})
 	params.Del("response_type")
 	resp := b.authorize(http.MethodGet, params)
-	page := parseFormPost(t, resp)
+	page, err := readFormPost(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if diff := cmp.Diff([]string{state}, page.params["state"]); diff != "" {
 		t.Errorf("form-post state mismatch (-want +got):\n%s", diff)
 	}
@@ -245,9 +246,9 @@ func TestUnsupportedResponseMode(t *testing.T) {
 	}{
 		{name: "fragment", mode: []string{"fragment"}},
 		{name: "jwt", mode: []string{"jwt"}},
-		{name: "form_post in another case", mode: []string{"FORM_POST"}},
-		{name: "form_post repeated", mode: []string{"form_post", "form_post"}},
-		{name: "form_post and query", mode: []string{"form_post", "query"}},
+		{name: "form_post_in_another_case", mode: []string{"FORM_POST"}},
+		{name: "form_post_repeated", mode: []string{"form_post", "form_post"}},
+		{name: "form_post_and_query", mode: []string{"form_post", "query"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -256,7 +257,7 @@ func TestUnsupportedResponseMode(t *testing.T) {
 			params["response_mode"] = tt.mode
 			b := &browser{t: t, handler: handler}
 			want := url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
-			if diff := cmp.Diff(want, errorResponse(t, b.authorize(http.MethodGet, params))); diff != "" {
+			if diff := errorResponseDiff(b.authorize(http.MethodGet, params), want); diff != "" {
 				t.Errorf("response_mode %q error response mismatch (-want +got):\n%s", tt.mode, diff)
 			}
 		})
@@ -280,15 +281,14 @@ func TestFormPostRequiresWebRedirectURI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pool := postgrestest.Open(t, postgrestest.UnreachableURL(t))
-	handler := New(slog.New(slog.DiscardHandler), mustParse(t, loginIssuer), pool, signing.New(pool, config.Secret{}), reg, guessing.New(pool, nil), ready())
+	handler := newFlowHandlerWithoutDatabaseFor(t, reg)
 
 	tests := []struct {
 		name string
 		del  string // a parameter to remove
 	}{
-		{name: "valid otherwise"},
-		{name: "no response_type", del: "response_type"},
+		{name: "valid_otherwise"},
+		{name: "no_response_type", del: "response_type"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -335,8 +335,8 @@ func TestResponseModeAcceptedForRedirectURI(t *testing.T) {
 		name   string
 		params url.Values
 	}{
-		{name: "native app, by query", params: url.Values{"client_id": {"native"}, "redirect_uri": {nativeRedirectURI}}},
-		{name: "loopback, by form_post", params: withFormPost(url.Values{"client_id": {"loopback"}, "redirect_uri": {loopbackRedirectURI}})},
+		{name: "native_app_by_query", params: url.Values{"client_id": {"native"}, "redirect_uri": {nativeRedirectURI}}},
+		{name: "loopback_by_form_post", params: withFormPost(url.Values{"client_id": {"loopback"}, "redirect_uri": {loopbackRedirectURI}})},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

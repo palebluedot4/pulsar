@@ -3,6 +3,7 @@ package signing_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"slices"
 	"testing"
@@ -36,20 +37,19 @@ type replica struct {
 // keep the bubble's clock from advancing.
 func startReplica(t *testing.T, databaseURL string) replica {
 	t.Helper()
-	pool, err := pgxpool.New(t.Context(), databaseURL)
-	if err != nil {
-		t.Fatalf("pgxpool.New() error = %v", err)
-	}
-	// Before loading, so that a load that fails is reported as itself: a
-	// pool left open keeps goroutines in the bubble, which then ends in a
-	// deadlock.
-	t.Cleanup(pool.Close)
+	return startLoggedReplica(t, databaseURL, slog.New(slog.NewTextHandler(t.Output(), nil)))
+}
+
+// startLoggedReplica is startReplica with the logger that reloading uses.
+func startLoggedReplica(t *testing.T, databaseURL string, log *slog.Logger) replica {
+	t.Helper()
+	pool := postgrestest.Open(t, databaseURL)
 	keys := load(t, pool)
 	ctx, cancel := context.WithCancel(t.Context())
 	reloading := make(chan struct{})
 	go func() {
 		defer close(reloading)
-		keys.Run(ctx, slog.New(slog.NewTextHandler(t.Output(), nil)))
+		keys.Run(ctx, log)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -58,32 +58,31 @@ func startReplica(t *testing.T, databaseURL string) replica {
 	return replica{KeySet: keys, pool: pool}
 }
 
-// signedBy signs a JWT with keys and returns its header's kid and the JWT,
-// after checking that the JWT verifies against the JWK Set that keys
-// publishes.
-func signedBy(t *testing.T, keys *signing.KeySet) (kid, token string) {
+// signedBy signs a JWT with keys and returns its header's kid and the JWT, or
+// an error if the JWT does not verify against the JWK Set that keys publishes.
+func signedBy(t *testing.T, keys *signing.KeySet) (kid, token string, err error) {
 	t.Helper()
-	token, err := keys.SignJWT("JWT", map[string]any{"iss": "https://op.example"})
+	token, err = keys.SignJWT("JWT", map[string]any{"iss": "https://op.example"})
 	if err != nil {
-		t.Fatalf("SignJWT() error = %v", err)
+		return "", "", fmt.Errorf("SignJWT() error = %v", err)
 	}
 	jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil {
-		t.Fatalf("ParseSignedCompact() error = %v", err)
+		return "", "", fmt.Errorf("SignJWT() = %q, not a JWS signed with RS256: %v", token, err)
 	}
 	kid = jws.Signatures[0].Header.KeyID
 	var set jose.JSONWebKeySet
 	if err := json.Unmarshal(getJWKS(t, keys).Body.Bytes(), &set); err != nil {
-		t.Fatalf("GET /jwks body: %v", err)
+		return "", "", fmt.Errorf("GET /jwks body: %v", err)
 	}
 	published := set.Key(kid)
 	if len(published) != 1 {
-		t.Fatalf("SignJWT() signed with kid %q, which GET /jwks publishes %d times, want once", kid, len(published))
+		return "", "", fmt.Errorf("SignJWT() signed with kid %q, which GET /jwks publishes %d times, want once", kid, len(published))
 	}
 	if _, err := jws.Verify(published[0]); err != nil {
-		t.Errorf("SignJWT() result does not verify against the published key %q: %v", kid, err)
+		return "", "", fmt.Errorf("SignJWT() result does not verify against the published key %q: %v", kid, err)
 	}
-	return kid, token
+	return kid, token, nil
 }
 
 // REQ-JWK-2, REQ-CORE-50: a rotated key is published at the next reload,
@@ -97,7 +96,10 @@ func TestRotateActivatesAfterDelay(t *testing.T) {
 	databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 	synctest.Test(t, func(t *testing.T) {
 		r := startReplica(t, databaseURL)
-		old, _ := signedBy(t, r.KeySet)
+		old, _, err := signedBy(t, r.KeySet)
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		rotated, err := signing.New(r.pool, secret).Rotate(t.Context())
 		if err != nil {
@@ -122,7 +124,9 @@ func TestRotateActivatesAfterDelay(t *testing.T) {
 
 		time.Sleep(signing.ActivationDelay - signing.ReloadInterval - time.Nanosecond)
 		synctest.Wait()
-		if got, _ := signedBy(t, r.KeySet); got != old {
+		if got, _, err := signedBy(t, r.KeySet); err != nil {
+			t.Error(err)
+		} else if got != old {
 			t.Errorf("SignJWT() just before the activation delay signed with %q, want the old key %q", got, old)
 		}
 		if diff := cmp.Diff(both, sortedKids(decodeJWKS(t, getJWKS(t, r.KeySet)))); diff != "" {
@@ -131,7 +135,9 @@ func TestRotateActivatesAfterDelay(t *testing.T) {
 
 		time.Sleep(time.Nanosecond)
 		synctest.Wait()
-		if got, _ := signedBy(t, r.KeySet); got != rotated.KID {
+		if got, _, err := signedBy(t, r.KeySet); err != nil {
+			t.Error(err)
+		} else if got != rotated.KID {
 			t.Errorf("SignJWT() after the activation delay signed with %q, want the rotated key %q", got, rotated.KID)
 		}
 		if diff := cmp.Diff(both, sortedKids(decodeJWKS(t, getJWKS(t, r.KeySet)))); diff != "" {
@@ -156,7 +162,10 @@ func TestRotatedOutKeyLeavesJWKSAfterItsTokensExpire(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		a := startReplica(t, databaseURL)
-		old, _ := signedBy(t, a.KeySet)
+		old, _, err := signedBy(t, a.KeySet)
+		if err != nil {
+			t.Fatal(err)
+		}
 		rotated, err := signing.New(a.pool, secret).Rotate(t.Context())
 		if err != nil {
 			t.Fatalf("Rotate() error = %v", err)
@@ -169,13 +178,18 @@ func TestRotatedOutKeyLeavesJWKSAfterItsTokensExpire(t *testing.T) {
 		b := startReplica(t, databaseURL)
 
 		sleepUntil(start.Add(2*time.Minute - time.Nanosecond))
-		kid, last := signedBy(t, b.KeySet)
+		kid, last, err := signedBy(t, b.KeySet)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if kid != old {
 			t.Fatalf("SignJWT() on the second replica 1ns before the new key's time signed with %q, want the old key %q", kid, old)
 		}
 		lastExpiry := time.Now().Add(oidc.TokenLifetime)
 		sleepUntil(start.Add(2 * time.Minute))
-		if kid, _ := signedBy(t, b.KeySet); kid != rotated.KID {
+		if kid, _, err := signedBy(t, b.KeySet); err != nil {
+			t.Error(err)
+		} else if kid != rotated.KID {
 			t.Errorf("SignJWT() on the second replica at the new key's time, before its next reload, signed with %q, want the rotated key %q", kid, rotated.KID)
 		}
 
@@ -200,7 +214,9 @@ func TestRotatedOutKeyLeavesJWKSAfterItsTokensExpire(t *testing.T) {
 		if _, _, ok := a.VerifyJWT(last); ok {
 			t.Errorf("VerifyJWT(the old key's last token) %v after Rotate() = true, want false", gone.Sub(start))
 		}
-		if kid, _ := signedBy(t, a.KeySet); kid != rotated.KID {
+		if kid, _, err := signedBy(t, a.KeySet); err != nil {
+			t.Error(err)
+		} else if kid != rotated.KID {
 			t.Errorf("SignJWT() %v after Rotate() signed with %q, want the rotated key %q", gone.Sub(start), kid, rotated.KID)
 		}
 
@@ -226,7 +242,10 @@ func TestRetiredKeyVerifiesOnlyIDTokenHints(t *testing.T) {
 	databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 	synctest.Test(t, func(t *testing.T) {
 		a := startReplica(t, databaseURL)
-		_, token := signedBy(t, a.KeySet)
+		_, token, err := signedBy(t, a.KeySet)
+		if err != nil {
+			t.Fatal(err)
+		}
 		rotated, err := signing.New(a.pool, secret).Rotate(t.Context())
 		if err != nil {
 			t.Fatalf("Rotate() error = %v", err)
@@ -237,34 +256,39 @@ func TestRetiredKeyVerifiesOnlyIDTokenHints(t *testing.T) {
 		// later, so that it reloads half an interval apart from a.
 		sleepUntil(rotated.SignsFrom.Add(11*time.Minute + 30*time.Second))
 		b := startReplica(t, databaseURL)
-		check := func(when string, wantHint bool) {
-			t.Helper()
-			for name, r := range map[string]replica{"first replica": a, "replica started later": b} {
-				if _, _, ok := r.VerifyIDTokenHint(token); ok != wantHint {
-					t.Errorf("%s: VerifyIDTokenHint(the old key's token) on the %s = %t, want %t", when, name, ok, wantHint)
-				}
-				if _, _, ok := r.VerifyJWT(token); ok {
-					t.Errorf("%s: VerifyJWT(the old key's token) on the %s = true, want false", when, name)
-				}
-				if diff := cmp.Diff([]string{rotated.KID}, sortedKids(decodeJWKS(t, getJWKS(t, r.KeySet)))); diff != "" {
-					t.Errorf("%s: GET /jwks on the %s kids mismatch (-want +got):\n%s", when, name, diff)
-				}
-				if kid, _ := signedBy(t, r.KeySet); kid != rotated.KID {
-					t.Errorf("%s: SignJWT() on the %s signed with %q, want the rotated key %q", when, name, kid, rotated.KID)
-				}
-			}
-		}
-		check("once the old key has left the JWK Set", true)
 
 		// The Login Session's lifetime and one reload interval after the new
 		// key's time to sign: a reloads then, and b half an interval later.
 		refusedFrom := rotated.SignsFrom.Add(10*time.Hour + time.Minute)
-		sleepUntil(refusedFrom.Add(-time.Nanosecond))
-		check("1ns before the old key's hints are refused", true)
-		sleepUntil(refusedFrom)
-		check("when the old key's hints are refused", false)
-		sleepUntil(refusedFrom.Add(time.Hour))
-		check("an hour later", false)
+		steps := []struct {
+			when     string
+			at       time.Time
+			wantHint bool // whether the old key still verifies hints
+		}{
+			{when: "once the old key has left the JWK Set", at: time.Now(), wantHint: true},
+			{when: "1ns before the old key's hints are refused", at: refusedFrom.Add(-time.Nanosecond), wantHint: true},
+			{when: "when the old key's hints are refused", at: refusedFrom},
+			{when: "an hour later", at: refusedFrom.Add(time.Hour)},
+		}
+		for _, step := range steps {
+			sleepUntil(step.at)
+			for name, r := range map[string]replica{"first replica": a, "replica started later": b} {
+				if _, _, ok := r.VerifyIDTokenHint(token); ok != step.wantHint {
+					t.Errorf("%s: VerifyIDTokenHint(the old key's token) on the %s = %t, want %t", step.when, name, ok, step.wantHint)
+				}
+				if _, _, ok := r.VerifyJWT(token); ok {
+					t.Errorf("%s: VerifyJWT(the old key's token) on the %s = true, want false", step.when, name)
+				}
+				if diff := cmp.Diff([]string{rotated.KID}, sortedKids(decodeJWKS(t, getJWKS(t, r.KeySet)))); diff != "" {
+					t.Errorf("%s: GET /jwks on the %s kids mismatch (-want +got):\n%s", step.when, name, diff)
+				}
+				if kid, _, err := signedBy(t, r.KeySet); err != nil {
+					t.Errorf("%s: on the %s: %v", step.when, name, err)
+				} else if kid != rotated.KID {
+					t.Errorf("%s: SignJWT() on the %s signed with %q, want the rotated key %q", step.when, name, kid, rotated.KID)
+				}
+			}
+		}
 	})
 }
 
@@ -317,39 +341,39 @@ func TestRotateAtOnce(t *testing.T) {
 
 // A rotation under a secret other than the one the keys are stored under
 // is refused, and stores nothing; otherwise it would store a key that no
-// replica can decrypt, and every replica would fail to load. A rotation
-// in a database with no key is refused too. It cites no requirement: no
-// clause in scope says how an OP stores its keys.
-func TestRotateRefuses(t *testing.T) {
+// replica can decrypt, and every replica would fail to load. It cites no
+// requirement: no clause in scope says how an OP stores its keys.
+func TestRotateRefusesAnotherSecret(t *testing.T) {
 	t.Parallel()
 
-	t.Run("another secret", func(t *testing.T) {
-		t.Parallel()
-		pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
-		load(t, pool)
-		if _, err := signing.New(pool, config.Secret{4, 5, 6}).Rotate(t.Context()); err == nil {
-			t.Fatal("Rotate() under another secret error = nil, want an error")
-		}
-		// A key stored under the other secret would make this fail.
-		if err := signing.New(pool, secret).Load(t.Context()); err != nil {
-			t.Errorf("Load() after the refused Rotate() error = %v, want nil", err)
-		}
-	})
-	t.Run("no key", func(t *testing.T) {
-		t.Parallel()
-		pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
-		if _, err := signing.New(pool, secret).Rotate(t.Context()); err == nil {
-			t.Fatal("Rotate() with no key stored error = nil, want an error")
-		}
-	})
+	pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
+	load(t, pool)
+	if _, err := signing.New(pool, config.Secret{4, 5, 6}).Rotate(t.Context()); err == nil {
+		t.Fatal("Rotate() under another secret error = nil, want an error")
+	}
+	// A key stored under the other secret would make this fail.
+	if err := signing.New(pool, secret).Load(t.Context()); err != nil {
+		t.Errorf("Load() after the refused Rotate() error = %v, want nil", err)
+	}
+}
+
+// A rotation in a database with no key is refused. It cites no requirement,
+// as TestRotateRefusesAnotherSecret does not.
+func TestRotateRefusesWithoutKey(t *testing.T) {
+	t.Parallel()
+
+	pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
+	if _, err := signing.New(pool, secret).Rotate(t.Context()); err == nil {
+		t.Fatal("Rotate() with no key stored error = nil, want an error")
+	}
 }
 
 // A rotation whose key PostgreSQL does not store, or that cannot read the
 // keys stored, fails with PostgreSQL's error: it neither reports a key
 // rotated in that no replica will load, nor says the database holds no
 // key, which would tell the operator to start pulsar against a database
-// it has started against. It cites no requirement, as TestRotateRefuses
-// does not.
+// it has started against. It cites no requirement, as
+// TestRotateRefusesAnotherSecret does not.
 func TestRotateDatabaseFailure(t *testing.T) {
 	t.Parallel()
 

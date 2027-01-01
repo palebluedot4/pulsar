@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -18,11 +19,9 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/palebluedot4/pulsar/internal/config"
 	"github.com/palebluedot4/pulsar/internal/guessing"
 	"github.com/palebluedot4/pulsar/internal/postgres/postgrestest"
 	"github.com/palebluedot4/pulsar/internal/registry"
-	"github.com/palebluedot4/pulsar/internal/signing"
 )
 
 // logBuffer holds what a handler logs, as cmd/pulsar has it written: JSON,
@@ -55,13 +54,9 @@ func (l *logBuffer) take(t *testing.T) []logLine {
 // registry reg, and what it logs, at every level.
 func newLoggedHandler(t *testing.T, pool *pgxpool.Pool, reg *registry.Registry) (http.Handler, *logBuffer) {
 	t.Helper()
-	keys := signing.New(pool, config.Secret{})
-	if err := keys.Load(t.Context()); err != nil {
-		t.Fatalf("Load() error = %v", err)
-	}
 	log := new(logBuffer)
 	logger := slog.New(slog.NewJSONHandler(&log.buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	return New(logger, mustParse(t, loginIssuer), pool, keys, reg, guessing.New(pool, nil), ready()), log
+	return New(logger, mustParse(t, loginIssuer), pool, loadedKeys(t, pool), reg, guessing.New(pool, nil), ready()), log
 }
 
 // warned returns the line of a security event logged at Warn, and informed
@@ -106,52 +101,53 @@ func TestSecurityEvents(t *testing.T) {
 	tests := []struct {
 		name string
 		// run takes the steps of the case, calling log.take after those
-		// that lead to it, and returns the lines wanted after that.
-		run func(t *testing.T, handler http.Handler, log *logBuffer) []logLine
+		// that lead to it, and returns the lines wanted after that, or an
+		// error if a step is not answered as it must be.
+		run func(t *testing.T, handler http.Handler, log *logBuffer) ([]logLine, error)
 	}{
 		{
-			name: "login succeeded",
-			run: func(t *testing.T, handler http.Handler, _ *logBuffer) []logLine {
+			name: "login_succeeded",
+			run: func(t *testing.T, handler http.Handler, _ *logBuffer) ([]logLine, error) {
 				t.Helper()
 				(&browser{t: t, handler: handler}).login("alice", alicePassword, nil)
-				return []logLine{informed("login succeeded", logLine{"subject": aliceSubject})}
+				return []logLine{informed("login succeeded", logLine{"subject": aliceSubject})}, nil
 			},
 		},
 		{
-			name: "login failed, wrong password",
-			run: func(t *testing.T, handler http.Handler, _ *logBuffer) []logLine {
+			name: "login_failed_wrong_password",
+			run: func(t *testing.T, handler http.Handler, _ *logBuffer) ([]logLine, error) {
 				t.Helper()
 				(&browser{t: t, handler: handler}).login("alice", bobPassword, nil)
-				return []logLine{warned("login failed", logLine{"subject": aliceSubject})}
+				return []logLine{warned("login failed", logLine{"subject": aliceSubject})}, nil
 			},
 		},
 		{
-			name: "login failed, username no End-User has",
-			run: func(t *testing.T, handler http.Handler, _ *logBuffer) []logLine {
+			name: "login_failed_username_no_End_User_has",
+			run: func(t *testing.T, handler http.Handler, _ *logBuffer) ([]logLine, error) {
 				t.Helper()
 				(&browser{t: t, handler: handler}).login("mallory", alicePassword, nil)
-				return []logLine{warned("login failed", nil)}
+				return []logLine{warned("login failed", nil)}, nil
 			},
 		},
 		{
-			name: "cross-origin forms refused",
-			run: func(t *testing.T, handler http.Handler, _ *logBuffer) []logLine {
+			name: "cross_origin_forms_refused",
+			run: func(t *testing.T, handler http.Handler, _ *logBuffer) ([]logLine, error) {
 				t.Helper()
 				var want []logLine
 				for _, path := range []string{loginPath, consentPath, logoutConfirmationPath} {
 					req := newFormRequest(t, path+"?"+authorizationParams().Encode(), url.Values{"decision": {"allow"}})
 					maps.Copy(req.Header, crossSite)
 					if resp := (&browser{t: t, handler: handler}).do(req); resp.status != http.StatusForbidden {
-						t.Errorf("cross-origin POST %s status = %d, want %d", path, resp.status, http.StatusForbidden)
+						return nil, fmt.Errorf("cross-origin POST %s status = %d, want %d", path, resp.status, http.StatusForbidden)
 					}
 					want = append(want, warned("cross-origin form refused", logLine{"path": path}))
 				}
-				return want
+				return want, nil
 			},
 		},
 		{
 			name: "logout",
-			run: func(t *testing.T, handler http.Handler, log *logBuffer) []logLine {
+			run: func(t *testing.T, handler http.Handler, log *logBuffer) ([]logLine, error) {
 				t.Helper()
 				b := &browser{t: t, handler: handler}
 				b.login("alice", alicePassword, nil)
@@ -160,35 +156,39 @@ func TestSecurityEvents(t *testing.T) {
 				b.answerLogout(page, confirmLogout)
 				// No one is signed in by now, so no one is logged out.
 				b.answerLogout(page, confirmLogout)
-				return []logLine{informed("logged out", logLine{"subject": aliceSubject})}
+				return []logLine{informed("logged out", logLine{"subject": aliceSubject})}, nil
 			},
 		},
 		{
-			name: "logout declined",
-			run: func(t *testing.T, handler http.Handler, log *logBuffer) []logLine {
+			name: "logout_declined",
+			run: func(t *testing.T, handler http.Handler, log *logBuffer) ([]logLine, error) {
 				t.Helper()
 				b := &browser{t: t, handler: handler}
 				b.login("alice", alicePassword, nil)
 				log.take(t)
 				b.answerLogout(b.logout(http.MethodGet, nil), declineLogout)
-				return nil
+				return nil, nil
 			},
 		},
 		{
-			name: "consent allowed, and not asked again",
-			run: func(t *testing.T, handler http.Handler, log *logBuffer) []logLine {
+			name: "consent_allowed_and_not_asked_again",
+			run: func(t *testing.T, handler http.Handler, log *logBuffer) ([]logLine, error) {
 				t.Helper()
 				b := &browser{t: t, handler: handler}
 				page := b.signIn(b.authorize(http.MethodGet, authorizationParams()))
 				log.take(t)
-				wantCode(t, b.decide(page, "allow"), "allowed request")
-				wantCode(t, b.authorize(http.MethodGet, authorizationParams()), "request the Consent covers")
-				return []logLine{informed("consent allowed", logLine{"client_id": "rp", "subject": aliceSubject, "scopes": scopes(profile)})}
+				if err := codeError(b.decide(page, "allow")); err != nil {
+					return nil, fmt.Errorf("allowed request: %v", err)
+				}
+				if err := codeError(b.authorize(http.MethodGet, authorizationParams())); err != nil {
+					return nil, fmt.Errorf("request the Consent covers: %v", err)
+				}
+				return []logLine{informed("consent allowed", logLine{"client_id": "rp", "subject": aliceSubject, "scopes": scopes(profile)})}, nil
 			},
 		},
 		{
-			name: "consent allowed to a public Client, with the scope of a claim requested",
-			run: func(t *testing.T, handler http.Handler, log *logBuffer) []logLine {
+			name: "consent_allowed_to_a_public_Client_with_the_scope_of_a_claim_requested",
+			run: func(t *testing.T, handler http.Handler, log *logBuffer) ([]logLine, error) {
 				t.Helper()
 				b := &browser{t: t, handler: handler}
 				params := requestWith(url.Values{"claims": {`{"userinfo": {"email": null}}`}})
@@ -197,35 +197,39 @@ func TestSecurityEvents(t *testing.T) {
 				page := b.signIn(b.authorize(http.MethodGet, params))
 				log.take(t)
 				b.decide(page, "allow")
-				return []logLine{informed("consent allowed", logLine{"client_id": "public", "subject": aliceSubject, "scopes": scopes(profile + " email")})}
+				return []logLine{informed("consent allowed", logLine{"client_id": "public", "subject": aliceSubject, "scopes": scopes(profile + " email")})}, nil
 			},
 		},
 		{
-			name: "consent denied",
-			run: func(t *testing.T, handler http.Handler, log *logBuffer) []logLine {
+			name: "consent_denied",
+			run: func(t *testing.T, handler http.Handler, log *logBuffer) ([]logLine, error) {
 				t.Helper()
 				b := &browser{t: t, handler: handler}
 				page := b.signIn(b.authorize(http.MethodGet, authorizationParams()))
 				log.take(t)
-				wantDenied(t, b.decide(page, "deny"))
-				return []logLine{informed("consent denied", logLine{"client_id": "rp", "subject": aliceSubject, "scopes": scopes(profile)})}
+				if diff := errorResponseDiff(b.decide(page, "deny"), accessDenied); diff != "" {
+					return nil, fmt.Errorf("request denied: error response mismatch (-want +got):\n%s", diff)
+				}
+				return []logLine{informed("consent denied", logLine{"client_id": "rp", "subject": aliceSubject, "scopes": scopes(profile)})}, nil
 			},
 		},
 		{
-			name: "consent denied once no one is signed in",
-			run: func(t *testing.T, handler http.Handler, log *logBuffer) []logLine {
+			name: "consent_denied_once_no_one_is_signed_in",
+			run: func(t *testing.T, handler http.Handler, log *logBuffer) ([]logLine, error) {
 				t.Helper()
 				b := &browser{t: t, handler: handler}
 				page := b.signIn(b.authorize(http.MethodGet, authorizationParams()))
 				log.take(t)
 				b.session = nil
-				wantDenied(t, b.decide(page, "deny"))
-				return []logLine{informed("consent denied", logLine{"client_id": "rp", "scopes": scopes(profile)})}
+				if diff := errorResponseDiff(b.decide(page, "deny"), accessDenied); diff != "" {
+					return nil, fmt.Errorf("request denied: error response mismatch (-want +got):\n%s", diff)
+				}
+				return []logLine{informed("consent denied", logLine{"client_id": "rp", "scopes": scopes(profile)})}, nil
 			},
 		},
 		{
-			name: "tokens issued for a code and a refresh token",
-			run: func(t *testing.T, handler http.Handler, log *logBuffer) []logLine {
+			name: "tokens_issued_for_a_code_and_a_refresh_token",
+			run: func(t *testing.T, handler http.Handler, log *logBuffer) ([]logLine, error) {
 				t.Helper()
 				form := rpNoPKCE.form(rpNoPKCE.offlineCode(t, handler, nil), "")
 				log.take(t)
@@ -240,12 +244,12 @@ func TestSecurityEvents(t *testing.T) {
 						"grant_type": "refresh_token", "client_id": "rp", "subject": aliceSubject,
 						"scopes": scopes("openid"), "jti": jtiOf(t, handler, second.AccessToken),
 					}),
-				}
+				}, nil
 			},
 		},
 		{
-			name: "tokens issued for a Resource Server",
-			run: func(t *testing.T, handler http.Handler, log *logBuffer) []logLine {
+			name: "tokens_issued_for_a_Resource_Server",
+			run: func(t *testing.T, handler http.Handler, log *logBuffer) ([]logLine, error) {
 				t.Helper()
 				set := url.Values{"scope": {"openid orders:read"}, "resource": {ordersServer}}
 				form := codeForm(code(t, handler, requestWith(set)))
@@ -254,63 +258,71 @@ func TestSecurityEvents(t *testing.T) {
 				return []logLine{informed("tokens issued", logLine{
 					"grant_type": "authorization_code", "client_id": "rp", "subject": aliceSubject,
 					"scopes": scopes("orders:read"), "jti": jtiOf(t, handler, tokens.AccessToken),
-				})}
+				})}, nil
 			},
 		},
 		{
-			name: "token issued to a machine Client",
-			run: func(t *testing.T, handler http.Handler, _ *logBuffer) []logLine {
+			name: "token_issued_to_a_machine_Client",
+			run: func(t *testing.T, handler http.Handler, _ *logBuffer) ([]logLine, error) {
 				t.Helper()
 				tokens := tokenResponseOf(t, tokenRequest(t, handler, "batch", batchSecret, clientCredentialsForm(ordersServer, "orders:read")))
 				return []logLine{informed("tokens issued", logLine{
 					"grant_type": "client_credentials", "client_id": "batch",
 					"scopes": scopes("orders:read"), "jti": jtiOf(t, handler, tokens.AccessToken),
-				})}
+				})}, nil
 			},
 		},
 		{
-			name: "access token revoked, once",
-			run: func(t *testing.T, handler http.Handler, log *logBuffer) []logLine {
+			name: "access_token_revoked_once",
+			run: func(t *testing.T, handler http.Handler, log *logBuffer) ([]logLine, error) {
 				t.Helper()
 				tokens := rpNoPKCE.offlineTokens(t, handler, "", nil)
 				log.take(t)
-				wantRevocationOK(t, rpNoPKCE.revoke(t, handler, tokens.AccessToken, ""))
-				wantRevocationOK(t, rpNoPKCE.revoke(t, handler, tokens.AccessToken, ""))
-				return []logLine{informed("access token revoked", logLine{
-					"client_id": "rp", "subject": aliceSubject, "scopes": scopes(offline), "jti": jtiOf(t, handler, tokens.AccessToken),
-				})}
-			},
-		},
-		{
-			name: "refresh token revoked, once",
-			run: func(t *testing.T, handler http.Handler, log *logBuffer) []logLine {
-				t.Helper()
-				tokens := rpNoPKCE.offlineTokens(t, handler, "", nil)
-				log.take(t)
-				wantRevocationOK(t, rpNoPKCE.revoke(t, handler, tokens.RefreshToken, ""))
-				wantRevocationOK(t, rpNoPKCE.revoke(t, handler, tokens.RefreshToken, ""))
-				return []logLine{informed("refresh token revoked", logLine{"client_id": "rp", "subject": aliceSubject, "scopes": scopes(offline)})}
-			},
-		},
-		{
-			name: "revocation of nothing",
-			run: func(t *testing.T, handler http.Handler, log *logBuffer) []logLine {
-				t.Helper()
-				tokens := rpNoPKCE.offlineTokens(t, handler, "", nil)
-				log.take(t)
-				wantRevocationOK(t, rpNoPKCE.revoke(t, handler, "unknown", ""))
-				other := revocationAuth{basic: credentials{"other", otherSecret}}
-				for _, token := range []string{tokens.AccessToken, tokens.RefreshToken} {
-					if got := revocationErrorCode(t, other.send(t, handler, token), http.StatusBadRequest); got != "invalid_request" {
-						t.Errorf("revocation by another Client: error = %q, want %q", got, "invalid_request")
+				for range 2 {
+					if diff := revocationDiff(rpNoPKCE.revoke(t, handler, tokens.AccessToken, "")); diff != "" {
+						return nil, fmt.Errorf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
 					}
 				}
-				return nil
+				return []logLine{informed("access token revoked", logLine{
+					"client_id": "rp", "subject": aliceSubject, "scopes": scopes(offline), "jti": jtiOf(t, handler, tokens.AccessToken),
+				})}, nil
 			},
 		},
 		{
-			name: "code replayed",
-			run: func(t *testing.T, handler http.Handler, log *logBuffer) []logLine {
+			name: "refresh_token_revoked_once",
+			run: func(t *testing.T, handler http.Handler, log *logBuffer) ([]logLine, error) {
+				t.Helper()
+				tokens := rpNoPKCE.offlineTokens(t, handler, "", nil)
+				log.take(t)
+				for range 2 {
+					if diff := revocationDiff(rpNoPKCE.revoke(t, handler, tokens.RefreshToken, "")); diff != "" {
+						return nil, fmt.Errorf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
+					}
+				}
+				return []logLine{informed("refresh token revoked", logLine{"client_id": "rp", "subject": aliceSubject, "scopes": scopes(offline)})}, nil
+			},
+		},
+		{
+			name: "revocation_of_nothing",
+			run: func(t *testing.T, handler http.Handler, log *logBuffer) ([]logLine, error) {
+				t.Helper()
+				tokens := rpNoPKCE.offlineTokens(t, handler, "", nil)
+				log.take(t)
+				if diff := revocationDiff(rpNoPKCE.revoke(t, handler, "unknown", "")); diff != "" {
+					return nil, fmt.Errorf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
+				}
+				other := revocationAuth{basic: credentials{"other", otherSecret}}
+				for _, token := range []string{tokens.AccessToken, tokens.RefreshToken} {
+					if diff := jsonErrorDiff(other.send(t, handler, token), http.StatusBadRequest, "invalid_request"); diff != "" {
+						return nil, fmt.Errorf("revocation by another Client: response mismatch (-want +got):\n%s", diff)
+					}
+				}
+				return nil, nil
+			},
+		},
+		{
+			name: "code_replayed",
+			run: func(t *testing.T, handler http.Handler, log *logBuffer) ([]logLine, error) {
 				t.Helper()
 				form := codeForm(code(t, handler, authorizationParams()))
 				tokenResponseOf(t, tokenRequest(t, handler, "rp", rpSecret, form))
@@ -320,41 +332,41 @@ func TestSecurityEvents(t *testing.T) {
 				invalid := maps.Clone(form)
 				invalid.Set("redirect_uri", rpQueryRedirectURI)
 				for _, f := range []url.Values{invalid, form} {
-					if got := tokenErrorCode(t, tokenRequest(t, handler, "rp", rpSecret, f), http.StatusBadRequest); got != "invalid_grant" {
-						t.Errorf("code presented again: error = %q, want %q", got, "invalid_grant")
+					if diff := jsonErrorDiff(tokenRequest(t, handler, "rp", rpSecret, f), http.StatusBadRequest, "invalid_grant"); diff != "" {
+						return nil, fmt.Errorf("code presented again: response mismatch (-want +got):\n%s", diff)
 					}
 				}
-				return []logLine{warned("authorization code replayed", logLine{"client_id": "rp", "subject": aliceSubject})}
+				return []logLine{warned("authorization code replayed", logLine{"client_id": "rp", "subject": aliceSubject})}, nil
 			},
 		},
 		{
 			// The wrong verifier uses the code up, and issues nothing.
-			name: "code presented again after a wrong verifier",
-			run: func(t *testing.T, handler http.Handler, log *logBuffer) []logLine {
+			name: "code_presented_again_after_a_wrong_verifier",
+			run: func(t *testing.T, handler http.Handler, log *logBuffer) ([]logLine, error) {
 				t.Helper()
 				params := authorizationParams()
 				withPKCE(params)
 				issued := code(t, handler, params)
 				log.take(t)
 				for _, verifier := range []string{wrongVerifier, pkceVerifier} {
-					if got := tokenErrorCode(t, rpPKCE.redeem(t, handler, rpPKCE.form(issued, verifier)), http.StatusBadRequest); got != "invalid_grant" {
-						t.Errorf("code_verifier %q: error = %q, want %q", verifier, got, "invalid_grant")
+					if diff := jsonErrorDiff(rpPKCE.redeem(t, handler, rpPKCE.form(issued, verifier)), http.StatusBadRequest, "invalid_grant"); diff != "" {
+						return nil, fmt.Errorf("code_verifier %q: response mismatch (-want +got):\n%s", verifier, diff)
 					}
 				}
-				return []logLine{warned("authorization code replayed", logLine{"client_id": "rp", "subject": aliceSubject})}
+				return []logLine{warned("authorization code replayed", logLine{"client_id": "rp", "subject": aliceSubject})}, nil
 			},
 		},
 		{
-			name: "refresh token reused",
-			run: func(t *testing.T, handler http.Handler, log *logBuffer) []logLine {
+			name: "refresh_token_reused",
+			run: func(t *testing.T, handler http.Handler, log *logBuffer) ([]logLine, error) {
 				t.Helper()
 				tokens := rpNoPKCE.offlineTokens(t, handler, "", nil)
 				tokenResponseOf(t, rpNoPKCE.refresh(t, handler, tokens.RefreshToken, ""))
 				log.take(t)
-				if got := tokenErrorCode(t, rpNoPKCE.refresh(t, handler, tokens.RefreshToken, ""), http.StatusBadRequest); got != "invalid_grant" {
-					t.Errorf("refresh token presented again: error = %q, want %q", got, "invalid_grant")
+				if diff := jsonErrorDiff(rpNoPKCE.refresh(t, handler, tokens.RefreshToken, ""), http.StatusBadRequest, "invalid_grant"); diff != "" {
+					return nil, fmt.Errorf("refresh token presented again: response mismatch (-want +got):\n%s", diff)
 				}
-				return []logLine{warned("refresh token reused", logLine{"client_id": "rp", "subject": aliceSubject})}
+				return []logLine{warned("refresh token reused", logLine{"client_id": "rp", "subject": aliceSubject})}, nil
 			},
 		},
 	}
@@ -362,7 +374,10 @@ func TestSecurityEvents(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			handler, log := newLoggedHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)), machineRegistry(t))
-			want := tt.run(t, handler, log)
+			want, err := tt.run(t, handler, log)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if diff := cmp.Diff(want, log.take(t)); diff != "" {
 				t.Errorf("log mismatch (-want +got):\n%s", diff)
 			}
@@ -391,42 +406,45 @@ func TestClientAuthenticationFailureLogged(t *testing.T) {
 		wantClient string // "" for none
 		wantMethod string
 	}{
-		{name: "wrong secret by Basic", basic: credentials{"rp", otherSecret}, wantClient: "rp", wantMethod: basic},
-		{name: "unregistered Client by Basic", basic: credentials{"nobody", otherSecret}, wantMethod: basic},
-		{name: "Client of another method by Basic", basic: credentials{"post", postSecret}, wantClient: "post", wantMethod: basic},
-		{name: "another scheme", header: "Bearer x", wantMethod: basic},
-		{name: "another scheme, with client_id", header: "Bearer x", body: url.Values{"client_id": {"rp"}}, wantClient: "rp", wantMethod: basic},
-		{name: "Basic not form-encoded", header: "Basic JTp4", wantMethod: basic}, // %:x
-		{name: "wrong secret in the body", body: url.Values{"client_id": {"post"}, "client_secret": {rpSecret}}, wantClient: "post", wantMethod: post},
-		{name: "unregistered Client in the body", body: url.Values{"client_id": {"nobody"}, "client_secret": {rpSecret}}, wantMethod: post},
-		{name: "expired assertion", body: assertion(map[string]any{"exp": 1}), wantClient: "jwt", wantMethod: jwt},
-		{name: "assertion of an unregistered Client", body: assertion(map[string]any{"iss": "nobody", "sub": "nobody"}), wantMethod: jwt},
-		{name: "assertion naming a Client of another method", body: assertion(map[string]any{"iss": "rp", "sub": "rp"}), wantClient: "rp", wantMethod: jwt},
-		{name: "assertion signed with another key", body: url.Values{"client_assertion_type": {jwtBearer}, "client_assertion": {signAssertion(t, jose.PS256, k.key, k.kid, assertionClaims())}}, wantClient: "jwt", wantMethod: jwt},
-		{name: "malformed assertion with client_id", body: url.Values{"client_id": {"jwt"}, "client_assertion_type": {jwtBearer}, "client_assertion": {"x"}}, wantClient: "jwt", wantMethod: jwt},
-		{name: "assertion without its type", body: url.Values{"client_assertion": {"x"}}, wantMethod: jwt},
-		{name: "replayed assertion", body: replayed, wantClient: "jwt", wantMethod: jwt},
-		{name: "assertion and Basic", basic: credentials{"rp", rpSecret}, body: assertion(nil), wantMethod: jwt},
-		{name: "confidential Client without credentials", body: url.Values{"client_id": {"rp"}}, wantClient: "rp", wantMethod: "none"},
-		{name: "no Client", wantMethod: "none"},
+		{name: "wrong_secret_by_Basic", basic: credentials{"rp", otherSecret}, wantClient: "rp", wantMethod: basic},
+		{name: "unregistered_Client_by_Basic", basic: credentials{"nobody", otherSecret}, wantMethod: basic},
+		{name: "Client_of_another_method_by_Basic", basic: credentials{"post", postSecret}, wantClient: "post", wantMethod: basic},
+		{name: "another_scheme", header: "Bearer x", wantMethod: basic},
+		{name: "another_scheme_with_client_id", header: "Bearer x", body: url.Values{"client_id": {"rp"}}, wantClient: "rp", wantMethod: basic},
+		{name: "Basic_not_form_encoded", header: "Basic JTp4", wantMethod: basic}, // %:x
+		{name: "wrong_secret_in_the_body", body: url.Values{"client_id": {"post"}, "client_secret": {rpSecret}}, wantClient: "post", wantMethod: post},
+		{name: "unregistered_Client_in_the_body", body: url.Values{"client_id": {"nobody"}, "client_secret": {rpSecret}}, wantMethod: post},
+		{name: "expired_assertion", body: assertion(map[string]any{"exp": 1}), wantClient: "jwt", wantMethod: jwt},
+		{name: "assertion_of_an_unregistered_Client", body: assertion(map[string]any{"iss": "nobody", "sub": "nobody"}), wantMethod: jwt},
+		{name: "assertion_naming_a_Client_of_another_method", body: assertion(map[string]any{"iss": "rp", "sub": "rp"}), wantClient: "rp", wantMethod: jwt},
+		{name: "assertion_signed_with_another_key", body: url.Values{"client_assertion_type": {jwtBearer}, "client_assertion": {signAssertion(t, jose.PS256, k.key, k.kid, assertionClaims())}}, wantClient: "jwt", wantMethod: jwt},
+		{name: "malformed_assertion_with_client_id", body: url.Values{"client_id": {"jwt"}, "client_assertion_type": {jwtBearer}, "client_assertion": {"x"}}, wantClient: "jwt", wantMethod: jwt},
+		{name: "assertion_without_its_type", body: url.Values{"client_assertion": {"x"}}, wantMethod: jwt},
+		{name: "replayed_assertion", body: replayed, wantClient: "jwt", wantMethod: jwt},
+		{name: "assertion_and_Basic", basic: credentials{"rp", rpSecret}, body: assertion(nil), wantMethod: jwt},
+		{name: "confidential_Client_without_credentials", body: url.Values{"client_id": {"rp"}}, wantClient: "rp", wantMethod: "none"},
+		{name: "no_Client", wantMethod: "none"},
 	}
 	endpoints := []struct {
-		name string
-		path string
-		form url.Values
+		name   string
+		logged string
+		path   string
+		form   url.Values
 	}{
-		{name: "token endpoint", path: tokenPath, form: codeForm("x")},
-		{name: "revocation endpoint", path: revocationPath, form: revocationForm("x", "")},
+		{name: "token_endpoint", logged: "token endpoint", path: tokenPath, form: codeForm("x")},
+		{name: "revocation_endpoint", logged: "revocation endpoint", path: revocationPath, form: revocationForm("x", "")},
 	}
 	handler, log := newLoggedHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)), flowRegistry(t))
 	// The assertion authenticates once, here.
 	form := revocationForm("x", "")
 	maps.Copy(form, replayed)
-	wantRevocationOK(t, (&browser{t: t, handler: handler}).do(newFormRequest(t, revocationPath, form)))
+	if diff := revocationDiff((&browser{t: t, handler: handler}).do(newFormRequest(t, revocationPath, form))); diff != "" {
+		t.Fatalf("POST %s response mismatch (-want +got):\n%s", revocationPath, diff)
+	}
 
 	for _, endpoint := range endpoints {
 		for _, tt := range tests {
-			t.Run(endpoint.name+"/"+tt.name, func(t *testing.T) {
+			t.Run(endpoint.name+"_"+tt.name, func(t *testing.T) {
 				form := maps.Clone(endpoint.form)
 				maps.Copy(form, tt.body)
 				req := newFormRequest(t, endpoint.path, form)
@@ -436,10 +454,10 @@ func TestClientAuthenticationFailureLogged(t *testing.T) {
 					req.Header.Set("Authorization", tt.header)
 				}
 				log.take(t)
-				if got := jsonErrorCode(t, endpoint.path, (&browser{t: t, handler: handler}).do(req), http.StatusUnauthorized); got != "invalid_client" {
-					t.Errorf("POST %s error = %q, want %q", endpoint.path, got, "invalid_client")
+				if diff := jsonErrorDiff((&browser{t: t, handler: handler}).do(req), http.StatusUnauthorized, "invalid_client"); diff != "" {
+					t.Errorf("POST %s response mismatch (-want +got):\n%s", endpoint.path, diff)
 				}
-				attrs := logLine{"auth_method": tt.wantMethod, "endpoint": endpoint.name}
+				attrs := logLine{"auth_method": tt.wantMethod, "endpoint": endpoint.logged}
 				if tt.wantClient != "" {
 					attrs["client_id"] = tt.wantClient
 				}
@@ -459,7 +477,7 @@ func TestLoginThrottledLogged(t *testing.T) {
 
 	databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 	synctest.Test(t, func(t *testing.T) {
-		handler, log := newLoggedHandler(t, newBubblePool(t, databaseURL), flowRegistry(t))
+		handler, log := newLoggedHandler(t, postgrestest.Open(t, databaseURL), flowRegistry(t))
 		for username, attrs := range map[string]logLine{"alice": {"subject": aliceSubject}, "mallory": {}} {
 			b := &browser{t: t, handler: handler}
 			for range 5 {
@@ -544,19 +562,19 @@ func TestFailedChangeNotLoggedAsEvent(t *testing.T) {
 	}{
 		{name: "login", setUp: login, op: "INSERT", table: "login_sessions", wantMsg: "login page"},
 		{name: "logout", setUp: logout, op: "DELETE", table: "login_sessions", wantMsg: "logout"},
-		{name: "consent allowed", setUp: decide("allow"), op: "INSERT", table: "consents", wantMsg: "authorization endpoint"},
-		{name: "consent denied", setUp: decide("deny"), op: "UPDATE", table: "login_sessions", wantMsg: "consent form"},
-		{name: "code redeemed", setUp: redeemCode(0), op: "INSERT", table: "access_tokens", wantMsg: "token endpoint"},
-		{name: "client assertion", setUp: assertion, op: "INSERT", table: "client_assertions", wantMsg: "token endpoint"},
-		{name: "code replayed", setUp: redeemCode(1), op: "DELETE", table: "access_tokens", wantMsg: "token endpoint"},
+		{name: "consent_allowed", setUp: decide("allow"), op: "INSERT", table: "consents", wantMsg: "authorization endpoint"},
+		{name: "consent_denied", setUp: decide("deny"), op: "UPDATE", table: "login_sessions", wantMsg: "consent form"},
+		{name: "code_redeemed", setUp: redeemCode(0), op: "INSERT", table: "access_tokens", wantMsg: "token endpoint"},
+		{name: "client_assertion", setUp: assertion, op: "INSERT", table: "client_assertions", wantMsg: "token endpoint"},
+		{name: "code_replayed", setUp: redeemCode(1), op: "DELETE", table: "access_tokens", wantMsg: "token endpoint"},
 		{name: "refresh", setUp: refresh(0), op: "INSERT", table: "access_tokens", wantMsg: "token endpoint"},
-		{name: "refresh token reused", setUp: refresh(1), op: "DELETE", table: "access_tokens", wantMsg: "token endpoint"},
+		{name: "refresh_token_reused", setUp: refresh(1), op: "DELETE", table: "access_tokens", wantMsg: "token endpoint"},
 		{
-			name: "access token revoked", setUp: revoke(func(r tokenResponse) string { return r.AccessToken }),
+			name: "access_token_revoked", setUp: revoke(func(r tokenResponse) string { return r.AccessToken }),
 			op: "DELETE", table: "access_tokens", wantMsg: "revocation endpoint",
 		},
 		{
-			name: "refresh token revoked", setUp: revoke(func(r tokenResponse) string { return r.RefreshToken }),
+			name: "refresh_token_revoked", setUp: revoke(func(r tokenResponse) string { return r.RefreshToken }),
 			op: "DELETE", table: "access_tokens", wantMsg: "revocation endpoint",
 		},
 	}
@@ -680,7 +698,7 @@ func TestLogoutConfirmedTwiceAtOnceLoggedOnce(t *testing.T) {
 	log.take(t)
 	confirm := func(b *browser) response { return b.answerLogout(page, confirmLogout) }
 	for _, resp := range b.atOnce(pool, lockLoginSessionRows, confirm, confirm) {
-		if got, want := outcome(t, resp), "You are signed out."; got != want {
+		if got, want := outcome(t, resp), signedOut; got != want {
 			t.Errorf("logout confirmed twice at once: outcome = %q, want %q", got, want)
 		}
 	}
@@ -750,8 +768,8 @@ func TestNoSecretLogged(t *testing.T) {
 	rpPKCE.refresh(t, c, first.RefreshToken, "")
 	userInfo(t, c, postBody, second.AccessToken)
 	third := offline()
-	wantRevocationOK(t, rpPKCE.revoke(t, c, third.AccessToken, ""))
-	wantRevocationOK(t, rpPKCE.revoke(t, c, third.RefreshToken, ""))
+	rpPKCE.mustRevoke(t, c, third.AccessToken, "")
+	rpPKCE.mustRevoke(t, c, third.RefreshToken, "")
 
 	// Clients that authenticate, and fail to, by each method.
 	tokenRequest(t, c, "rp", "not rp's secret", form)

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -135,9 +136,7 @@ func (b *browser) get() response {
 // header, which may be nil.
 func (b *browser) login(username, password string, header http.Header) response {
 	b.t.Helper()
-	form := url.Values{"username": {username}, "password": {password}}
-	req := httptest.NewRequestWithContext(b.t.Context(), http.MethodPost, "https://op.example"+loginPath, strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req := newFormRequest(b.t, loginPath, url.Values{"username": {username}, "password": {password}})
 	maps.Copy(req.Header, header)
 	return b.do(req)
 }
@@ -281,11 +280,11 @@ func TestLoginFailure(t *testing.T) {
 		username string
 		password string
 	}{
-		{name: "wrong password", username: "alice", password: bobPassword},
-		{name: "unknown username", username: "carol", password: alicePassword},
-		{name: "username in another case", username: "Alice", password: alicePassword},
-		{name: "no password", username: "alice", password: ""},
-		{name: "no username", username: "", password: alicePassword},
+		{name: "wrong_password", username: "alice", password: bobPassword},
+		{name: "unknown_username", username: "carol", password: alicePassword},
+		{name: "username_in_another_case", username: "Alice", password: alicePassword},
+		{name: "no_password", username: "alice", password: ""},
+		{name: "no_username", username: "", password: alicePassword},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -324,14 +323,13 @@ func TestLoginFormMalformed(t *testing.T) {
 
 	handler := newLoginHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
 	for name, body := range map[string]string{
-		"not form-encoded": "username=%zz",
-		"too large":        "username=alice&password=" + strings.Repeat("a", 64<<10),
+		"not_form_encoded": "username=%zz",
+		"too_large":        "username=alice&password=" + strings.Repeat("a", 64<<10),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://op.example"+loginPath, strings.NewReader(body))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			if resp := (&browser{t: t, handler: handler}).do(req); resp.status != http.StatusBadRequest {
+			b := &browser{t: t, handler: handler}
+			if resp := b.do(newFormRequestWithBody(t, loginPath, body)); resp.status != http.StatusBadRequest {
 				t.Errorf("POST %s with a form %s status = %d, want %d", loginPath, name, resp.status, http.StatusBadRequest)
 			}
 		})
@@ -345,9 +343,7 @@ func TestLoginIgnoresQuery(t *testing.T) {
 
 	b := &browser{t: t, handler: newLoginHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))}
 	query := url.Values{"username": {"alice"}, "password": {alicePassword}}
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://op.example"+loginPath+"?"+query.Encode(), http.NoBody)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	b.do(req)
+	b.do(newFormRequest(t, loginPath+"?"+query.Encode(), nil))
 	if b.session != nil {
 		t.Errorf("POST %s with credentials in the query set cookie %q, want none", loginPath, b.session.Name)
 	}
@@ -415,19 +411,14 @@ func TestLoginSessionLimits(t *testing.T) {
 		end   time.Duration   // the wait after which it has ended
 	}{
 		{name: "idle", steps: []time.Duration{idle - time.Second, idle - time.Second}, end: idle},
-		{name: "absolute", steps: repeat(int(absolute/(idle-time.Minute)), idle-time.Minute), end: absolute % (idle - time.Minute)},
+		{name: "absolute", steps: slices.Repeat([]time.Duration{idle - time.Minute}, int(absolute/(idle-time.Minute))), end: absolute % (idle - time.Minute)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 			synctest.Test(t, func(t *testing.T) {
-				pool, err := pgxpool.New(t.Context(), databaseURL)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer pool.Close()
-				b := &browser{t: t, handler: newLoginHandler(t, pool)}
+				b := &browser{t: t, handler: newLoginHandler(t, postgrestest.Open(t, databaseURL))}
 				b.login("alice", alicePassword, nil)
 
 				var elapsed time.Duration
@@ -448,15 +439,6 @@ func TestLoginSessionLimits(t *testing.T) {
 	}
 }
 
-// repeat returns n copies of d.
-func repeat(n int, d time.Duration) []time.Duration {
-	ds := make([]time.Duration, n)
-	for i := range ds {
-		ds[i] = d
-	}
-	return ds
-}
-
 // The login form refuses a cross-origin submission, as a browser marks it,
 // so that another site cannot sign a browser in with credentials of its
 // choosing; a same-origin one, or one from outside a browser, is accepted.
@@ -469,11 +451,11 @@ func TestLoginRefusesCrossOrigin(t *testing.T) {
 		header http.Header
 		want   int
 	}{
-		{name: "cross-site", header: http.Header{"Sec-Fetch-Site": {"cross-site"}}, want: http.StatusForbidden},
-		{name: "same-site", header: http.Header{"Sec-Fetch-Site": {"same-site"}}, want: http.StatusForbidden},
-		{name: "other origin, without Sec-Fetch-Site", header: http.Header{"Origin": {"https://attacker.example"}}, want: http.StatusForbidden},
-		{name: "same-origin", header: http.Header{"Sec-Fetch-Site": {"same-origin"}}, want: http.StatusSeeOther},
-		{name: "outside a browser", header: nil, want: http.StatusSeeOther},
+		{name: "cross_site", header: http.Header{"Sec-Fetch-Site": {"cross-site"}}, want: http.StatusForbidden},
+		{name: "same_site", header: http.Header{"Sec-Fetch-Site": {"same-site"}}, want: http.StatusForbidden},
+		{name: "other_origin_without_Sec_Fetch_Site", header: http.Header{"Origin": {"https://attacker.example"}}, want: http.StatusForbidden},
+		{name: "same_origin", header: http.Header{"Sec-Fetch-Site": {"same-origin"}}, want: http.StatusSeeOther},
+		{name: "outside_a_browser", header: nil, want: http.StatusSeeOther},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -501,30 +483,25 @@ func TestLoginThrottled(t *testing.T) {
 
 	databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 	synctest.Test(t, func(t *testing.T) {
-		pool, err := pgxpool.New(t.Context(), databaseURL)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer pool.Close()
-		handler := newLoginHandler(t, pool)
+		handler := newLoginHandler(t, postgrestest.Open(t, databaseURL))
 
-		// fail logs in as username with a wrong password, which must be
-		// checked.
-		fail := func(username string) {
-			t.Helper()
+		// fail logs in as username with a wrong password, and returns an
+		// error unless it is checked.
+		fail := func(username string) error {
 			resp := (&browser{t: t, handler: handler}).login(username, "wrong", nil)
 			if resp.status != http.StatusOK || !strings.Contains(resp.body, failedLogin) {
-				t.Fatalf("POST %s as %s with a wrong password status = %d, want %d and the failed login's page", loginPath, username, resp.status, http.StatusOK)
+				return fmt.Errorf("POST %s as %s with a wrong password status = %d, want %d and the failed login's page", loginPath, username, resp.status, http.StatusOK)
 			}
+			return nil
 		}
-		// refused logs in as username with alice's password, which must not
-		// be checked, and returns the page with the username blanked.
-		refused := func(username string, wait int, message string) string {
-			t.Helper()
+		// refused logs in as username with alice's password, and returns
+		// the page with the username blanked, or an error unless the login
+		// is refused, unchecked, for wait seconds with message.
+		refused := func(username string, wait int, message string) (string, error) {
 			b := &browser{t: t, handler: handler}
 			resp := b.login(username, alicePassword, nil)
 			if resp.status != http.StatusTooManyRequests {
-				t.Fatalf("POST %s as %s too soon status = %d, want %d", loginPath, username, resp.status, http.StatusTooManyRequests)
+				return "", fmt.Errorf("POST %s as %s too soon status = %d, want %d", loginPath, username, resp.status, http.StatusTooManyRequests)
 			}
 			wantHeader := map[string]string{
 				"Retry-After":   strconv.Itoa(wait),
@@ -532,23 +509,29 @@ func TestLoginThrottled(t *testing.T) {
 				"Cache-Control": "no-store",
 			}
 			if diff := cmp.Diff(wantHeader, headers(resp.header, wantHeader)); diff != "" {
-				t.Errorf("POST %s as %s too soon headers mismatch (-want +got):\n%s", loginPath, username, diff)
+				return "", fmt.Errorf("POST %s as %s too soon headers mismatch (-want +got):\n%s", loginPath, username, diff)
 			}
 			if !strings.Contains(resp.body, message) {
-				t.Errorf("POST %s as %s too soon body = %q, want it to contain %q", loginPath, username, resp.body, message)
+				return "", fmt.Errorf("POST %s as %s too soon body = %q, want it to contain %q", loginPath, username, resp.body, message)
 			}
 			if b.session != nil {
-				t.Fatalf("POST %s as %s too soon set cookie %q, want none", loginPath, username, b.session.Name)
+				return "", fmt.Errorf("POST %s as %s too soon set cookie %q, want none", loginPath, username, b.session.Name)
 			}
-			return strings.ReplaceAll(resp.body, `value="`+username+`"`, `value=""`)
+			return strings.ReplaceAll(resp.body, `value="`+username+`"`, `value=""`), nil
 		}
 
 		first := map[string]string{}
 		for _, username := range []string{"alice", "carol"} {
 			for range 5 {
-				fail(username)
+				if err := fail(username); err != nil {
+					t.Fatal(err)
+				}
 			}
-			first[username] = refused(username, 1, "Try again in 1 second.")
+			page, err := refused(username, 1, "Try again in 1 second.")
+			if err != nil {
+				t.Fatal(err)
+			}
+			first[username] = page
 			for _, step := range []struct {
 				wait    int
 				message string
@@ -561,8 +544,12 @@ func TestLoginThrottled(t *testing.T) {
 				{64, "Try again in 2 minutes."},
 			} {
 				time.Sleep(time.Duration(step.wait/2) * time.Second)
-				fail(username)
-				refused(username, step.wait, step.message)
+				if err := fail(username); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := refused(username, step.wait, step.message); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
 		if diff := cmp.Diff(first["alice"], first["carol"]); diff != "" {
@@ -570,7 +557,9 @@ func TestLoginThrottled(t *testing.T) {
 		}
 
 		time.Sleep(4 * time.Second)
-		refused("carol", 60, "Try again in 1 minute.")
+		if _, err := refused("carol", 60, "Try again in 1 minute."); err != nil {
+			t.Fatal(err)
+		}
 		time.Sleep(60 * time.Second)
 		b := &browser{t: t, handler: handler}
 		if resp := b.login("alice", alicePassword, nil); resp.status != http.StatusSeeOther {
@@ -578,8 +567,12 @@ func TestLoginThrottled(t *testing.T) {
 		}
 		// The count is cleared: five more failures are checked.
 		for range 5 {
-			fail("alice")
+			if err := fail("alice"); err != nil {
+				t.Fatal(err)
+			}
 		}
-		refused("alice", 1, "Try again in 1 second.")
+		if _, err := refused("alice", 1, "Try again in 1 second."); err != nil {
+			t.Fatal(err)
+		}
 	})
 }

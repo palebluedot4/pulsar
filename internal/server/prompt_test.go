@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"maps"
 	"net/http"
 	"net/url"
@@ -16,20 +15,34 @@ import (
 	"github.com/palebluedot4/pulsar/internal/postgres/postgrestest"
 )
 
-// errorResponse returns the parameters of the error response resp
-// redirects to at rp's redirect URI, without error_description, failing
-// the test if it redirects anywhere else, or if the error's text holds a
-// character RFC 6749 does not allow.
-func errorResponse(t *testing.T, resp response) url.Values {
-	t.Helper()
-	callback := location(t, resp)
-	if got := withoutQuery(callback); got != rpRedirectURI {
-		t.Fatalf("redirected to %q, want %q", callback, rpRedirectURI)
+// The error responses to rp's authorization requests, as errorResponseDiff
+// compares them, when the End-User must log in and when they deny a request.
+var (
+	loginRequired = url.Values{"error": {"login_required"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
+	accessDenied  = url.Values{"error": {"access_denied"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
+)
+
+// errorResponseDiff returns how resp differs from a redirect to rp's redirect
+// URI with want, the parameters of an error response without
+// error_description, or "" if it does not. The error's text must hold only
+// the characters RFC 6749 allows.
+func errorResponseDiff(resp response, want url.Values) string {
+	callback, err := redirect(resp)
+	if err != nil {
+		return err.Error()
 	}
-	got := callback.Query()
-	wantErrorText(t, got.Get("error"), got.Get("error_description"))
-	got.Del("error_description")
-	return got
+	type errorResponse struct {
+		RedirectURI    string
+		Params         url.Values
+		DisallowedText []string
+	}
+	params := callback.Query()
+	disallowed := disallowedText(params.Get("error"), params.Get("error_description"))
+	params.Del("error_description")
+	return cmp.Diff(
+		errorResponse{RedirectURI: rpRedirectURI, Params: want},
+		errorResponse{RedirectURI: withoutQuery(callback), Params: params, DisallowedText: disallowed},
+	)
 }
 
 // REQ-CORE-14, REQ-CORE-29, REQ-CORE-30, REQ-OAUTH-9, REQ-ISS-2: a request
@@ -45,27 +58,23 @@ func TestPromptNone(t *testing.T) {
 		want  url.Values       // the error response; nil for a code
 	}{
 		{
-			name:  "no Login Session",
+			name:  "no_Login_Session",
 			setup: func(*browser) {},
-			want:  url.Values{"error": {"login_required"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}},
+			want:  loginRequired,
 		},
 		{
-			name:  "no Consent",
+			name:  "no_Consent",
 			setup: func(b *browser) { parseConsentPage(b.t, b.signIn(b.authorize(http.MethodGet, authorizationParams()))) },
 			want:  url.Values{"error": {"consent_required"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}},
 		},
 		{
-			name: "Consent for fewer scopes",
-			setup: func(b *browser) {
-				wantCode(b.t, b.decide(b.signIn(b.authorize(http.MethodGet, withScope("openid"))), "allow"), "request for openid")
-			},
-			want: url.Values{"error": {"consent_required"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}},
+			name:  "Consent_for_fewer_scopes",
+			setup: func(b *browser) { b.giveConsent(withScope("openid")) },
+			want:  url.Values{"error": {"consent_required"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}},
 		},
 		{
-			name: "Login Session and Consent",
-			setup: func(b *browser) {
-				wantCode(b.t, b.decide(b.signIn(b.authorize(http.MethodGet, authorizationParams())), "allow"), "first request")
-			},
+			name:  "Login_Session_and_Consent",
+			setup: func(b *browser) { b.giveConsent(authorizationParams()) },
 		},
 	}
 	for _, tt := range tests {
@@ -77,10 +86,12 @@ func TestPromptNone(t *testing.T) {
 			params.Set("prompt", "none")
 			resp := b.authorize(http.MethodGet, params)
 			if tt.want == nil {
-				wantCode(t, resp, "prompt=none")
+				if err := codeError(resp); err != nil {
+					t.Fatalf("prompt=none: %v", err)
+				}
 				return
 			}
-			if diff := cmp.Diff(tt.want, errorResponse(t, resp)); diff != "" {
+			if diff := errorResponseDiff(resp, tt.want); diff != "" {
 				t.Errorf("prompt=none error response mismatch (-want +got):\n%s", diff)
 			}
 		})
@@ -96,17 +107,7 @@ func idToken(t *testing.T, handler http.Handler, resp response) string {
 // redeem redeems code, issued to rp, and returns the ID token.
 func redeem(t *testing.T, handler http.Handler, code string) string {
 	t.Helper()
-	tokens := tokenRequest(t, handler, "rp", rpSecret, codeForm(code))
-	if tokens.status != http.StatusOK {
-		t.Fatalf("POST %s status = %d, want %d; body %q", tokenPath, tokens.status, http.StatusOK, tokens.body)
-	}
-	var body struct {
-		IDToken string `json:"id_token"`
-	}
-	if err := json.Unmarshal([]byte(tokens.body), &body); err != nil {
-		t.Fatalf("POST %s body is not a token response: %v", tokenPath, err)
-	}
-	return body.IDToken
+	return tokenResponseOf(t, tokenRequest(t, handler, "rp", rpSecret, codeForm(code))).IDToken
 }
 
 // authTime redeems the code that resp carries and returns the auth_time of
@@ -153,14 +154,14 @@ func TestForcedLogin(t *testing.T) {
 		wantLogin   bool
 		wantConsent bool // whether the consent page follows the login
 	}{
-		{name: "prompt=login", set: url.Values{"prompt": {"login"}}, wait: time.Second, wantLogin: true},
-		{name: "prompt=select_account", set: url.Values{"prompt": {"select_account"}}, wait: time.Second, wantLogin: true},
-		{name: "prompt=login consent", set: url.Values{"prompt": {"login consent"}}, wait: time.Second, wantLogin: true, wantConsent: true},
-		{name: "max_age=0", set: url.Values{"max_age": {"0"}}, wantLogin: true},
-		{name: "max_age exceeded", set: url.Values{"max_age": {"60"}}, wait: 61 * time.Second, wantLogin: true},
-		{name: "max_age=1 exceeded", set: url.Values{"max_age": {"1"}}, wait: 2 * time.Second, wantLogin: true},
-		{name: "max_age not exceeded", set: url.Values{"max_age": {"60"}}, wait: 60 * time.Second},
-		{name: "max_age beyond int64", set: url.Values{"max_age": {"99999999999999999999"}}, wait: 20 * time.Minute},
+		{name: "prompt_login", set: url.Values{"prompt": {"login"}}, wait: time.Second, wantLogin: true},
+		{name: "prompt_select_account", set: url.Values{"prompt": {"select_account"}}, wait: time.Second, wantLogin: true},
+		{name: "prompt_login_consent", set: url.Values{"prompt": {"login consent"}}, wait: time.Second, wantLogin: true, wantConsent: true},
+		{name: "max_age_0", set: url.Values{"max_age": {"0"}}, wantLogin: true},
+		{name: "max_age_exceeded", set: url.Values{"max_age": {"60"}}, wait: 61 * time.Second, wantLogin: true},
+		{name: "max_age_1_exceeded", set: url.Values{"max_age": {"1"}}, wait: 2 * time.Second, wantLogin: true},
+		{name: "max_age_not_exceeded", set: url.Values{"max_age": {"60"}}, wait: 60 * time.Second},
+		{name: "max_age_beyond_int64", set: url.Values{"max_age": {"99999999999999999999"}}, wait: 20 * time.Minute},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -170,7 +171,7 @@ func TestForcedLogin(t *testing.T) {
 				handler := newBubbleFlowHandler(t, databaseURL)
 				start := time.Now().Unix()
 				b := &browser{t: t, handler: handler}
-				wantCode(t, b.decide(b.signIn(b.authorize(http.MethodGet, authorizationParams())), "allow"), "first request")
+				b.giveConsent(authorizationParams())
 				time.Sleep(tt.wait)
 
 				resp := b.authorize(http.MethodGet, requestWith(tt.set))
@@ -182,7 +183,9 @@ func TestForcedLogin(t *testing.T) {
 					}
 					want = start + int64(tt.wait/time.Second)
 				}
-				wantCode(t, resp, tt.name)
+				if err := codeError(resp); err != nil {
+					t.Fatalf("%s: %v", tt.name, err)
+				}
 				if got := authTime(t, handler, resp); got != want {
 					t.Errorf("%s: ID token auth_time = %d, want %d", tt.name, got, want)
 				}
@@ -206,30 +209,32 @@ func TestForcedLoginCannotBeForged(t *testing.T) {
 		forge func(b *browser, params url.Values)
 	}{
 		{
-			name: "parameters added",
+			name: "parameters_added",
 			forge: func(_ *browser, params url.Values) {
 				params.Set("auth_time", "4102444800")
 				params.Set("max_age", "100000")
 			},
 		},
 		{
-			name: "login page visited without signing in",
+			name: "login_page_visited_without_signing_in",
 			forge: func(b *browser, params url.Values) {
 				b.send(http.MethodGet, loginPath+"?"+params.Encode(), nil)
 			},
 		},
 		{
-			name: "login for another request",
+			name: "login_for_another_request",
 			forge: func(b *browser, _ url.Values) {
 				other := requestWith(url.Values{"prompt": {"login"}, "state": {"other"}})
 				b.reauthenticate(b.authorize(http.MethodGet, other))
 			},
 		},
 		{
-			name: "replayed after its login",
+			name: "replayed_after_its_login",
 			forge: func(b *browser, params url.Values) {
 				t := b.t
-				wantCode(t, b.reauthenticate(b.authorize(http.MethodGet, params)), "first request with prompt=login")
+				if err := codeError(b.reauthenticate(b.authorize(http.MethodGet, params))); err != nil {
+					t.Fatalf("first request with prompt=login: %v", err)
+				}
 			},
 		},
 	}
@@ -237,7 +242,7 @@ func TestForcedLoginCannotBeForged(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			b := &browser{t: t, handler: newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))}
-			wantCode(t, b.decide(b.signIn(b.authorize(http.MethodGet, authorizationParams())), "allow"), "first request")
+			b.giveConsent(authorizationParams())
 			params := requestWith(url.Values{"prompt": {"login"}})
 			tt.forge(b, params)
 			if u := location(t, b.authorize(http.MethodGet, params)); u.Path != loginPath {
@@ -262,9 +267,9 @@ func TestForcedLoginRecordExpires(t *testing.T) {
 		set  url.Values    // parameters set on the request
 		wait time.Duration // between the login for the request and its second sending
 	}{
-		{name: "max_age=60", set: url.Values{"max_age": {"60"}}, wait: 61 * time.Second},
-		{name: "prompt=login", set: url.Values{"prompt": {"login"}}, wait: 10 * time.Minute},
-		{name: "max_age=0", set: url.Values{"max_age": {"0"}}, wait: 10 * time.Minute},
+		{name: "max_age_60", set: url.Values{"max_age": {"60"}}, wait: 61 * time.Second},
+		{name: "prompt_login", set: url.Values{"prompt": {"login"}}, wait: 10 * time.Minute},
+		{name: "max_age_0", set: url.Values{"max_age": {"0"}}, wait: 10 * time.Minute},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -272,7 +277,7 @@ func TestForcedLoginRecordExpires(t *testing.T) {
 			databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 			synctest.Test(t, func(t *testing.T) {
 				b := &browser{t: t, handler: newBubbleFlowHandler(t, databaseURL)}
-				wantCode(t, b.decide(b.signIn(b.authorize(http.MethodGet, authorizationParams())), "allow"), "first request")
+				b.giveConsent(authorizationParams())
 				time.Sleep(61 * time.Second)
 
 				// A login for the request, whose consent page, for the scope
@@ -283,7 +288,9 @@ func TestForcedLoginRecordExpires(t *testing.T) {
 				parseConsentPage(t, b.reauthenticate(b.authorize(http.MethodGet, left)))
 
 				// Another request is allowed email.
-				wantCode(t, b.decide(b.authorize(http.MethodGet, withScope("openid email")), "allow"), "request for email")
+				if err := codeError(b.decide(b.authorize(http.MethodGet, withScope("openid email")), "allow")); err != nil {
+					t.Fatalf("request for email: %v", err)
+				}
 
 				time.Sleep(tt.wait)
 				if u := location(t, b.authorize(http.MethodGet, left)); u.Path != loginPath {
@@ -310,7 +317,9 @@ func TestMaxAgeWithConsentPage(t *testing.T) {
 		page := b.signIn(b.authorize(http.MethodGet, requestWith(url.Values{"max_age": {"1"}})))
 		time.Sleep(2 * time.Second)
 		resp := b.decide(page, "allow")
-		wantCode(t, resp, "allowed 2 seconds after a login for max_age=1")
+		if err := codeError(resp); err != nil {
+			t.Fatalf("allowed 2 seconds after a login for max_age=1: %v", err)
+		}
 		if got := authTime(t, handler, resp); got != start {
 			t.Errorf("ID token auth_time = %d, want %d, the login's", got, start)
 		}
@@ -327,7 +336,7 @@ func TestMaxAgeExceededOnConsentPage(t *testing.T) {
 	databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 	synctest.Test(t, func(t *testing.T) {
 		b := &browser{t: t, handler: newBubbleFlowHandler(t, databaseURL)}
-		wantCode(t, b.decide(b.signIn(b.authorize(http.MethodGet, authorizationParams())), "allow"), "first request")
+		b.giveConsent(authorizationParams())
 		page := b.authorize(http.MethodGet, requestWith(url.Values{"scope": {"openid profile email"}, "max_age": {"60"}}))
 		time.Sleep(61 * time.Second)
 		if u := location(t, b.decide(page, "allow")); u.Path != loginPath {
@@ -347,10 +356,10 @@ func TestIDTokenHintOtherEndUserAgain(t *testing.T) {
 	hint := idToken(t, handler, bob.decide(bob.signInAs(bob.authorize(http.MethodGet, authorizationParams()), "bob", bobPassword), "allow"))
 
 	b := &browser{t: t, handler: handler}
-	wantCode(t, b.decide(b.signIn(b.authorize(http.MethodGet, authorizationParams())), "allow"), "alice's request")
+	b.giveConsent(authorizationParams())
 	params := requestWith(url.Values{"id_token_hint": {hint}})
-	if got := errorResponse(t, b.reauthenticate(b.authorize(http.MethodGet, params))).Get("error"); got != "login_required" {
-		t.Fatalf("request for bob, alice signs in again: error = %q, want %q", got, "login_required")
+	if diff := errorResponseDiff(b.reauthenticate(b.authorize(http.MethodGet, params)), loginRequired); diff != "" {
+		t.Fatalf("request for bob, alice signs in again: error response mismatch (-want +got):\n%s", diff)
 	}
 	if u := location(t, b.authorize(http.MethodGet, params)); u.Path != loginPath {
 		t.Errorf("the same request sent again redirected to %q, want the login page %q", u, loginPath)
@@ -364,9 +373,11 @@ func TestPromptUnknownValueSignedIn(t *testing.T) {
 
 	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
 	b := &browser{t: t, handler: handler}
-	wantCode(t, b.decide(b.signIn(b.authorize(http.MethodGet, authorizationParams())), "allow"), "first request")
+	b.giveConsent(authorizationParams())
 	for _, prompt := range []string{"x-unknown", "create"} {
-		wantCode(t, b.authorize(http.MethodGet, requestWith(url.Values{"prompt": {prompt}})), "prompt="+prompt)
+		if err := codeError(b.authorize(http.MethodGet, requestWith(url.Values{"prompt": {prompt}}))); err != nil {
+			t.Fatalf("prompt=%s: %v", prompt, err)
+		}
 	}
 }
 
@@ -379,11 +390,10 @@ func TestPromptNoneMaxAge(t *testing.T) {
 	databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 	synctest.Test(t, func(t *testing.T) {
 		b := &browser{t: t, handler: newBubbleFlowHandler(t, databaseURL)}
-		wantCode(t, b.decide(b.signIn(b.authorize(http.MethodGet, authorizationParams())), "allow"), "first request")
+		b.giveConsent(authorizationParams())
 		time.Sleep(11 * time.Second)
 		resp := b.authorize(http.MethodGet, requestWith(url.Values{"prompt": {"none"}, "max_age": {"10"}}))
-		want := url.Values{"error": {"login_required"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
-		if diff := cmp.Diff(want, errorResponse(t, resp)); diff != "" {
+		if diff := errorResponseDiff(resp, loginRequired); diff != "" {
 			t.Errorf("prompt=none with max_age exceeded error response mismatch (-want +got):\n%s", diff)
 		}
 	})
@@ -396,14 +406,15 @@ func TestLoginHint(t *testing.T) {
 
 	handler := newFlowHandlerWithoutDatabase(t)
 	tests := []struct {
+		name string
 		hint string
 		want string // in the page's body
 	}{
-		{hint: "alice", want: `value="alice"`},
-		{hint: `"><script>x</script>`, want: `value="&#34;&gt;&lt;script&gt;x&lt;/script&gt;"`},
+		{name: "username", hint: "alice", want: `value="alice"`},
+		{name: "markup", hint: `"><script>x</script>`, want: `value="&#34;&gt;&lt;script&gt;x&lt;/script&gt;"`},
 	}
 	for _, tt := range tests {
-		t.Run(tt.hint, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			b := &browser{t: t, handler: handler}
 			loginURL := location(t, b.authorize(http.MethodGet, requestWith(url.Values{"login_hint": {tt.hint}})))
@@ -431,15 +442,15 @@ func TestAcceptedParameters(t *testing.T) {
 		name string
 		set  url.Values // parameters set on the request
 	}{
-		{name: "display=popup", set: url.Values{"display": {"popup"}}},
-		{name: "display unknown", set: url.Values{"display": {"x-unknown"}}},
+		{name: "display_popup", set: url.Values{"display": {"popup"}}},
+		{name: "display_unknown", set: url.Values{"display": {"x-unknown"}}},
 		{name: "ui_locales", set: url.Values{"ui_locales": {"fr-CA fr en"}}},
 		{name: "claims_locales", set: url.Values{"claims_locales": {"ja-Kana-JP de"}}},
 		{name: "acr_values", set: url.Values{"acr_values": {"urn:mace:incommon:iap:silver 1"}}},
-		{name: "acr with a value", set: url.Values{"claims": {`{"id_token": {"acr": {"value": "1"}}}`}}},
-		{name: "acr with values, not essential", set: url.Values{"claims": {`{"id_token": {"acr": {"essential": false, "values": ["1"]}}}`}}},
-		{name: "essential acr without a value", set: url.Values{"claims": {`{"id_token": {"acr": {"essential": true}}}`}}},
-		{name: "essential acr with a value from UserInfo", set: url.Values{"claims": {`{"userinfo": {"acr": {"essential": true, "value": "1"}}}`}}},
+		{name: "acr_with_a_value", set: url.Values{"claims": {`{"id_token": {"acr": {"value": "1"}}}`}}},
+		{name: "acr_with_values_not_essential", set: url.Values{"claims": {`{"id_token": {"acr": {"essential": false, "values": ["1"]}}}`}}},
+		{name: "essential_acr_without_a_value", set: url.Values{"claims": {`{"id_token": {"acr": {"essential": true}}}`}}},
+		{name: "essential_acr_with_a_value_from_UserInfo", set: url.Values{"claims": {`{"userinfo": {"acr": {"essential": true, "value": "1"}}}`}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -468,7 +479,6 @@ func TestIDTokenHint(t *testing.T) {
 		resp := b.signInAs(b.authorize(http.MethodGet, authorizationParams()), u.name, u.password)
 		hints[u.name] = idToken(t, handler, b.decide(resp, "allow"))
 	}
-	loginRequired := url.Values{"error": {"login_required"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
 
 	tests := []struct {
 		name   string
@@ -479,12 +489,12 @@ func TestIDTokenHint(t *testing.T) {
 		respond func(b *browser, resp response) response
 		want    url.Values // the error response; nil for a code
 	}{
-		{name: "alice's, prompt=none", hint: "alice", prompt: "none", respond: func(_ *browser, resp response) response { return resp }},
-		{name: "alice's", hint: "alice", respond: func(_ *browser, resp response) response { return resp }},
-		{name: "bob's, prompt=none", hint: "bob", prompt: "none", respond: func(_ *browser, resp response) response { return resp }, want: loginRequired},
-		{name: "bob's, alice signs in again", hint: "bob", respond: (*browser).reauthenticate, want: loginRequired},
+		{name: "alices_prompt_none", hint: "alice", prompt: "none", respond: func(_ *browser, resp response) response { return resp }},
+		{name: "alices", hint: "alice", respond: func(_ *browser, resp response) response { return resp }},
+		{name: "bobs_prompt_none", hint: "bob", prompt: "none", respond: func(_ *browser, resp response) response { return resp }, want: loginRequired},
+		{name: "bobs_alice_signs_in_again", hint: "bob", respond: (*browser).reauthenticate, want: loginRequired},
 		{
-			name: "bob's, bob signs in", hint: "bob",
+			name: "bobs_bob_signs_in", hint: "bob",
 			respond: func(b *browser, resp response) response {
 				if u := location(b.t, resp); u.Path != loginPath {
 					b.t.Fatalf("redirected to %q, want the login page %q", u, loginPath)
@@ -497,13 +507,17 @@ func TestIDTokenHint(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			b := &browser{t: t, handler: handler}
-			wantCode(t, b.signIn(b.authorize(http.MethodGet, authorizationParams())), "alice's request")
+			if err := codeError(b.signIn(b.authorize(http.MethodGet, authorizationParams()))); err != nil {
+				t.Fatalf("alice's request: %v", err)
+			}
 			resp := tt.respond(b, b.authorize(http.MethodGet, requestWith(url.Values{"id_token_hint": {hints[tt.hint]}, "prompt": {tt.prompt}})))
 			if tt.want == nil {
-				wantCode(t, resp, tt.name)
+				if err := codeError(resp); err != nil {
+					t.Fatalf("%s: %v", tt.name, err)
+				}
 				return
 			}
-			if diff := cmp.Diff(tt.want, errorResponse(t, resp)); diff != "" {
+			if diff := errorResponseDiff(resp, tt.want); diff != "" {
 				t.Errorf("%s: error response mismatch (-want +got):\n%s", tt.name, diff)
 			}
 		})
@@ -532,9 +546,10 @@ func TestIDTokenHintSignatureNotVerified(t *testing.T) {
 	if got := verify(t, handler, idToken(t, handler, request(forged(aliceSubject)))).claims["sub"]; got != aliceSubject {
 		t.Errorf("forged hint for alice, signed in: ID token sub = %v, want %q", got, aliceSubject)
 	}
-	wantCode(t, request(accessToken), "alice's access token as the hint")
-	want := url.Values{"error": {"login_required"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
-	if diff := cmp.Diff(want, errorResponse(t, request(forged(bobSubject)))); diff != "" {
+	if err := codeError(request(accessToken)); err != nil {
+		t.Fatalf("alice's access token as the hint: %v", err)
+	}
+	if diff := errorResponseDiff(request(forged(bobSubject)), loginRequired); diff != "" {
 		t.Errorf("forged hint for bob: error response mismatch (-want +got):\n%s", diff)
 	}
 }
@@ -551,10 +566,10 @@ func TestIDTokenHintInvalid(t *testing.T) {
 		name string
 		hint string
 	}{
-		{name: "not a JWT", hint: "not-a-jwt"},
-		{name: "another issuer", hint: header + "." + enc([]byte(`{"iss":"https://other.example","sub":"`+aliceSubject+`"}`)) + "." + enc([]byte("sig"))},
-		{name: "no sub", hint: header + "." + enc([]byte(`{"iss":"`+loginIssuer+`"}`)) + "." + enc([]byte("sig"))},
-		{name: "alg none", hint: enc([]byte(`{"alg":"none"}`)) + "." + enc([]byte(`{"iss":"`+loginIssuer+`","sub":"`+aliceSubject+`"}`)) + "."},
+		{name: "not_a_JWT", hint: "not-a-jwt"},
+		{name: "another_issuer", hint: header + "." + enc([]byte(`{"iss":"https://other.example","sub":"`+aliceSubject+`"}`)) + "." + enc([]byte("sig"))},
+		{name: "no_sub", hint: header + "." + enc([]byte(`{"iss":"`+loginIssuer+`"}`)) + "." + enc([]byte("sig"))},
+		{name: "alg_none", hint: enc([]byte(`{"alg":"none"}`)) + "." + enc([]byte(`{"iss":"`+loginIssuer+`","sub":"`+aliceSubject+`"}`)) + "."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -562,7 +577,7 @@ func TestIDTokenHintInvalid(t *testing.T) {
 			b := &browser{t: t, handler: handler}
 			resp := b.authorize(http.MethodGet, requestWith(url.Values{"id_token_hint": {tt.hint}}))
 			want := url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
-			if diff := cmp.Diff(want, errorResponse(t, resp)); diff != "" {
+			if diff := errorResponseDiff(resp, want); diff != "" {
 				t.Errorf("id_token_hint %s: error response mismatch (-want +got):\n%s", tt.name, diff)
 			}
 		})
@@ -576,19 +591,20 @@ func TestPromptValues(t *testing.T) {
 
 	handler := newFlowHandlerWithoutDatabase(t)
 	tests := []struct {
+		name   string
 		prompt string
 		want   url.Values // the error response; nil for the login page
 	}{
-		{prompt: "none login", want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}},
-		{prompt: "consent none", want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}},
-		{prompt: "none select_account", want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}},
-		{prompt: "none x-unknown", want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}},
-		{prompt: "x-unknown"},
-		{prompt: "create"},
-		{prompt: "login x-unknown"},
+		{name: "none_and_login", prompt: "none login", want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}},
+		{name: "consent_and_none", prompt: "consent none", want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}},
+		{name: "none_and_select_account", prompt: "none select_account", want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}},
+		{name: "none_and_unknown", prompt: "none x-unknown", want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}},
+		{name: "unknown", prompt: "x-unknown"},
+		{name: "create", prompt: "create"},
+		{name: "login_and_unknown", prompt: "login x-unknown"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.prompt, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			params := authorizationParams()
 			params.Set("prompt", tt.prompt)
@@ -600,7 +616,7 @@ func TestPromptValues(t *testing.T) {
 				}
 				return
 			}
-			if diff := cmp.Diff(tt.want, errorResponse(t, resp)); diff != "" {
+			if diff := errorResponseDiff(resp, tt.want); diff != "" {
 				t.Errorf("prompt=%q error response mismatch (-want +got):\n%s", tt.prompt, diff)
 			}
 		})

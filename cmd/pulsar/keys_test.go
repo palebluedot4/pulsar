@@ -106,19 +106,19 @@ func TestRunRefusesCommand(t *testing.T) {
 		want        string // in the error
 	}{
 		{
-			name:        "no key",
+			name:        "no_key",
 			databaseURL: postgrestest.NewDatabase,
 			args:        []string{"keys", "rotate"},
 			want:        "start pulsar against it first",
 		},
 		{
-			name:        "unknown command",
+			name:        "unknown_command",
 			databaseURL: postgrestest.UnreachableURL,
 			args:        []string{"keys", "delete"},
 			want:        `unknown command "keys delete"`,
 		},
 		{
-			name:        "keys without a command",
+			name:        "keys_without_a_command",
 			databaseURL: postgrestest.UnreachableURL,
 			args:        []string{"keys"},
 			want:        `unknown command "keys"`,

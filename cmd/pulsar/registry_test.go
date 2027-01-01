@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -9,7 +8,6 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"errors"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -84,7 +82,13 @@ func writeRegistry(t *testing.T, content string) string {
 // registryJSON encodes a registry file of clients and endUsers.
 func registryJSON(t *testing.T, clients, endUsers []entry) string {
 	t.Helper()
-	b, err := json.Marshal(map[string]any{"clients": clients, "end_users": endUsers})
+	return encode(t, map[string]any{"clients": clients, "end_users": endUsers})
+}
+
+// encode returns registry, a registry file, as JSON.
+func encode(t *testing.T, registry map[string]any) string {
+	t.Helper()
+	b, err := json.Marshal(registry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,11 +121,7 @@ func machineClient() entry {
 // and clients, and no End-User.
 func registryWithResourceServers(t *testing.T, resourceServers, clients []entry) string {
 	t.Helper()
-	b, err := json.Marshal(map[string]any{"resource_servers": resourceServers, "clients": clients, "end_users": []entry{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
+	return encode(t, map[string]any{"resource_servers": resourceServers, "clients": clients, "end_users": []entry{}})
 }
 
 // with returns a copy of e with key set to value, or removed if value is nil.
@@ -221,153 +221,153 @@ func TestRunRefusesRegistry(t *testing.T) {
 		registry string // the file's content; empty for no file at all
 		problem  string // what the error must name besides PULSAR_REGISTRY
 	}{
-		{name: "missing file", registry: "", problem: "no such file"},
-		{name: "malformed JSON", registry: `{"clients": [`, problem: "unexpected EOF"},
-		{name: "trailing data", registry: `{"clients": [], "end_users": []} {}`, problem: "after top-level value"},
+		{name: "missing_file", registry: "", problem: "no such file"},
+		{name: "malformed_JSON", registry: `{"clients": [`, problem: "unexpected EOF"},
+		{name: "trailing_data", registry: `{"clients": [], "end_users": []} {}`, problem: "after top-level value"},
 		{name: "null", registry: `null`, problem: "JSON object"},
 		{name: "array", registry: `[]`, problem: "array"},
-		{name: "unknown member", registry: `{"clients": [], "end_users": [], "admins": []}`, problem: "admins"},
-		{name: "duplicate member", registry: `{"clients": [], "clients": []}`, problem: "clients"},
-		{name: "member in another case", registry: `{"Clients": []}`, problem: "Clients"},
-		{name: "misspelled client member", registry: registryJSON(t, []entry{with(with(secretClient(), "redirect_uris", nil), "redirect_uri", "https://rp.example/callback")}, nil), problem: "redirect_uri"},
-		{name: "client without client_id", registry: registryJSON(t, []entry{with(secretClient(), "client_id", nil)}, nil), problem: "client_id is required"},
-		{name: "duplicate client_id", registry: registryJSON(t, []entry{secretClient(), secretClient()}, nil), problem: "client_id \"rp\" is not unique"},
-		{name: "client without auth method", registry: registryJSON(t, []entry{with(secretClient(), "token_endpoint_auth_method", nil)}, nil), problem: "token_endpoint_auth_method is required"},
-		{name: "unsupported auth method", registry: registryJSON(t, []entry{with(secretClient(), "token_endpoint_auth_method", "client_secret_jwt")}, nil), problem: "token_endpoint_auth_method"},
-		{name: "secret client without hash", registry: registryJSON(t, []entry{with(secretClient(), "client_secret_hash", nil)}, nil), problem: "client_secret_hash"},
-		{name: "secret client with JWKS", registry: registryJSON(t, []entry{with(with(secretClient(), "token_endpoint_auth_method", "client_secret_post"), "jwks", publicJWKS)}, nil), problem: "jwks"},
-		{name: "bcrypt secret hash", registry: registryJSON(t, []entry{with(secretClient(), "client_secret_hash", "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy")}, nil), problem: "client_secret_hash: not of the form sha256:"},
-		{name: "Argon2id secret hash", registry: registryJSON(t, []entry{with(secretClient(), "client_secret_hash", testHash)}, nil), problem: "make a new secret and its hash with `pulsar client-secret`"},
-		{name: "private_key_jwt client without JWKS", registry: registryJSON(t, []entry{with(jwtClient, "jwks", nil)}, nil), problem: "jwks"},
-		{name: "private_key_jwt client with empty JWKS", registry: registryJSON(t, []entry{with(jwtClient, "jwks", map[string]any{"keys": []any{}})}, nil), problem: "jwks"},
-		{name: "private_key_jwt client with private key", registry: registryJSON(t, []entry{with(jwtClient, "jwks", privateJWKS)}, nil), problem: "not a valid public key"},
-		{name: "private_key_jwt client with secret hash", registry: registryJSON(t, []entry{with(jwtClient, "client_secret_hash", testSecretHash)}, nil), problem: "client_secret_hash"},
-		{name: "private_key_jwt key without alg", registry: withKey(&ecKey.PublicKey, "", "sig"), problem: "alg is required"},
-		{name: "private_key_jwt key for ES384", registry: withKey(&p384Key.PublicKey, "ES384", "sig"), problem: "alg \"ES384\""},
-		{name: "private_key_jwt key for none", registry: withKey(&ecKey.PublicKey, "none", "sig"), problem: "alg \"none\""},
-		{name: "private_key_jwt key for EdDSA", registry: withKey(edKey, "EdDSA", "sig"), problem: "alg \"EdDSA\""},
-		{name: "private_key_jwt key for encryption", registry: withKey(&ecKey.PublicKey, "ES256", "enc"), problem: "use \"enc\""},
-		{name: "private_key_jwt EC key for RS256", registry: withKey(&ecKey.PublicKey, "RS256", "sig"), problem: "RSA key"},
-		{name: "private_key_jwt P-384 key for ES256", registry: withKey(&p384Key.PublicKey, "ES256", "sig"), problem: "P-256 key"},
-		{name: "private_key_jwt 1024-bit RSA key", registry: withKey(&rsa1024Key.PublicKey, "PS256", "sig"), problem: "at least 2048 bits"},
-		{name: "private_key_jwt 2047-bit RSA key", registry: withKey(&rsa2047Key.PublicKey, "PS256", "sig"), problem: "at least 2048 bits"},
-		{name: "public client with secret hash", registry: registryJSON(t, []entry{with(publicClient, "client_secret_hash", testSecretHash)}, nil), problem: "client_secret_hash"},
-		{name: "public client with JWKS", registry: registryJSON(t, []entry{with(publicClient, "jwks", publicJWKS)}, nil), problem: "jwks"},
-		{name: "client without redirect URIs", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", nil)}, nil), problem: "redirect_uris"},
-		{name: "client with empty redirect URIs", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{})}, nil), problem: "redirect_uris"},
-		{name: "relative redirect URI", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"/callback"})}, nil), problem: "redirect_uris"},
-		{name: "redirect URI with fragment", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example/callback#top"})}, nil), problem: "redirect_uris"},
-		{name: "redirect URI with empty fragment", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example/callback#"})}, nil), problem: "redirect_uris"},
-		{name: "redirect URI not a URI", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example:port/"})}, nil), problem: "redirect_uris"},
-		{name: "redirect URI with a space", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example/a b"})}, nil), problem: "redirect_uris"},
-		{name: "redirect URI with angle brackets", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example/<x>"})}, nil), problem: "redirect_uris"},
-		{name: "redirect URI starting with an angle bracket", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"<https://rp.example/callback>"})}, nil), problem: "RFC 3986 does not allow"},
-		{name: "redirect URI with braces", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example/{x}"})}, nil), problem: "RFC 3986 does not allow"},
-		{name: "redirect URI with a caret", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example/a^b"})}, nil), problem: "RFC 3986 does not allow"},
-		{name: "https redirect URI without host", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https:///callback"})}, nil), problem: "redirect_uris"},
-		{name: "http redirect URI without host", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http:///callback"})}, nil), problem: "no host"},
-		{name: "redirect URI with http", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://rp.example/callback"})}, nil), problem: "must use https, or http on a loopback host"},
-		{name: "redirect URI with http, a host that starts with localhost", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://localhost.rp.example/callback"})}, nil), problem: "must use https, or http on a loopback host"},
-		{name: "redirect URI with http, a private address", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://192.168.0.1/callback"})}, nil), problem: "must use https, or http on a loopback host"},
-		{name: "redirect URI with http, the unspecified address", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://0.0.0.0/callback"})}, nil), problem: "must use https, or http on a loopback host"},
-		{name: "redirect URI with http, loopback with a zone", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://[::1%25lo0]/callback"})}, nil), problem: "must use https, or http on a loopback host"},
-		{name: "redirect URI with http, IPv4-mapped loopback", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://[::ffff:127.0.0.1]/callback"})}, nil), problem: "must use https, or http on a loopback host"},
-		{name: "redirect URI with a private-use scheme without a period", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"myapp:/callback"})}, nil), problem: "a private-use scheme with a period"},
-		{name: "redirect URI with the javascript scheme", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"javascript:alert(1)"})}, nil), problem: "a private-use scheme with a period"},
-		{name: "public client's redirect URI with http", registry: registryJSON(t, []entry{with(publicClient, "redirect_uris", []string{"http://rp.example/callback"})}, nil), problem: "redirect_uris[0]"},
-		{name: "post-logout redirect URI with http", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"http://rp.example/signed-out"})}, nil), problem: "post_logout_redirect_uris[0]"},
-		{name: "post-logout redirect URI with a private-use scheme without a period", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"myapp:/signed-out"})}, nil), problem: "post_logout_redirect_uris[0]"},
-		{name: "relative post-logout redirect URI", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"/signed-out"})}, nil), problem: "post_logout_redirect_uris[0]"},
-		{name: "post-logout redirect URI with fragment", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"https://rp.example/signed-out#top"})}, nil), problem: "post_logout_redirect_uris[0]"},
-		{name: "post-logout redirect URI not a URI", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"https://rp.example/a b"})}, nil), problem: "post_logout_redirect_uris[0]"},
-		{name: "https post-logout redirect URI without host", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"https:///signed-out"})}, nil), problem: "post_logout_redirect_uris[0]"},
-		{name: "duplicate post-logout redirect URI", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"https://rp.example/signed-out", "https://rp.example/signed-out"})}, nil), problem: "post_logout_redirect_uris[1]"},
-		{name: "duplicate redirect URI", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example/callback", "https://rp.example/callback"})}, nil), problem: "redirect_uris[1]"},
-		{name: "End-User without Subject", registry: registryJSON(t, nil, []entry{with(alice, "sub", nil)}), problem: "sub"},
-		{name: "Subject not a UUID", registry: registryJSON(t, nil, []entry{with(alice, "sub", "alice")}), problem: "sub"},
-		{name: "Subject in uppercase", registry: registryJSON(t, nil, []entry{with(alice, "sub", "7C9E6679-7425-40DE-944B-E07FC1F90AE7")}), problem: "sub"},
-		{name: "Subject in braces", registry: registryJSON(t, nil, []entry{with(alice, "sub", "{7c9e6679-7425-40de-944b-e07fc1f90ae7}")}), problem: "sub"},
-		{name: "Subject without hyphens", registry: registryJSON(t, nil, []entry{with(alice, "sub", "7c9e6679742540de944be07fc1f90ae7")}), problem: "sub"},
-		{name: "Subject with another character for a hyphen", registry: registryJSON(t, nil, []entry{with(alice, "sub", "7c9e6679_7425-40de-944b-e07fc1f90ae7")}), problem: "sub"},
-		{name: "Subject with a character below 0", registry: registryJSON(t, nil, []entry{with(alice, "sub", "7c9e667/-7425-40de-944b-e07fc1f90ae7")}), problem: "sub"},
-		{name: "Subject with a letter after f", registry: registryJSON(t, nil, []entry{with(alice, "sub", "7c9e667g-7425-40de-944b-e07fc1f90ae7")}), problem: "sub"},
-		{name: "duplicate Subject", registry: registryJSON(t, nil, []entry{alice, with(bob, "sub", alice["sub"])}), problem: "is not unique"},
-		{name: "End-User without username", registry: registryJSON(t, nil, []entry{with(alice, "username", nil)}), problem: "username is required"},
-		{name: "duplicate username", registry: registryJSON(t, nil, []entry{alice, with(bob, "username", "alice")}), problem: "username \"alice\" is not unique"},
-		{name: "End-User without password hash", registry: registryJSON(t, nil, []entry{with(alice, "password_hash", nil)}), problem: "password_hash"},
-		{name: "unknown claim", registry: registryJSON(t, nil, []entry{with(alice, "claims", map[string]any{"favorite_color": "blue"})}), problem: "favorite_color"},
-		{name: "claim of the wrong type", registry: registryJSON(t, nil, []entry{with(alice, "claims", map[string]any{"email_verified": "yes"})}), problem: "email_verified"},
-		{name: "Subject among claims", registry: registryJSON(t, nil, []entry{with(alice, "claims", map[string]any{"sub": "someone-else"})}), problem: "sub"},
-		{name: "bcrypt hash", registry: withHash("$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"), problem: "password_hash"},
-		{name: "Argon2i hash", registry: withHash("$argon2i$v=19$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
-		{name: "Argon2id hash of version 16", registry: withHash("$argon2id$v=16$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
-		{name: "Argon2id hash without version", registry: withHash("$argon2id$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
-		{name: "Argon2id hash with too little memory", registry: withHash("$argon2id$v=19$m=7,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
-		{name: "Argon2id hash with more memory than RFC 9106 recommends", registry: withHash("$argon2id$v=19$m=2097153,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
-		{name: "Argon2id hash with no iterations", registry: withHash("$argon2id$v=19$m=64,t=0,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
-		{name: "Argon2id hash with no parallelism", registry: withHash("$argon2id$v=19$m=64,t=1,p=0$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
-		{name: "Argon2id hash with parameters out of order", registry: withHash("$argon2id$v=19$t=1,m=64,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
-		{name: "Argon2id hash with a leading zero", registry: withHash("$argon2id$v=19$m=064,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
-		{name: "Argon2id hash with an extra parameter", registry: withHash("$argon2id$v=19$m=64,t=1,p=1,keyid=AAAA$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
-		{name: "Argon2id hash with a short salt", registry: withHash("$argon2id$v=19$m=64,t=1,p=1$cHVsc2E$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
-		{name: "Argon2id hash with padded base64", registry: withHash("$argon2id$v=19$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA==$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
-		{name: "Argon2id hash with invalid base64", registry: withHash("$argon2id$v=19$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$!!!!"), problem: "password_hash"},
-		{name: "Argon2id hash without hash", registry: withHash("$argon2id$v=19$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA"), problem: "password_hash"},
-		{name: "plain password", registry: withHash("correct horse"), problem: "password_hash"},
-		{name: "Resource Server without identifier", registry: withIdentifier(nil), problem: "identifier is required"},
-		{name: "relative identifier", registry: withIdentifier("/orders"), problem: "resource_servers[0]"},
-		{name: "identifier with fragment", registry: withIdentifier("https://api.example/orders#top"), problem: "fragment"},
-		{name: "identifier with empty fragment", registry: withIdentifier("https://api.example/orders#"), problem: "fragment"},
-		{name: "identifier not a URI", registry: withIdentifier("https://api.example/a b"), problem: "resource_servers[0]"},
-		{name: "https identifier without host", registry: withIdentifier("https:///orders"), problem: "no host"},
-		{name: "duplicate identifier", registry: registryWithResourceServers(t, []entry{ordersServer(), with(billingServer, "identifier", "https://api.example/orders")}, nil), problem: "identifier \"https://api.example/orders\" is not unique"},
-		{name: "misspelled Resource Server member", registry: registryWithResourceServers(t, []entry{with(ordersServer(), "scope", []string{"orders:read"})}, nil), problem: "scope"},
-		{name: "identifier that is the issuer", registry: withIdentifier(loopbackIssuer), problem: "PULSAR_ISSUER"},
-		{name: "Resource Server without scopes", registry: registryWithResourceServers(t, []entry{with(ordersServer(), "scopes", nil)}, nil), problem: "at least one scope"},
-		{name: "Resource Server with empty scopes", registry: registryWithResourceServers(t, []entry{with(ordersServer(), "scopes", []entry{})}, nil), problem: "at least one scope"},
-		{name: "scope without value", registry: withScope(entry{"description": "read your orders"}), problem: "scope is required"},
-		{name: "scope without description", registry: withScope(entry{"scope": "orders:read"}), problem: "description is required"},
-		{name: "scope with a space", registry: withScope(entry{"scope": "orders read", "description": "read your orders"}), problem: "RFC 6749"},
-		{name: "scope with a quotation mark", registry: withScope(entry{"scope": `orders"read`, "description": "read your orders"}), problem: "RFC 6749"},
-		{name: "scope with a backslash", registry: withScope(entry{"scope": `orders\read`, "description": "read your orders"}), problem: "RFC 6749"},
-		{name: "scope starting with a quotation mark", registry: withScope(entry{"scope": `"orders`, "description": "read your orders"}), problem: "RFC 6749"},
-		{name: "scope with a character after the tilde", registry: withScope(entry{"scope": "orders\u007f", "description": "read your orders"}), problem: "RFC 6749"},
-		{name: "scope openid", registry: withScope(entry{"scope": "openid", "description": "x"}), problem: "OpenID Connect"},
-		{name: "scope profile", registry: withScope(entry{"scope": "profile", "description": "x"}), problem: "OpenID Connect"},
-		{name: "scope email", registry: withScope(entry{"scope": "email", "description": "x"}), problem: "OpenID Connect"},
-		{name: "scope address", registry: withScope(entry{"scope": "address", "description": "x"}), problem: "OpenID Connect"},
-		{name: "scope phone", registry: withScope(entry{"scope": "phone", "description": "x"}), problem: "OpenID Connect"},
-		{name: "scope offline_access", registry: withScope(entry{"scope": "offline_access", "description": "x"}), problem: "OpenID Connect"},
-		{name: "scope listed twice", registry: registryWithResourceServers(t, []entry{with(ordersServer(), "scopes", []entry{{"scope": "orders:read", "description": "a"}, {"scope": "orders:read", "description": "b"}})}, nil), problem: `scopes[1]: scope "orders:read" is listed twice`},
-		{name: "scope of another Resource Server", registry: registryWithResourceServers(t, []entry{ordersServer(), with(billingServer, "scopes", []entry{{"scope": "orders:read", "description": "x"}})}, nil), problem: "https://api.example/orders"},
-		{name: "client naming an unknown Resource Server", registry: permitting("https://api.example/billing"), problem: "resource_servers[0]"},
-		{name: "client naming a Resource Server twice", registry: permitting("https://api.example/orders", "https://api.example/orders"), problem: "resource_servers[1]"},
-		{name: "unknown grant type", registry: withGrantTypes("password"), problem: "grant_types[0]"},
-		{name: "grant type listed twice", registry: withGrantTypes("authorization_code", "authorization_code"), problem: "grant_types[1]"},
-		{name: "empty grant types", registry: withGrantTypes([]string{}...), problem: "grant_types"},
-		{name: "authorization_code alone", registry: withGrantTypes("authorization_code"), problem: "grant_types"},
-		{name: "refresh_token alone", registry: withGrantTypes("refresh_token"), problem: "grant_types"},
-		{name: "scope on a Client of the code flow", registry: registryWithResourceServers(t, []entry{ordersServer()}, []entry{with(with(secretClient(), "resource_servers", []string{"https://api.example/orders"}), "scope", "orders:read")}), problem: "scope is allowed only for client_credentials"},
-		{name: "machine client also for authorization_code", registry: withMachine("grant_types", []string{"client_credentials", "authorization_code"}), problem: "alone"},
-		{name: "machine client also for refresh_token", registry: withMachine("grant_types", []string{"refresh_token", "client_credentials"}), problem: "alone"},
-		{name: "public machine client", registry: registryWithResourceServers(t, []entry{ordersServer()}, []entry{with(with(machineClient(), "client_secret_hash", nil), "token_endpoint_auth_method", "none")}), problem: "confidential"},
-		{name: "machine client with redirect URIs", registry: withMachine("redirect_uris", []string{"https://rp.example/callback"}), problem: "redirect_uris is not allowed"},
-		{name: "machine client with post-logout redirect URIs", registry: withMachine("post_logout_redirect_uris", []string{"https://rp.example/signed-out"}), problem: "post_logout_redirect_uris is not allowed"},
-		{name: "machine client whose client_id is a UUID", registry: withMachine("client_id", "7c9e6679-7425-40de-944b-e07fc1f90ae7"), problem: "is a UUID"},
-		{name: "machine client whose client_id is an uppercase UUID", registry: withMachine("client_id", "7C9E6679-7425-40DE-944B-E07FC1F90AE7"), problem: "is a UUID"},
-		{name: "code-flow client whose client_id is a UUID", registry: registryJSON(t, []entry{with(secretClient(), "client_id", "7c9e6679-7425-40de-944b-e07fc1f90ae7")}, nil), problem: "is a UUID"},
-		{name: "public client whose client_id is a mixed-case UUID", registry: registryJSON(t, []entry{with(publicClient, "client_id", "7c9e6679-7425-40DE-944b-e07fc1f90ae7")}, nil), problem: "is a UUID"},
-		{name: "machine client without scope", registry: withMachine("scope", nil), problem: "scope is required"},
-		{name: "machine client with empty scope", registry: withMachine("scope", ""), problem: "scope is required"},
-		{name: "machine client with a scope of a Resource Server not listed", registry: withMachine("scope", "orders:read billing:read"), problem: `"billing:read"`},
-		{name: "machine client with an unknown scope", registry: withMachine("scope", "orders:write"), problem: `"orders:write"`},
-		{name: "machine client with openid", registry: withMachine("scope", "openid"), problem: `"openid"`},
-		{name: "machine client with a scope listed twice", registry: withMachine("scope", "orders:read orders:read"), problem: "listed twice"},
-		{name: "machine client with scopes separated by two spaces", registry: withMachine("scope", "orders:read  orders:read"), problem: "single spaces"},
-		{name: "machine client with a leading space", registry: withMachine("scope", " orders:read"), problem: "single spaces"},
-		{name: "machine client with a scope that is not a scope-token", registry: withMachine("scope", `orders"read`), problem: "RFC 6749"},
-		{name: "machine client with a scope starting outside scope-token", registry: withMachine("scope", `"orders:read`), problem: "RFC 6749"},
-		{name: "machine client without Resource Servers", registry: withMachine("resource_servers", nil), problem: `"orders:read"`},
+		{name: "unknown_member", registry: `{"clients": [], "end_users": [], "admins": []}`, problem: "admins"},
+		{name: "duplicate_member", registry: `{"clients": [], "clients": []}`, problem: "clients"},
+		{name: "member_in_another_case", registry: `{"Clients": []}`, problem: "Clients"},
+		{name: "misspelled_client_member", registry: registryJSON(t, []entry{with(with(secretClient(), "redirect_uris", nil), "redirect_uri", "https://rp.example/callback")}, nil), problem: "redirect_uri"},
+		{name: "client_without_client_id", registry: registryJSON(t, []entry{with(secretClient(), "client_id", nil)}, nil), problem: "client_id is required"},
+		{name: "duplicate_client_id", registry: registryJSON(t, []entry{secretClient(), secretClient()}, nil), problem: "client_id \"rp\" is not unique"},
+		{name: "client_without_auth_method", registry: registryJSON(t, []entry{with(secretClient(), "token_endpoint_auth_method", nil)}, nil), problem: "token_endpoint_auth_method is required"},
+		{name: "unsupported_auth_method", registry: registryJSON(t, []entry{with(secretClient(), "token_endpoint_auth_method", "client_secret_jwt")}, nil), problem: "token_endpoint_auth_method"},
+		{name: "secret_client_without_hash", registry: registryJSON(t, []entry{with(secretClient(), "client_secret_hash", nil)}, nil), problem: "client_secret_hash"},
+		{name: "secret_client_with_JWKS", registry: registryJSON(t, []entry{with(with(secretClient(), "token_endpoint_auth_method", "client_secret_post"), "jwks", publicJWKS)}, nil), problem: "jwks"},
+		{name: "bcrypt_secret_hash", registry: registryJSON(t, []entry{with(secretClient(), "client_secret_hash", "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy")}, nil), problem: "client_secret_hash: not of the form sha256:"},
+		{name: "Argon2id_secret_hash", registry: registryJSON(t, []entry{with(secretClient(), "client_secret_hash", testHash)}, nil), problem: "make a new secret and its hash with `pulsar client-secret`"},
+		{name: "private_key_jwt_client_without_JWKS", registry: registryJSON(t, []entry{with(jwtClient, "jwks", nil)}, nil), problem: "jwks"},
+		{name: "private_key_jwt_client_with_empty_JWKS", registry: registryJSON(t, []entry{with(jwtClient, "jwks", map[string]any{"keys": []any{}})}, nil), problem: "jwks"},
+		{name: "private_key_jwt_client_with_private_key", registry: registryJSON(t, []entry{with(jwtClient, "jwks", privateJWKS)}, nil), problem: "not a valid public key"},
+		{name: "private_key_jwt_client_with_secret_hash", registry: registryJSON(t, []entry{with(jwtClient, "client_secret_hash", testSecretHash)}, nil), problem: "client_secret_hash"},
+		{name: "private_key_jwt_key_without_alg", registry: withKey(&ecKey.PublicKey, "", "sig"), problem: "alg is required"},
+		{name: "private_key_jwt_key_for_ES384", registry: withKey(&p384Key.PublicKey, "ES384", "sig"), problem: "alg \"ES384\""},
+		{name: "private_key_jwt_key_for_none", registry: withKey(&ecKey.PublicKey, "none", "sig"), problem: "alg \"none\""},
+		{name: "private_key_jwt_key_for_EdDSA", registry: withKey(edKey, "EdDSA", "sig"), problem: "alg \"EdDSA\""},
+		{name: "private_key_jwt_key_for_encryption", registry: withKey(&ecKey.PublicKey, "ES256", "enc"), problem: "use \"enc\""},
+		{name: "private_key_jwt_EC_key_for_RS256", registry: withKey(&ecKey.PublicKey, "RS256", "sig"), problem: "RSA key"},
+		{name: "private_key_jwt_P_384_key_for_ES256", registry: withKey(&p384Key.PublicKey, "ES256", "sig"), problem: "P-256 key"},
+		{name: "private_key_jwt_1024_bit_RSA_key", registry: withKey(&rsa1024Key.PublicKey, "PS256", "sig"), problem: "at least 2048 bits"},
+		{name: "private_key_jwt_2047_bit_RSA_key", registry: withKey(&rsa2047Key.PublicKey, "PS256", "sig"), problem: "at least 2048 bits"},
+		{name: "public_client_with_secret_hash", registry: registryJSON(t, []entry{with(publicClient, "client_secret_hash", testSecretHash)}, nil), problem: "client_secret_hash"},
+		{name: "public_client_with_JWKS", registry: registryJSON(t, []entry{with(publicClient, "jwks", publicJWKS)}, nil), problem: "jwks"},
+		{name: "client_without_redirect_URIs", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", nil)}, nil), problem: "redirect_uris"},
+		{name: "client_with_empty_redirect_URIs", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{})}, nil), problem: "redirect_uris"},
+		{name: "relative_redirect_URI", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"/callback"})}, nil), problem: "redirect_uris"},
+		{name: "redirect_URI_with_fragment", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example/callback#top"})}, nil), problem: "redirect_uris"},
+		{name: "redirect_URI_with_empty_fragment", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example/callback#"})}, nil), problem: "redirect_uris"},
+		{name: "redirect_URI_not_a_URI", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example:port/"})}, nil), problem: "redirect_uris"},
+		{name: "redirect_URI_with_a_space", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example/a b"})}, nil), problem: "redirect_uris"},
+		{name: "redirect_URI_with_angle_brackets", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example/<x>"})}, nil), problem: "redirect_uris"},
+		{name: "redirect_URI_starting_with_an_angle_bracket", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"<https://rp.example/callback>"})}, nil), problem: "RFC 3986 does not allow"},
+		{name: "redirect_URI_with_braces", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example/{x}"})}, nil), problem: "RFC 3986 does not allow"},
+		{name: "redirect_URI_with_a_caret", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example/a^b"})}, nil), problem: "RFC 3986 does not allow"},
+		{name: "https_redirect_URI_without_host", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https:///callback"})}, nil), problem: "redirect_uris"},
+		{name: "http_redirect_URI_without_host", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http:///callback"})}, nil), problem: "no host"},
+		{name: "redirect_URI_with_http", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://rp.example/callback"})}, nil), problem: "must use https, or http on a loopback host"},
+		{name: "redirect_URI_with_http_a_host_that_starts_with_localhost", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://localhost.rp.example/callback"})}, nil), problem: "must use https, or http on a loopback host"},
+		{name: "redirect_URI_with_http_a_private_address", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://192.168.0.1/callback"})}, nil), problem: "must use https, or http on a loopback host"},
+		{name: "redirect_URI_with_http_the_unspecified_address", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://0.0.0.0/callback"})}, nil), problem: "must use https, or http on a loopback host"},
+		{name: "redirect_URI_with_http_loopback_with_a_zone", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://[::1%25lo0]/callback"})}, nil), problem: "must use https, or http on a loopback host"},
+		{name: "redirect_URI_with_http_IPv4_mapped_loopback", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"http://[::ffff:127.0.0.1]/callback"})}, nil), problem: "must use https, or http on a loopback host"},
+		{name: "redirect_URI_with_a_private_use_scheme_without_a_period", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"myapp:/callback"})}, nil), problem: "a private-use scheme with a period"},
+		{name: "redirect_URI_with_the_javascript_scheme", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"javascript:alert(1)"})}, nil), problem: "a private-use scheme with a period"},
+		{name: "public_clients_redirect_URI_with_http", registry: registryJSON(t, []entry{with(publicClient, "redirect_uris", []string{"http://rp.example/callback"})}, nil), problem: "redirect_uris[0]"},
+		{name: "post_logout_redirect_URI_with_http", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"http://rp.example/signed-out"})}, nil), problem: "post_logout_redirect_uris[0]"},
+		{name: "post_logout_redirect_URI_with_a_private_use_scheme_without_a_period", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"myapp:/signed-out"})}, nil), problem: "post_logout_redirect_uris[0]"},
+		{name: "relative_post_logout_redirect_URI", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"/signed-out"})}, nil), problem: "post_logout_redirect_uris[0]"},
+		{name: "post_logout_redirect_URI_with_fragment", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"https://rp.example/signed-out#top"})}, nil), problem: "post_logout_redirect_uris[0]"},
+		{name: "post_logout_redirect_URI_not_a_URI", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"https://rp.example/a b"})}, nil), problem: "post_logout_redirect_uris[0]"},
+		{name: "https_post_logout_redirect_URI_without_host", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"https:///signed-out"})}, nil), problem: "post_logout_redirect_uris[0]"},
+		{name: "duplicate_post_logout_redirect_URI", registry: registryJSON(t, []entry{with(secretClient(), "post_logout_redirect_uris", []string{"https://rp.example/signed-out", "https://rp.example/signed-out"})}, nil), problem: "post_logout_redirect_uris[1]"},
+		{name: "duplicate_redirect_URI", registry: registryJSON(t, []entry{with(secretClient(), "redirect_uris", []string{"https://rp.example/callback", "https://rp.example/callback"})}, nil), problem: "redirect_uris[1]"},
+		{name: "End_User_without_Subject", registry: registryJSON(t, nil, []entry{with(alice, "sub", nil)}), problem: "sub"},
+		{name: "Subject_not_a_UUID", registry: registryJSON(t, nil, []entry{with(alice, "sub", "alice")}), problem: "sub"},
+		{name: "Subject_in_uppercase", registry: registryJSON(t, nil, []entry{with(alice, "sub", "7C9E6679-7425-40DE-944B-E07FC1F90AE7")}), problem: "sub"},
+		{name: "Subject_in_braces", registry: registryJSON(t, nil, []entry{with(alice, "sub", "{7c9e6679-7425-40de-944b-e07fc1f90ae7}")}), problem: "sub"},
+		{name: "Subject_without_hyphens", registry: registryJSON(t, nil, []entry{with(alice, "sub", "7c9e6679742540de944be07fc1f90ae7")}), problem: "sub"},
+		{name: "Subject_with_another_character_for_a_hyphen", registry: registryJSON(t, nil, []entry{with(alice, "sub", "7c9e6679_7425-40de-944b-e07fc1f90ae7")}), problem: "sub"},
+		{name: "Subject_with_a_character_below_0", registry: registryJSON(t, nil, []entry{with(alice, "sub", "7c9e667/-7425-40de-944b-e07fc1f90ae7")}), problem: "sub"},
+		{name: "Subject_with_a_letter_after_f", registry: registryJSON(t, nil, []entry{with(alice, "sub", "7c9e667g-7425-40de-944b-e07fc1f90ae7")}), problem: "sub"},
+		{name: "duplicate_Subject", registry: registryJSON(t, nil, []entry{alice, with(bob, "sub", alice["sub"])}), problem: "is not unique"},
+		{name: "End_User_without_username", registry: registryJSON(t, nil, []entry{with(alice, "username", nil)}), problem: "username is required"},
+		{name: "duplicate_username", registry: registryJSON(t, nil, []entry{alice, with(bob, "username", "alice")}), problem: "username \"alice\" is not unique"},
+		{name: "End_User_without_password_hash", registry: registryJSON(t, nil, []entry{with(alice, "password_hash", nil)}), problem: "password_hash"},
+		{name: "unknown_claim", registry: registryJSON(t, nil, []entry{with(alice, "claims", map[string]any{"favorite_color": "blue"})}), problem: "favorite_color"},
+		{name: "claim_of_the_wrong_type", registry: registryJSON(t, nil, []entry{with(alice, "claims", map[string]any{"email_verified": "yes"})}), problem: "email_verified"},
+		{name: "Subject_among_claims", registry: registryJSON(t, nil, []entry{with(alice, "claims", map[string]any{"sub": "someone-else"})}), problem: "sub"},
+		{name: "bcrypt_hash", registry: withHash("$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"), problem: "password_hash"},
+		{name: "Argon2i_hash", registry: withHash("$argon2i$v=19$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
+		{name: "Argon2id_hash_of_version_16", registry: withHash("$argon2id$v=16$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
+		{name: "Argon2id_hash_without_version", registry: withHash("$argon2id$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
+		{name: "Argon2id_hash_with_too_little_memory", registry: withHash("$argon2id$v=19$m=7,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
+		{name: "Argon2id_hash_with_more_memory_than_RFC_9106_recommends", registry: withHash("$argon2id$v=19$m=2097153,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
+		{name: "Argon2id_hash_with_no_iterations", registry: withHash("$argon2id$v=19$m=64,t=0,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
+		{name: "Argon2id_hash_with_no_parallelism", registry: withHash("$argon2id$v=19$m=64,t=1,p=0$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
+		{name: "Argon2id_hash_with_parameters_out_of_order", registry: withHash("$argon2id$v=19$t=1,m=64,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
+		{name: "Argon2id_hash_with_a_leading_zero", registry: withHash("$argon2id$v=19$m=064,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
+		{name: "Argon2id_hash_with_an_extra_parameter", registry: withHash("$argon2id$v=19$m=64,t=1,p=1,keyid=AAAA$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
+		{name: "Argon2id_hash_with_a_short_salt", registry: withHash("$argon2id$v=19$m=64,t=1,p=1$cHVsc2E$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
+		{name: "Argon2id_hash_with_padded_base64", registry: withHash("$argon2id$v=19$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA==$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"), problem: "password_hash"},
+		{name: "Argon2id_hash_with_invalid_base64", registry: withHash("$argon2id$v=19$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$!!!!"), problem: "password_hash"},
+		{name: "Argon2id_hash_without_hash", registry: withHash("$argon2id$v=19$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA"), problem: "password_hash"},
+		{name: "plain_password", registry: withHash("correct horse"), problem: "password_hash"},
+		{name: "Resource_Server_without_identifier", registry: withIdentifier(nil), problem: "identifier is required"},
+		{name: "relative_identifier", registry: withIdentifier("/orders"), problem: "resource_servers[0]"},
+		{name: "identifier_with_fragment", registry: withIdentifier("https://api.example/orders#top"), problem: "fragment"},
+		{name: "identifier_with_empty_fragment", registry: withIdentifier("https://api.example/orders#"), problem: "fragment"},
+		{name: "identifier_not_a_URI", registry: withIdentifier("https://api.example/a b"), problem: "resource_servers[0]"},
+		{name: "https_identifier_without_host", registry: withIdentifier("https:///orders"), problem: "no host"},
+		{name: "duplicate_identifier", registry: registryWithResourceServers(t, []entry{ordersServer(), with(billingServer, "identifier", "https://api.example/orders")}, nil), problem: "identifier \"https://api.example/orders\" is not unique"},
+		{name: "misspelled_Resource_Server_member", registry: registryWithResourceServers(t, []entry{with(ordersServer(), "scope", []string{"orders:read"})}, nil), problem: "scope"},
+		{name: "identifier_that_is_the_issuer", registry: withIdentifier(loopbackIssuer), problem: "PULSAR_ISSUER"},
+		{name: "Resource_Server_without_scopes", registry: registryWithResourceServers(t, []entry{with(ordersServer(), "scopes", nil)}, nil), problem: "at least one scope"},
+		{name: "Resource_Server_with_empty_scopes", registry: registryWithResourceServers(t, []entry{with(ordersServer(), "scopes", []entry{})}, nil), problem: "at least one scope"},
+		{name: "scope_without_value", registry: withScope(entry{"description": "read your orders"}), problem: "scope is required"},
+		{name: "scope_without_description", registry: withScope(entry{"scope": "orders:read"}), problem: "description is required"},
+		{name: "scope_with_a_space", registry: withScope(entry{"scope": "orders read", "description": "read your orders"}), problem: "RFC 6749"},
+		{name: "scope_with_a_quotation_mark", registry: withScope(entry{"scope": `orders"read`, "description": "read your orders"}), problem: "RFC 6749"},
+		{name: "scope_with_a_backslash", registry: withScope(entry{"scope": `orders\read`, "description": "read your orders"}), problem: "RFC 6749"},
+		{name: "scope_starting_with_a_quotation_mark", registry: withScope(entry{"scope": `"orders`, "description": "read your orders"}), problem: "RFC 6749"},
+		{name: "scope_with_a_character_after_the_tilde", registry: withScope(entry{"scope": "orders\u007f", "description": "read your orders"}), problem: "RFC 6749"},
+		{name: "scope_openid", registry: withScope(entry{"scope": "openid", "description": "x"}), problem: "OpenID Connect"},
+		{name: "scope_profile", registry: withScope(entry{"scope": "profile", "description": "x"}), problem: "OpenID Connect"},
+		{name: "scope_email", registry: withScope(entry{"scope": "email", "description": "x"}), problem: "OpenID Connect"},
+		{name: "scope_address", registry: withScope(entry{"scope": "address", "description": "x"}), problem: "OpenID Connect"},
+		{name: "scope_phone", registry: withScope(entry{"scope": "phone", "description": "x"}), problem: "OpenID Connect"},
+		{name: "scope_offline_access", registry: withScope(entry{"scope": "offline_access", "description": "x"}), problem: "OpenID Connect"},
+		{name: "scope_listed_twice", registry: registryWithResourceServers(t, []entry{with(ordersServer(), "scopes", []entry{{"scope": "orders:read", "description": "a"}, {"scope": "orders:read", "description": "b"}})}, nil), problem: `scopes[1]: scope "orders:read" is listed twice`},
+		{name: "scope_of_another_Resource_Server", registry: registryWithResourceServers(t, []entry{ordersServer(), with(billingServer, "scopes", []entry{{"scope": "orders:read", "description": "x"}})}, nil), problem: "https://api.example/orders"},
+		{name: "client_naming_an_unknown_Resource_Server", registry: permitting("https://api.example/billing"), problem: "resource_servers[0]"},
+		{name: "client_naming_a_Resource_Server_twice", registry: permitting("https://api.example/orders", "https://api.example/orders"), problem: "resource_servers[1]"},
+		{name: "unknown_grant_type", registry: withGrantTypes("password"), problem: "grant_types[0]"},
+		{name: "grant_type_listed_twice", registry: withGrantTypes("authorization_code", "authorization_code"), problem: "grant_types[1]"},
+		{name: "empty_grant_types", registry: withGrantTypes([]string{}...), problem: "grant_types"},
+		{name: "authorization_code_alone", registry: withGrantTypes("authorization_code"), problem: "grant_types"},
+		{name: "refresh_token_alone", registry: withGrantTypes("refresh_token"), problem: "grant_types"},
+		{name: "scope_on_a_Client_of_the_code_flow", registry: registryWithResourceServers(t, []entry{ordersServer()}, []entry{with(with(secretClient(), "resource_servers", []string{"https://api.example/orders"}), "scope", "orders:read")}), problem: "scope is allowed only for client_credentials"},
+		{name: "machine_client_also_for_authorization_code", registry: withMachine("grant_types", []string{"client_credentials", "authorization_code"}), problem: "alone"},
+		{name: "machine_client_also_for_refresh_token", registry: withMachine("grant_types", []string{"refresh_token", "client_credentials"}), problem: "alone"},
+		{name: "public_machine_client", registry: registryWithResourceServers(t, []entry{ordersServer()}, []entry{with(with(machineClient(), "client_secret_hash", nil), "token_endpoint_auth_method", "none")}), problem: "confidential"},
+		{name: "machine_client_with_redirect_URIs", registry: withMachine("redirect_uris", []string{"https://rp.example/callback"}), problem: "redirect_uris is not allowed"},
+		{name: "machine_client_with_post_logout_redirect_URIs", registry: withMachine("post_logout_redirect_uris", []string{"https://rp.example/signed-out"}), problem: "post_logout_redirect_uris is not allowed"},
+		{name: "machine_client_whose_client_id_is_a_UUID", registry: withMachine("client_id", "7c9e6679-7425-40de-944b-e07fc1f90ae7"), problem: "is a UUID"},
+		{name: "machine_client_whose_client_id_is_an_uppercase_UUID", registry: withMachine("client_id", "7C9E6679-7425-40DE-944B-E07FC1F90AE7"), problem: "is a UUID"},
+		{name: "code_flow_client_whose_client_id_is_a_UUID", registry: registryJSON(t, []entry{with(secretClient(), "client_id", "7c9e6679-7425-40de-944b-e07fc1f90ae7")}, nil), problem: "is a UUID"},
+		{name: "public_client_whose_client_id_is_a_mixed_case_UUID", registry: registryJSON(t, []entry{with(publicClient, "client_id", "7c9e6679-7425-40DE-944b-e07fc1f90ae7")}, nil), problem: "is a UUID"},
+		{name: "machine_client_without_scope", registry: withMachine("scope", nil), problem: "scope is required"},
+		{name: "machine_client_with_empty_scope", registry: withMachine("scope", ""), problem: "scope is required"},
+		{name: "machine_client_with_a_scope_of_a_Resource_Server_not_listed", registry: withMachine("scope", "orders:read billing:read"), problem: `"billing:read"`},
+		{name: "machine_client_with_an_unknown_scope", registry: withMachine("scope", "orders:write"), problem: `"orders:write"`},
+		{name: "machine_client_with_openid", registry: withMachine("scope", "openid"), problem: `"openid"`},
+		{name: "machine_client_with_a_scope_listed_twice", registry: withMachine("scope", "orders:read orders:read"), problem: "listed twice"},
+		{name: "machine_client_with_scopes_separated_by_two_spaces", registry: withMachine("scope", "orders:read  orders:read"), problem: "single spaces"},
+		{name: "machine_client_with_a_leading_space", registry: withMachine("scope", " orders:read"), problem: "single spaces"},
+		{name: "machine_client_with_a_scope_that_is_not_a_scope_token", registry: withMachine("scope", `orders"read`), problem: "RFC 6749"},
+		{name: "machine_client_with_a_scope_starting_outside_scope_token", registry: withMachine("scope", `"orders:read`), problem: "RFC 6749"},
+		{name: "machine_client_without_Resource_Servers", registry: withMachine("resource_servers", nil), problem: `"orders:read"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -376,17 +376,13 @@ func TestRunRefusesRegistry(t *testing.T) {
 			if tt.registry != "" {
 				path = writeRegistry(t, tt.registry)
 			}
-			ctx, cancel := context.WithCancel(t.Context())
-			cancel() // As in TestRunRefusesInvalidConfig.
 			env := map[string]string{
-				"PULSAR_ADDR":         "127.0.0.1:0",
 				"PULSAR_ISSUER":       loopbackIssuer,
 				"PULSAR_DATABASE_URL": postgrestest.UnreachableURL(t),
 				"PULSAR_SECRET":       testSecret,
 				"PULSAR_REGISTRY":     path,
 			}
-			getenv := func(key string) string { return env[key] }
-			err := run(ctx, nil, getenv, io.Discard)
+			err := runCanceled(t, env)
 			if err == nil || !strings.Contains(err.Error(), "PULSAR_REGISTRY") || !strings.Contains(err.Error(), tt.problem) {
 				t.Errorf("run() = %v, want an error naming PULSAR_REGISTRY and %q", err, tt.problem)
 			}
@@ -398,16 +394,12 @@ func TestRunRefusesRegistry(t *testing.T) {
 func TestRunRequiresRegistry(t *testing.T) {
 	t.Parallel()
 
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel() // As in TestRunRefusesInvalidConfig.
 	env := map[string]string{
-		"PULSAR_ADDR":         "127.0.0.1:0",
 		"PULSAR_ISSUER":       loopbackIssuer,
 		"PULSAR_DATABASE_URL": postgrestest.UnreachableURL(t),
 		"PULSAR_SECRET":       testSecret,
 	}
-	getenv := func(key string) string { return env[key] }
-	err := run(ctx, nil, getenv, io.Discard)
+	err := runCanceled(t, env)
 	if err == nil || !strings.Contains(err.Error(), "PULSAR_REGISTRY") {
 		t.Errorf("run() = %v, want an error naming PULSAR_REGISTRY", err)
 	}

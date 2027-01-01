@@ -53,19 +53,19 @@ func TestParseClientSecretHash(t *testing.T) {
 		hash string
 		ok   bool
 	}{
-		{name: "SHA-256", hash: "sha256:" + digits, ok: true},
+		{name: "SHA_256", hash: "sha256:" + digits, ok: true},
 		{name: "Argon2id", hash: "$argon2id$v=19$m=64,t=1,p=1$cHVsc2FyLXRlc3Qtc2FsdA$uyPucYpBTL3QggLzn0NmC8SoC4Vzjt3c7gsjLiRHGWc"},
-		{name: "no algorithm", hash: digits},
-		{name: "algorithm in uppercase", hash: "SHA256:" + digits},
-		{name: "another algorithm", hash: "sha512:" + digits + digits},
-		{name: "digits in uppercase", hash: "sha256:" + strings.ToUpper(digits)},
-		{name: "a digit too few", hash: "sha256:" + digits[1:]},
-		{name: "a byte too few", hash: "sha256:" + digits[2:]},
-		{name: "a byte too many", hash: "sha256:" + digits + "00"},
-		{name: "no digits", hash: "sha256:"},
-		{name: "a character that is no digit", hash: "sha256:" + digits[1:] + "g"},
+		{name: "no_algorithm", hash: digits},
+		{name: "algorithm_in_uppercase", hash: "SHA256:" + digits},
+		{name: "another_algorithm", hash: "sha512:" + digits + digits},
+		{name: "digits_in_uppercase", hash: "sha256:" + strings.ToUpper(digits)},
+		{name: "a_digit_too_few", hash: "sha256:" + digits[1:]},
+		{name: "a_byte_too_few", hash: "sha256:" + digits[2:]},
+		{name: "a_byte_too_many", hash: "sha256:" + digits + "00"},
+		{name: "no_digits", hash: "sha256:"},
+		{name: "a_character_that_is_no_digit", hash: "sha256:" + digits[1:] + "g"},
 		{name: "base64", hash: "sha256:Pr0fwiO3qYxY7y/SwNG4xsCmyhNrEWaR9aV9MKo3Ef8="},
-		{name: "a line break after", hash: "sha256:" + digits + "\n"},
+		{name: "a_line_break_after", hash: "sha256:" + digits + "\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -100,14 +100,14 @@ func TestAuthenticateClientSecretForm(t *testing.T) {
 		{name: "generated", secret: generated, want: true},
 		{name: "chosen", secret: "correct horse battery staple"},
 		{name: "empty", secret: ""},
-		{name: "31 bytes", secret: generated[:42]},
-		{name: "33 bytes", secret: generated + "A"},
+		{name: "31_bytes", secret: generated[:42]},
+		{name: "33_bytes", secret: generated + "A"},
 		{name: "padded", secret: generated + "="},
-		{name: "standard base64", secret: "+/" + generated[2:]},
-		{name: "a space", secret: " " + generated[1:]},
-		{name: "a line break in place of a character", secret: "\n" + generated[1:]},
-		{name: "a line break besides", secret: generated + "\n"},
-		{name: "bits left over not 0", secret: generated[:42] + "B"},
+		{name: "standard_base64", secret: "+/" + generated[2:]},
+		{name: "a_space", secret: " " + generated[1:]},
+		{name: "a_line_break_in_place_of_a_character", secret: "\n" + generated[1:]},
+		{name: "a_line_break_besides", secret: generated + "\n"},
+		{name: "bits_left_over_not_0", secret: generated[:42] + "B"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

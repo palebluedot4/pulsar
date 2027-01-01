@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -104,17 +105,18 @@ func TestRunPublishesIssuer(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		name   string
 		issuer string
 		path   string
 	}{
-		{issuer: "https://op.example", path: "/.well-known/openid-configuration"},
-		{issuer: "https://op.example:8443/tenant", path: "/tenant/.well-known/openid-configuration"},
-		{issuer: "http://127.0.0.1:8080", path: "/.well-known/openid-configuration"},
-		{issuer: "http://[::1]", path: "/.well-known/openid-configuration"},
-		{issuer: "http://localhost", path: "/.well-known/openid-configuration"},
+		{name: "https", issuer: "https://op.example", path: "/.well-known/openid-configuration"},
+		{name: "https_with_port_and_path", issuer: "https://op.example:8443/tenant", path: "/tenant/.well-known/openid-configuration"},
+		{name: "http_on_127_0_0_1", issuer: "http://127.0.0.1:8080", path: "/.well-known/openid-configuration"},
+		{name: "http_on_IPv6_loopback", issuer: "http://[::1]", path: "/.well-known/openid-configuration"},
+		{name: "http_on_localhost", issuer: "http://localhost", path: "/.well-known/openid-configuration"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.issuer, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			p := start(t, map[string]string{
 				"PULSAR_ISSUER":       tt.issuer,
@@ -164,32 +166,32 @@ func TestRunRefusesInvalidConfig(t *testing.T) {
 		env     map[string]string
 		setting string // the setting the error must name
 	}{
-		{name: "missing issuer", env: map[string]string{}, setting: "PULSAR_ISSUER"},
-		{name: "relative issuer", env: map[string]string{"PULSAR_ISSUER": "/op"}, setting: "PULSAR_ISSUER"},
-		{name: "issuer without host", env: map[string]string{"PULSAR_ISSUER": "https:///op"}, setting: "PULSAR_ISSUER"},
-		{name: "http issuer", env: map[string]string{"PULSAR_ISSUER": "http://op.example"}, setting: "PULSAR_ISSUER"},
-		{name: "http issuer under localhost", env: map[string]string{"PULSAR_ISSUER": "http://localhost.op.example"}, setting: "PULSAR_ISSUER"},
-		{name: "http issuer on an address not loopback", env: map[string]string{"PULSAR_ISSUER": "http://192.0.2.1"}, setting: "PULSAR_ISSUER"},
-		{name: "other scheme", env: map[string]string{"PULSAR_ISSUER": "ftp://op.example"}, setting: "PULSAR_ISSUER"},
-		{name: "other scheme on a loopback host", env: map[string]string{"PULSAR_ISSUER": "ftp://127.0.0.1:2121"}, setting: "PULSAR_ISSUER"},
-		{name: "issuer with fragment", env: map[string]string{"PULSAR_ISSUER": "https://op.example#top"}, setting: "PULSAR_ISSUER"},
-		{name: "issuer with empty fragment", env: map[string]string{"PULSAR_ISSUER": "https://op.example#"}, setting: "PULSAR_ISSUER"},
-		{name: "issuer with query", env: map[string]string{"PULSAR_ISSUER": "https://op.example?tenant=a"}, setting: "PULSAR_ISSUER"},
-		{name: "issuer with empty query", env: map[string]string{"PULSAR_ISSUER": "https://op.example?"}, setting: "PULSAR_ISSUER"},
-		{name: "issuer with userinfo", env: map[string]string{"PULSAR_ISSUER": "https://user@op.example"}, setting: "PULSAR_ISSUER"},
-		{name: "issuer with empty port", env: map[string]string{"PULSAR_ISSUER": "https://op.example:"}, setting: "PULSAR_ISSUER"},
-		{name: "issuer with default https port", env: map[string]string{"PULSAR_ISSUER": "https://op.example:443"}, setting: "PULSAR_ISSUER"},
-		{name: "issuer with default http port", env: map[string]string{"PULSAR_ISSUER": "http://localhost:80"}, setting: "PULSAR_ISSUER"},
-		{name: "issuer with uppercase host", env: map[string]string{"PULSAR_ISSUER": "https://OP.example"}, setting: "PULSAR_ISSUER"},
-		{name: "issuer with dot segment", env: map[string]string{"PULSAR_ISSUER": "https://op.example/."}, setting: "PULSAR_ISSUER"},
-		{name: "issuer with encoded dot segment", env: map[string]string{"PULSAR_ISSUER": "https://op.example/%2e"}, setting: "PULSAR_ISSUER"},
-		{name: "issuer with dot-dot segment", env: map[string]string{"PULSAR_ISSUER": "https://op.example/a/../b"}, setting: "PULSAR_ISSUER"},
-		{name: "issuer with empty segment", env: map[string]string{"PULSAR_ISSUER": "https://op.example//tenant"}, setting: "PULSAR_ISSUER"},
-		{name: "issuer not in canonical form", env: map[string]string{"PULSAR_ISSUER": "HTTPS://op.example"}, setting: "PULSAR_ISSUER"},
-		{name: "issuer ending with slash", env: map[string]string{"PULSAR_ISSUER": "https://op.example/"}, setting: "PULSAR_ISSUER"},
-		{name: "issuer path ending with slash", env: map[string]string{"PULSAR_ISSUER": "https://op.example/tenant/"}, setting: "PULSAR_ISSUER"},
+		{name: "missing_issuer", env: map[string]string{}, setting: "PULSAR_ISSUER"},
+		{name: "relative_issuer", env: map[string]string{"PULSAR_ISSUER": "/op"}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_without_host", env: map[string]string{"PULSAR_ISSUER": "https:///op"}, setting: "PULSAR_ISSUER"},
+		{name: "http_issuer", env: map[string]string{"PULSAR_ISSUER": "http://op.example"}, setting: "PULSAR_ISSUER"},
+		{name: "http_issuer_under_localhost", env: map[string]string{"PULSAR_ISSUER": "http://localhost.op.example"}, setting: "PULSAR_ISSUER"},
+		{name: "http_issuer_on_an_address_not_loopback", env: map[string]string{"PULSAR_ISSUER": "http://192.0.2.1"}, setting: "PULSAR_ISSUER"},
+		{name: "other_scheme", env: map[string]string{"PULSAR_ISSUER": "ftp://op.example"}, setting: "PULSAR_ISSUER"},
+		{name: "other_scheme_on_a_loopback_host", env: map[string]string{"PULSAR_ISSUER": "ftp://127.0.0.1:2121"}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_with_fragment", env: map[string]string{"PULSAR_ISSUER": "https://op.example#top"}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_with_empty_fragment", env: map[string]string{"PULSAR_ISSUER": "https://op.example#"}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_with_query", env: map[string]string{"PULSAR_ISSUER": "https://op.example?tenant=a"}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_with_empty_query", env: map[string]string{"PULSAR_ISSUER": "https://op.example?"}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_with_userinfo", env: map[string]string{"PULSAR_ISSUER": "https://user@op.example"}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_with_empty_port", env: map[string]string{"PULSAR_ISSUER": "https://op.example:"}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_with_default_https_port", env: map[string]string{"PULSAR_ISSUER": "https://op.example:443"}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_with_default_http_port", env: map[string]string{"PULSAR_ISSUER": "http://localhost:80"}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_with_uppercase_host", env: map[string]string{"PULSAR_ISSUER": "https://OP.example"}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_with_dot_segment", env: map[string]string{"PULSAR_ISSUER": "https://op.example/."}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_with_encoded_dot_segment", env: map[string]string{"PULSAR_ISSUER": "https://op.example/%2e"}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_with_dot_dot_segment", env: map[string]string{"PULSAR_ISSUER": "https://op.example/a/../b"}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_with_empty_segment", env: map[string]string{"PULSAR_ISSUER": "https://op.example//tenant"}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_not_in_canonical_form", env: map[string]string{"PULSAR_ISSUER": "HTTPS://op.example"}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_ending_with_slash", env: map[string]string{"PULSAR_ISSUER": "https://op.example/"}, setting: "PULSAR_ISSUER"},
+		{name: "issuer_path_ending_with_slash", env: map[string]string{"PULSAR_ISSUER": "https://op.example/tenant/"}, setting: "PULSAR_ISSUER"},
 		{
-			name: "TLS with http issuer",
+			name: "TLS_with_http_issuer",
 			env: map[string]string{
 				"PULSAR_ISSUER":   "http://127.0.0.1",
 				"PULSAR_TLS_CERT": "cert.pem",
@@ -198,17 +200,17 @@ func TestRunRefusesInvalidConfig(t *testing.T) {
 			setting: "PULSAR_ISSUER",
 		},
 		{
-			name:    "certificate without key",
+			name:    "certificate_without_key",
 			env:     map[string]string{"PULSAR_ISSUER": "https://op.example", "PULSAR_TLS_CERT": "cert.pem"},
 			setting: "PULSAR_TLS_KEY",
 		},
 		{
-			name:    "key without certificate",
+			name:    "key_without_certificate",
 			env:     map[string]string{"PULSAR_ISSUER": "https://op.example", "PULSAR_TLS_KEY": "key.pem"},
 			setting: "PULSAR_TLS_CERT",
 		},
 		{
-			name: "unreadable certificate and key",
+			name: "unreadable_certificate_and_key",
 			env: map[string]string{
 				"PULSAR_ISSUER":   "https://op.example",
 				"PULSAR_TLS_CERT": "testdata/missing-cert.pem",
@@ -223,17 +225,11 @@ func TestRunRefusesInvalidConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			// The context is canceled from the start, so a configuration
-			// wrongly accepted makes run return at once instead of serving.
-			ctx, cancel := context.WithCancel(t.Context())
-			cancel()
 			env := maps.Clone(tt.env)
-			env["PULSAR_ADDR"] = "127.0.0.1:0"
 			env["PULSAR_DATABASE_URL"] = databaseURL
 			env["PULSAR_SECRET"] = testSecret
 			env["PULSAR_REGISTRY"] = testRegistry
-			getenv := func(key string) string { return env[key] }
-			err := run(ctx, nil, getenv, io.Discard)
+			err := runCanceled(t, env)
 			if err == nil || !strings.Contains(err.Error(), tt.setting) {
 				t.Errorf("run() = %v, want an error naming %s", err, tt.setting)
 			}
@@ -245,19 +241,18 @@ func TestRunDoesNotEchoIssuerPassword(t *testing.T) {
 	t.Parallel()
 
 	const password = "hunter2"
-	issuers := []string{
-		"https://user:" + password + "@op.example",
-		"https://user:" + password + "@op.example:abc", // fails to parse
-		"https://user:" + password + "@/tenant",        // has no host
+	tests := []struct {
+		name   string
+		issuer string
+	}{
+		{name: "userinfo", issuer: "https://user:" + password + "@op.example"},
+		{name: "fails_to_parse", issuer: "https://user:" + password + "@op.example:abc"},
+		{name: "no_host", issuer: "https://user:" + password + "@/tenant"},
 	}
-	for _, issuer := range issuers {
-		t.Run(issuer, func(t *testing.T) {
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			ctx, cancel := context.WithCancel(t.Context())
-			cancel() // As in TestRunRefusesInvalidConfig.
-			env := map[string]string{"PULSAR_ADDR": "127.0.0.1:0", "PULSAR_ISSUER": issuer}
-			getenv := func(key string) string { return env[key] }
-			err := run(ctx, nil, getenv, io.Discard)
+			err := runCanceled(t, map[string]string{"PULSAR_ISSUER": tt.issuer})
 			if err == nil || !strings.Contains(err.Error(), "PULSAR_ISSUER") || strings.Contains(err.Error(), password) {
 				t.Errorf("run() = %v, want an error naming PULSAR_ISSUER without the password", err)
 			}
@@ -282,8 +277,8 @@ func TestRunRefusesDatabaseURL(t *testing.T) {
 	}{
 		{name: "unset", databaseURL: ""},
 		{name: "malformed", databaseURL: "not a connection string"},
-		{name: "malformed, with a password", databaseURL: "postgres://pulsar:hunter2@localhost:notaport/pulsar"},
-		{name: "unreachable, with a password", databaseURL: unreachable.String()},
+		{name: "malformed_with_a_password", databaseURL: "postgres://pulsar:hunter2@localhost:notaport/pulsar"},
+		{name: "unreachable_with_a_password", databaseURL: unreachable.String()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -330,26 +325,22 @@ func TestRunRefusesSecret(t *testing.T) {
 		secret string
 	}{
 		{name: "unset", secret: ""},
-		{name: "not base64", secret: marker + "!not base64!"},
-		{name: "31 bytes", secret: std(secret(31, "x"))},
-		{name: "33 bytes", secret: std(secret(33, "x"))},
-		{name: "32 bytes, unpadded", secret: base64.RawStdEncoding.EncodeToString(secret(32, "x"))},
-		{name: "32 bytes, URL alphabet", secret: base64.URLEncoding.EncodeToString(secret(32, "\xff"))},
-		{name: "32 bytes, surrounded by spaces", secret: " " + std(secret(32, "x")) + " "},
+		{name: "not_base64", secret: marker + "!not base64!"},
+		{name: "31_bytes", secret: std(secret(31, "x"))},
+		{name: "33_bytes", secret: std(secret(33, "x"))},
+		{name: "32_bytes_unpadded", secret: base64.RawStdEncoding.EncodeToString(secret(32, "x"))},
+		{name: "32_bytes_URL_alphabet", secret: base64.URLEncoding.EncodeToString(secret(32, "\xff"))},
+		{name: "32_bytes_surrounded_by_spaces", secret: " " + std(secret(32, "x")) + " "},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			ctx, cancel := context.WithCancel(t.Context())
-			cancel() // As in TestRunRefusesInvalidConfig.
 			env := map[string]string{
-				"PULSAR_ADDR":         "127.0.0.1:0",
 				"PULSAR_ISSUER":       loopbackIssuer,
 				"PULSAR_DATABASE_URL": postgrestest.UnreachableURL(t),
 				"PULSAR_SECRET":       tt.secret,
 			}
-			getenv := func(key string) string { return env[key] }
-			err := run(ctx, nil, getenv, io.Discard)
+			err := runCanceled(t, env)
 			if err == nil || !strings.Contains(err.Error(), "PULSAR_SECRET") {
 				t.Fatalf("run() = %v, want an error naming PULSAR_SECRET", err)
 			}
@@ -463,7 +454,10 @@ func TestRunStoresPrivateKeyEncrypted(t *testing.T) {
 	env["PULSAR_SECRET"] = base64.StdEncoding.EncodeToString([]byte("another secret, of 32 bytes ...."))
 	p = start(t, env)
 	p.waitListening()
-	err = p.waitExit("signing keys loaded")
+	logged, err := p.waitExit()
+	if slices.Contains(logged, "signing keys loaded") {
+		t.Errorf("run() with another PULSAR_SECRET logged %q, want it to end with an error first", "signing keys loaded")
+	}
 	if err == nil || !strings.Contains(err.Error(), "PULSAR_SECRET") {
 		t.Errorf("run() with another PULSAR_SECRET = %v, want an error naming PULSAR_SECRET", err)
 	}
@@ -533,8 +527,8 @@ func TestRunConcurrentStartsGenerateOneKey(t *testing.T) {
 		name      string
 		isolation string // default_transaction_isolation, or "" for the server's
 	}{
-		{name: "default isolation"},
-		{name: "repeatable read", isolation: "repeatable read"},
+		{name: "default_isolation"},
+		{name: "repeatable_read", isolation: "repeatable read"},
 		{name: "serializable", isolation: "serializable"},
 	}
 	for _, tt := range tests {
@@ -797,6 +791,19 @@ func observe(t *testing.T, cancel context.CancelFunc, runPulsar func(stdout io.W
 	return p
 }
 
+// runCanceled returns the error of run with env and PULSAR_ADDR, a free
+// loopback port. Its context is canceled from the start, so that a
+// configuration wrongly accepted makes run return at once instead of serving.
+func runCanceled(t *testing.T, env map[string]string) error {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	env = maps.Clone(env)
+	env["PULSAR_ADDR"] = "127.0.0.1:0"
+	getenv := func(key string) string { return env[key] }
+	return run(ctx, nil, getenv, io.Discard)
+}
+
 // environment returns a getenv for env, completed by [withDefaults], and
 // nothing else.
 func environment(env map[string]string) func(string) string {
@@ -840,7 +847,7 @@ func (p *pulsar) waitFor(msg string) logLine {
 		select {
 		case b, ok := <-p.lines:
 			if !ok {
-				p.checkLogRead()
+				p.failOnLogReadError()
 				p.t.Fatalf("run() = %v before logging %q, want it to log %q", <-p.done, msg, msg)
 			}
 			var line logLine
@@ -877,28 +884,26 @@ func (p *pulsar) waitKeysLoaded() {
 	p.waitFor("signing keys loaded")
 }
 
-// waitExit waits for the instance to end on its own and returns run's
-// result. It fails the test if the instance logs forbidden first, or has
-// not ended within logWait.
-func (p *pulsar) waitExit(forbidden string) error {
+// waitExit waits for the instance to end on its own, and returns the messages
+// it logged and run's result. It fails the test if the instance has not ended
+// within logWait.
+func (p *pulsar) waitExit() (logged []string, err error) {
 	p.t.Helper()
 	timeout := time.After(logWait)
 	for {
 		select {
 		case b, ok := <-p.lines:
 			if !ok {
-				p.checkLogRead()
-				return <-p.done
+				p.failOnLogReadError()
+				return logged, <-p.done
 			}
 			var line logLine
 			if err := json.Unmarshal(b, &line); err != nil {
 				p.t.Fatalf("log line %q is not JSON: %v", b, err)
 			}
-			if line.Msg == forbidden {
-				p.t.Fatalf("run() logged %q, want it to end with an error first", forbidden)
-			}
+			logged = append(logged, line.Msg)
 		case <-timeout:
-			p.t.Fatalf("run() has not ended within %v", logWait)
+			p.t.Fatalf("run() has not ended within %v; it logged %q", logWait, logged)
 		}
 	}
 }
@@ -909,14 +914,14 @@ func (p *pulsar) stop() error {
 	p.cancel()
 	for range p.lines {
 	}
-	p.checkLogRead()
+	p.failOnLogReadError()
 	return <-p.done
 }
 
-// checkLogRead fails the test if reading the instance's log failed, as it
+// failOnLogReadError fails the test if reading the instance's log failed, as it
 // does for a line longer than a bufio.Scanner takes. It must be called only
 // once p.lines is closed.
-func (p *pulsar) checkLogRead() {
+func (p *pulsar) failOnLogReadError() {
 	p.t.Helper()
 	if p.logErr != nil {
 		p.t.Errorf("reading the log of run() failed: %v", p.logErr)
@@ -947,9 +952,9 @@ func status(t *testing.T, url string) int {
 	return resp.StatusCode
 }
 
-// discoveredIssuer fetches the discovery document at url and returns its
-// issuer.
-func discoveredIssuer(t *testing.T, client *http.Client, url string) string {
+// fetchJSON fetches url with client and decodes the JSON it answers with into
+// out.
+func fetchJSON(t *testing.T, client *http.Client, url string, out any) {
 	t.Helper()
 	resp := get(t, client, url)
 	defer func() {
@@ -960,12 +965,19 @@ func discoveredIssuer(t *testing.T, client *http.Client, url string) string {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET %s status = %d, want %d", url, resp.StatusCode, http.StatusOK)
 	}
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		t.Fatalf("GET %s: decode body: %v", url, err)
+	}
+}
+
+// discoveredIssuer fetches the discovery document at url and returns its
+// issuer.
+func discoveredIssuer(t *testing.T, client *http.Client, url string) string {
+	t.Helper()
 	var doc struct {
 		Issuer string `json:"issuer"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
-		t.Fatalf("GET %s: decode body: %v", url, err)
-	}
+	fetchJSON(t, client, url, &doc)
 	return doc.Issuer
 }
 
@@ -978,19 +990,8 @@ type jwkSet struct {
 // fetchJWKS fetches the JWK Set at url.
 func fetchJWKS(t *testing.T, url string) jwkSet {
 	t.Helper()
-	resp := get(t, http.DefaultClient, url)
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			t.Errorf("close body: %v", err)
-		}
-	}()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET %s status = %d, want %d", url, resp.StatusCode, http.StatusOK)
-	}
 	var set jwkSet
-	if err := json.NewDecoder(resp.Body).Decode(&set); err != nil {
-		t.Fatalf("GET %s: decode body: %v", url, err)
-	}
+	fetchJSON(t, http.DefaultClient, url, &set)
 	return set
 }
 
