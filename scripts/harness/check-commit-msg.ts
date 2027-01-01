@@ -4,8 +4,11 @@
 //
 //   check-commit-msg.ts <file>                  one message; the commit-msg
 //                                               hook in .githooks/ runs it
-//   check-commit-msg.ts --range <base> <head>   the commits after base, up to
-//                                               head; CI runs it
+//   check-commit-msg.ts --range <base> <head> [<opener> <default>]
+//                                               the commits after base, up to
+//                                               head; CI runs it, and names who
+//                                               opened the pull request, if it
+//                                               is one, and the default branch
 //
 // The rules are Conventional Commits 1.0.0 (https://www.conventionalcommits.org)
 // and the widths of Pro Git's commit guidelines: a header of at most 72
@@ -102,27 +105,44 @@ function git(...args: string[]): string {
   return stdout.trim();
 }
 
-/** Returns the messages of the commits after base, up to head, by commit. */
-function messages(base: string, head: string): Map<string, string> {
+function isBots(commit: string): boolean {
+  return bots.has(git("log", "-1", "--format=%an", commit));
+}
+
+/**
+ * Returns the messages of the commits after base, up to head, by commit. Leaves
+ * out a bot's, but whoever commits chooses the author's name: in a pull request
+ * it counts only if the bot opened it, which GitHub says. Leaves out what a pull
+ * request brings from the default branch too: nobody can reword that.
+ */
+function messages(
+  base: string,
+  head: string,
+  opener: string,
+  defaultBranch: string,
+): Map<string, string> {
+  const skipsBots = opener === "" || bots.has(opener);
   // On a new branch GitHub gives zeros for the base, and after a forced push a
   // commit that the clone lacks. Then only the newest commit is checked.
   const known =
     spawnSync("git", ["cat-file", "-e", `${base}^{commit}`]).status === 0;
   const range = known ? [`${base}..${head}`] : ["--max-count=1", head];
+  if (opener !== "" && defaultBranch !== "") range.push(`^${defaultBranch}`);
   const commits = git("rev-list", ...range)
     .split("\n")
     .filter((commit) => commit !== "")
-    .filter((commit) => !bots.has(git("log", "-1", "--format=%an", commit)));
+    .filter((commit) => !skipsBots || !isBots(commit));
   return new Map(
     commits.map((commit) => [commit, git("log", "-1", "--format=%B", commit)]),
   );
 }
 
 function main(args: readonly string[]): void {
-  const [mode = "", base = "", head = ""] = args;
+  const [mode = "", base = "", head = "", opener = "", defaultBranch = ""] =
+    args;
   const checked =
     mode === "--range"
-      ? messages(base, head)
+      ? messages(base, head, opener, defaultBranch)
       : new Map([["The commit message", readFileSync(mode, "utf8")]]);
   const { commitScopes } = readConfig();
   for (const [name, message] of checked) {
@@ -130,6 +150,10 @@ function main(args: readonly string[]): void {
     if (mode === "--range" && unfolded.test(message))
       found.push("Fold it in first: git rebase --interactive --autosquash.");
     if (found.length === 0) continue;
+    if (mode === "--range" && isBots(name))
+      found.push(
+        "A bot's commit is left out only in a pull request that the bot opened. Reword it, or squash it into one of yours.",
+      );
     process.exitCode = 1;
     console.error(`${name} was refused:\n- ${found.join("\n- ")}\n`);
   }

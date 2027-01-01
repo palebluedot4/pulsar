@@ -88,6 +88,12 @@ main() {
   [[ -n ${tree} ]] && echo "${result} ${tree}" >"${state_file}"
   [[ ${result} == pass ]] && exit 0
 
+  # Claude may not install a tool, so this asks for no fix.
+  [[ $(make installed 2>&1 || true) == *"make setup"* ]] \
+    && block "Nothing was checked: a pinned tool is missing, or is another version. Do not install it. Tell the user that this work is unchecked until they run: make setup
+
+${output}"
+
   # make's own line for each check that failed, then the end of the output,
   # which may hold only the last one's.
   block "make check failed. Fix the cause, or say why it cannot be fixed; this is reported once for this tree.

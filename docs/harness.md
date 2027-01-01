@@ -43,21 +43,28 @@ history of each control, is in
 
 ### Sandbox, in `.claude/settings.json`
 
-- **Why:** A command that writes or reaches further than its task. `bin/`,
-  `node_modules/` and `.githooks/` are read-only in it, because the hooks run
-  programs from there outside it. Anthropic advises a sandbox
+- **Why:** A command that writes or reaches further than its task. Anthropic advises
+  a sandbox
 - **Proof:** Seen on 2027-01-01: a command that deleted a file in `.claude/hooks/` was
   refused, `gh` could not reach GitHub's API, and the gate's tests reached a PostgreSQL
   on `localhost`. With earlier settings it kept a command from Docker's socket (seen
   2026-11-06)
+- **Read-only in it,** because hooks run code from there, in the directory that the
+  session started in: `.claude/hooks/`, `.githooks/`, `scripts/harness/`, `bin/` and
+  `node_modules/`. Also the configuration that can name a plugin: `.prettierrc.yaml`.
+  Claude Code itself adds `.claude/settings.json` and `.claude/skills/`
 - **Misses:** File tools, hooks, `git push` and some `gh` commands run outside it. The
   largest gap is the Stop hook: it runs `make check`, and with it any test or script
   that Claude wrote, with the user's own rights. Seen on 2026-11-05, when that hook
-  downloaded a file that the sandbox could not reach
+  downloaded a file that the sandbox could not reach. Smaller ones are a file of this
+  project that the configuration above names, such as a plugin, and a push from a linked
+  worktree, which runs its `.githooks/`
 - **Needs:** macOS, or Linux or WSL2 with `bubblewrap` and `socat`: Claude Code does
   not start here without it. The user runs what needs the network or Docker:
   `make setup`, `make template-update`, `make govulncheck`, `make db`,
-  `make conformance` and `make examples`
+  `make conformance` and `make examples`. The user also runs any Git command that
+  changes a file that is read-only there, such as a switch to a branch with another
+  version of it
 
 ### Shared tools in worktrees, in `.claude/settings.json`
 
@@ -174,7 +181,11 @@ history of each control, is in
 - **Why:** A mistake found only at the gate, long after the edit that made it.
   Anthropic advises a hook for what must happen every time
 - **Proof:** The template's tests. `make harness-check` runs it once here
-- **Misses:** A file written by a shell command, which the gate then catches
+- **Misses:** A file written by a shell command, which the gate then catches. What
+  only the gate applies: options for Prettier anywhere but in `.prettierrc.yaml` at the
+  root, and markdownlint's configuration in JavaScript. In a linked worktree it uses
+  the tools and options of the directory that the session started in, without those
+  for some paths
 
 ### Stop hook, `.claude/hooks/stop-check.sh`
 

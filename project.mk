@@ -16,10 +16,6 @@ TOOL := go tool -modfile=tools/go.mod
 
 GO_MOD_VERSION := $(shell awk '$$1 == "go" { print $$2 }' go.mod)
 
-# govulncheck checks the standard library of the Go release it runs with, so on
-# a machine with a newer Go it would pass what the repository still builds with.
-GOVULNCHECK := GOTOOLCHAIN=go$(GO_MOD_VERSION) $(GOVULNCHECK)
-
 tools: tools-download
 
 .PHONY: tools-download

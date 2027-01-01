@@ -19,7 +19,12 @@ SHELL_FILES := $(ON_FILES) '*.sh' '.githooks/*'
 # A colon makes markdownlint take a name as it is, not as a pattern.
 MARKDOWNLINT := $(ON_FILES) --prefix=: '*.md' -- node_modules/.bin/markdownlint-cli2 --no-globs
 GOLANGCI_LINT := bin/golangci-lint
-GOVULNCHECK := go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
+# It checks the standard library of the Go that it finds, so that has to be the
+# release in go.mod. A line without one, such as `go 1.27`, leaves the installed Go.
+# With +auto, Go takes the `go` line where that is newer than the `toolchain` line.
+# Only the run gets it, since govulncheck itself can need a newer one to build.
+GO_RELEASE = $(shell awk '$$1 == "go" { v = "go" $$2 } $$1 == "toolchain" { v = $$2 } END { if (v ~ /^go[0-9]+\.[0-9]+\.[0-9]+$$/) print v }' go.mod)
+GOVULNCHECK = go run $(if $(GO_RELEASE),-exec 'env GOTOOLCHAIN=$(GO_RELEASE)+auto') golang.org/x/vuln/cmd/govulncheck@v1.11.0
 SQLC := bin/sqlc
 
 # The PostgreSQL for the tests, unless the variable names another one.
