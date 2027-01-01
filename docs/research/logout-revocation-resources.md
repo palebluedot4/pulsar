@@ -1,3 +1,12 @@
+---
+checked: 2026-12-23
+decides:
+  - internal/oidc/logout.go
+  - internal/oidc/revocation.go
+  - internal/oidc/formpost.go
+  - internal/registry/registry.go
+---
+
 # Form Post, RP-Initiated Logout, token revocation and Resource Indicators
 
 Surveyed 2026-11-09 for #69, the specification of form_post, RP-Initiated

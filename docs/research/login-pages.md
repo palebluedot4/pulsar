@@ -1,3 +1,10 @@
+---
+checked: 2026-12-23
+decides:
+  - internal/login/login.go
+  - internal/login/consent.go
+---
+
 # The End-User's pages: accessibility, forms, consent and errors
 
 Surveyed 2026-12-23. It asks whether the pages pulsar shows an End-User
@@ -24,7 +31,7 @@ providers were read in source: Keycloak 26.8.4, Ory's reference login and
 consent app v26.2.0, Zitadel v4.23.2, Dex v2.46.1, Authelia v4.39.28 and
 authentik version/2026.11.1. Anything not confirmed is marked **UNVERIFIED**.
 
-WCAG and ASVS are not among the authorities `AGENTS.md` lists. They are used
+WCAG and ASVS are not among the specifications in scope. They are used
 as the most precise checklists there are, not as requirements pulsar has
 accepted.
 
@@ -157,7 +164,7 @@ It is different where Clients register themselves. The Model Context
 Protocol, for Client ID Metadata Documents, says servers "MUST clearly
 display the redirect URI hostname during authorization"
 ([2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations#localhost-redirect-uri-risks)).
-`AGENTS.md` leaves those out; adding them would bring this duty.
+`docs/scope.md` leaves those out; adding them would bring this duty.
 
 ## Error pages and messages
 

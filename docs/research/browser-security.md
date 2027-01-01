@@ -1,3 +1,10 @@
+---
+checked: 2026-12-23
+decides:
+  - internal/server/server.go
+  - internal/login/login.go
+---
+
 # Browser security: the pages, their headers and the Login Session
 
 Surveyed 2026-12-23. It asks whether the pages pulsar serves (login, consent,
@@ -15,8 +22,8 @@ The code was read at commit `452d652`. The guidance is RFC 9700, OWASP ASVS
 26.8.4, Authelia v4.39.28, Dex v2.46.1 and Zitadel v4.23.2.
 
 How much each source binds differs. RFC 9700 is pulsar's security baseline,
-and nothing found broke a MUST of it. ASVS is not among the authorities
-`AGENTS.md` lists; it is the most precise checklist for a web application, and
+and nothing found broke a MUST of it. ASVS is not among the
+specifications in scope; it is the most precise checklist for a web application, and
 its levels say how far to go: L1 is the minimum, L3 the most. NIST's document
 binds United States federal services.
 
@@ -37,8 +44,9 @@ the End-User in again. A test written for this survey showed it.
 
 Since #122 only a login inserts a Login Session. Any other request updates the
 one it read, and if no row changes, the request is answered, or started again,
-as from a browser that is signed out. `TestLoginSessionEndsDuringRequest` in
-`internal/server/` ends a Login Session while each of six requests uses it.
+as from a browser that is signed out. The
+`TestLoginSessionEndsDuring…` tests in `internal/server/` end a Login Session
+while each of six requests uses it.
 
 ## The headers
 
@@ -171,7 +179,7 @@ that the number of concurrent sessions be too; `docs/behavior.md` does since
 - **A button that shows the password.** NIST §3.1.1.2 says verifiers "SHOULD
   offer" it; it needs a script on a page whose policy allows none.
 - **Screens where users and administrators see and end sessions** (7.4.5,
-  7.5.2, L2). `AGENTS.md` rules out an admin UI.
+  7.5.2, L2). `docs/scope.md` rules out an admin UI.
 
 **What would change this:** a real deployment, which would settle who sends
 HSTS; CSP deciding that `form-action` ignores redirects; or adopting ASVS as an

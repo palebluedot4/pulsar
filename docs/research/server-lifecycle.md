@@ -1,3 +1,10 @@
+---
+checked: 2026-12-23
+decides:
+  - cmd/pulsar/main.go
+  - docs/operations.md
+---
+
 # Server lifecycle: starting and stopping pulsar
 
 Surveyed 2026-12-23. It asks how `run` in `cmd/pulsar/main.go` should start

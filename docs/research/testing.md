@@ -1,3 +1,12 @@
+---
+checked: 2026-12-23
+look_by: 2027-07-01
+decides:
+  - AGENTS.md
+  - project.mk
+watches: go
+---
+
 # Testing: the mix, its determinism, and what it does not show
 
 Surveyed 2026-12-23. It asked whether pulsar's tests are what current
@@ -25,7 +34,7 @@ connections. Anything not confirmed is marked **UNVERIFIED**.
   real PostgreSQL, with a database for each test and no mock of it, and
   `make conformance` and `make examples` go over the wire. More unit tests
   would repeat what the handler tests show.
-- **`synctest` with real connections, `-race -count=1`, no retries**, and
+- **`synctest` with real connections, `-race -shuffle=on`, no retries**, and
   `repocheck` for traceability.
 - **Database failures in `internal/login` are tested** (#122), and mutation
   testing covers `internal/login` and `internal/guessing` too (#125).
@@ -94,12 +103,15 @@ tests want, and the hazards met so far are written down where they apply
 (`postgrestest.ResolveHost`). A fake database would lose more.
 
 **`-count=1`** is right, and is Go's "idiomatic way to disable test caching
-explicitly" (`go help test`): the cache cannot see a change in PostgreSQL.
+explicitly" (`go help test`): the cache cannot see a change in PostgreSQL. Since
+January 2027 `make test` passes `-shuffle=on` instead, which also disables it, as it is
+not among the flags that `go help test` lists as cacheable.
 
 **`-shuffle`** is off by default. None of the four Go projects turns it on in
 the files read, and six shuffled passes of pulsar's suite succeeded. With a
 database for each test and `t.Parallel` nearly everywhere it can find little.
-The survey suggested it as optional; `make test` does not pass it.
+The survey suggested it as optional; `make test` passes it since January 2027, as the
+template does.
 
 **The race detector** "only finds races that happen at runtime"
 ([article](https://go.dev/doc/articles/race_detector)). It finds unsynchronized

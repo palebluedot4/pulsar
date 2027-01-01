@@ -1,3 +1,12 @@
+---
+checked: 2026-12-23
+decides:
+  - docs/adr/0004-postgresql-is-the-only-shared-state.md
+  - internal/postgres/migrations/00001_schema.sql
+  - docs/operations.md
+watches: postgres, pgx
+---
+
 # PostgreSQL: concurrency, schema and versions
 
 Surveyed 2026-12-23. It asks whether pulsar uses PostgreSQL as current
@@ -276,7 +285,9 @@ majors of the last five years and names 14 to 18 for its tests. What Keycloak,
 Hydra, Zitadel, Dex and Authelia support was not established.
 
 #121 chose one major, 18, in CI and the Compose stacks; `docs/operations.md`
-says so, and `docs/harness.md` (Versions) why not 19. The survey had
+says so. It did not choose 19, which had had only its first release and which pgx
+v5.13.0 did not name for its tests. pgx v5.14.0 added 19, so only the first reason
+still holds. The survey had
 recommended every major PostgreSQL supports, testing the oldest and the newest,
 or one major if two CI runs were not worth it. From reading its SQL at the
 survey, nothing in it needed a version newer than 10, where identity columns

@@ -1,3 +1,9 @@
+---
+checked: 2026-12-23
+decides:
+  - docs/operations.md
+---
+
 # Replacing PULSAR_SECRET
 
 Surveyed 2026-12-23. It asks what happens when `PULSAR_SECRET` must be

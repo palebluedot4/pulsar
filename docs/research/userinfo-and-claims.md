@@ -1,3 +1,10 @@
+---
+checked: 2026-11-06
+decides:
+  - internal/oidc/userinfo.go
+  - internal/oidc/claims.go
+---
+
 # UserInfo and the claims parameter: what other providers do
 
 Surveyed 2026-11-06, after #21, to check four of its decisions against other
@@ -15,6 +22,11 @@ CORS behavior was observed by sending unauthenticated requests from an
 unregistered origin. The OpenID conformance suite was read at `release-v5.3.6`,
 under `src/main/java/net/openid/conformance/`. Anything not confirmed is marked
 **UNVERIFIED**.
+
+The answer: none of the four decisions changed. Consent to a claim is Consent to the
+scope that requests it; a requested `sub` value is handled like `id_token_hint`;
+UserInfo and the token endpoint answer cross-origin requests from the origins of the
+Client's redirect URIs; and a code redeemed twice revokes the tokens issued from it.
 
 ## Consent to a claim requested through the claims parameter
 

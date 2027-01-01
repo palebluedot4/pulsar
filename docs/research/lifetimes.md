@@ -1,3 +1,9 @@
+---
+checked: 2026-12-23
+decides:
+  - docs/behavior.md
+---
+
 # Lifetimes: what pulsar's are, and the reason for each
 
 Surveyed 2026-12-23. It asks whether the lifetimes pulsar gives what it issues
@@ -146,7 +152,7 @@ provide a mechanism for the End-User to revoke Access Tokens and Refresh Tokens
 granted to a Client." ASVS 10.7.3 (L2) wants the user able to "review, modify,
 and revoke consents", and 10.4.9 (L2) to revoke refresh tokens in the server's
 own interface. A page for it would be an account console, close to the admin UI
-that `AGENTS.md` rules out, so pulsar departs from the SHOULD until a consumer
+that `docs/scope.md` rules out, so pulsar departs from the SHOULD until a consumer
 needs one.
 
 What limits the harm is what a Consent does. It only spares a signed-in

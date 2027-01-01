@@ -1,3 +1,11 @@
+---
+checked: 2026-12-23
+decides:
+  - internal/securitylog/securitylog.go
+  - docs/operations.md
+  - docs/scope.md
+---
+
 # Logging: what pulsar records, and what an OpenID Provider should
 
 Surveyed 2026-12-23. It asks what pulsar logs, whether that is safe, which
@@ -64,7 +72,7 @@ All of these are L2; the chapter has no L1 requirement.
 | 16.4.1 encoding against log injection                                | Met: `JSONHandler` escapes what it writes                 |
 | 16.4.2, 16.4.3 protecting logs and sending them elsewhere            | The operator's                                            |
 
-ASVS is not among the authorities `AGENTS.md` lists, so an unmet requirement
+ASVS is not among the specifications in scope, so an unmet requirement
 here is a gap against good practice, not against pulsar's own rules.
 
 OWASP's

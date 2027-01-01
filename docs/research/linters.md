@@ -1,10 +1,24 @@
+---
+checked: 2026-12-23
+look_by: 2027-07-01
+decides:
+  - .golangci.yml
+watches: golangci-lint
+---
+
 # Go linters in golangci-lint configurations
+
+**Changed in January 2027.** `.golangci.yml` now comes from the template
+[nebula](https://github.com/palebluedot4/nebula/tree/main/docs/research),
+which chose its linters by its own survey, `go-style.md`. Seven that this survey had kept
+and the template leaves out were added back: `contextcheck`, `errchkjson`, `exhaustive`,
+`exptostd`, `gosec`, `reassign` and `sloglint`. The preset stayed.
 
 Surveyed 2026-12-03; rechecked 2026-12-23. It asks whether pulsar's
 `.golangci.yml` enables what is widely endorsed and leaves off what is widely
 not. The configuration had been chosen from Go's style documents and never
 compared with what other Go projects enable. It is compared here with those
-of 30 projects, and with the authorities in AGENTS.md's order: the Go spec,
+of 30 projects, and with the authorities in the order pulsar then used: the Go spec,
 `gofmt`, `go vet` and `go fix`; Effective Go; Go Code Review Comments; Go Test
 Comments; then the Google Go Style Guide. "Majority" means more than half of
 the 30.
@@ -102,7 +116,7 @@ The settings stayed too: `depguard` and `forbidigo` carry Go Test Comments;
 `misspell` `locale: US` carries AGENTS.md's American English; `nolintlint`'s
 `require-explanation` and `require-specific` keep a reason at every
 directive; `sloglint`'s `no-global: all` and `context: scope` and
-`goimports`' `local-prefixes` have no majority or authority against them.
+`goimports`' `local-prefixes`, which the template leaves out, have no majority or authority against them.
 
 ## What was changed
 
@@ -158,7 +172,7 @@ settings.
 | `testpackage`      | Tests in a `_test` package                  | Google Decisions, Test package: "Tests may be defined in the same package as the code being tested"                                                                                            |       0 |            29 |
 | `prealloc`         | Preallocated slices                         | Google Best Practices, Size hints: "Most code does not need a size hint or preallocation"                                                                                                      |       5 |            12 |
 | `tagliatelle`      | One case for struct tags (camel by default) | The specifications in scope fix the wire names, such as `access_token` (RFC 6749 §5.1)                                                                                                         |       1 |            85 |
-| `godox`            | No `TODO` comments                          | AGENTS.md asks for `TODO(#n)`, not for none                                                                                                                                                    |       2 |             0 |
+| `godox`            | No `TODO` comments                          | `repocheck` asks for `TODO(#n)`, not for none                                                                                                                                                  |       2 |             0 |
 
 Sources: [Code Review Comments](https://go.dev/wiki/CodeReviewComments),
 [Effective Go](https://go.dev/doc/effective_go),

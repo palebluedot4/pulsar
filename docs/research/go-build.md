@@ -1,3 +1,12 @@
+---
+checked: 2026-12-23
+look_by: 2027-07-01
+decides:
+  - Dockerfile
+  - cmd/pulsar/main.go
+watches: go
+---
+
 # Go build flags: what projects ship with, and what pulsar needs
 
 Surveyed 2026-12-03; rechecked 2026-12-23. It asks how well-known Go projects
@@ -11,8 +20,8 @@ The answer, decided by the maintainer on 2026-12-04, is the practice most of
 these projects share. The build line is
 `CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /pulsar ./cmd/pulsar`,
 where `VERSION` is `git describe --tags --always --dirty`; pulsar logs the
-version when it starts listening and prints it with `pulsar version`. The
-Makefile's `build` is unchanged: it is a compile check that writes no binary.
+version when it starts listening and prints it with `pulsar version`. Since
+January 2027 the Makefile's `build` writes the binary to `dist/`, without a version.
 
 It came with pulsar's first tag, `v0.1.0`. Under Semantic Versioning, 1.0.0 is
 for software "being used in production" or with "a stable API on which users
@@ -134,7 +143,7 @@ to remove.
   ([govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck),
   v1.10.0). Measured on a probe that calls no vulnerable function: the
   unstripped and `-w` binaries reported none, the `-s -w` binary one.
-  `make vulncheck` scans source, not a binary, so this matters only to a
+  `make govulncheck` scans source, not a binary, so this matters only to a
   scanner run on the image.
 - **Debuggers need DWARF** ([Debugging Go Code with GDB](https://go.dev/doc/gdb)),
   and Grafana keeps it for eBPF probes, as quoted above.

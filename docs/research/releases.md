@@ -1,3 +1,10 @@
+---
+checked: 2026-12-23
+decides:
+  - docs/scope.md
+  - docs/harness.md
+---
+
 # Releases: versions, tags and what a release workflow would need
 
 Surveyed 2026-12-23, when pulsar had one tag, `v0.1.0`, and no GitHub Release.
@@ -11,7 +18,8 @@ stamp are in [`go-build.md`](go-build.md), and the image itself in
 **What was carried out**, on 2026-12-24 (#133): recommendations 1 to 4 below.
 `v0.1.0` was kept, and later versions have tags of their own. A ruleset now
 protects `v*` tags (`docs/harness.md`), and release immutability was turned on
-before the first GitHub Release. `ci.yml`'s checkout is unchanged, and there
+before the first GitHub Release. The checkout that builds the images, now in
+`integration.yml`, is unchanged, and there
 is no release workflow. Recommendation 5 still waits for a consumer. The rest
 of this survey describes 2026-12-23.
 
@@ -84,7 +92,7 @@ Two smaller facts about pulsar's tags:
 ## `git describe` in CI
 
 `make conformance` and `make examples` stamp their images with
-`git describe --tags --always --dirty`. `ci.yml` runs on pushes to `main` and
+`git describe --tags --always --dirty`. `integration.yml` runs on pushes to `main` and
 on pull requests, with `actions/checkout` at its defaults: one commit, no
 tags. Its fetches were reproduced from the action's source
 ([`ref-helper.ts`](https://github.com/actions/checkout/blob/v7.0.1/src/ref-helper.ts))
@@ -93,13 +101,13 @@ after an annotated `v0.2.0`:
 
 | Checkout                                        | `git describe --tags --always` |
 | ----------------------------------------------- | ------------------------------ |
-| Branch, defaults (what `ci.yml` does)           | `9327ec2`                      |
+| Branch, defaults (what `integration.yml` does)  | `9327ec2`                      |
 | Branch, `fetch-tags: true`, depth 1             | `9327ec2`                      |
 | Branch, `fetch-depth: 0`                        | `v0.2.0-1-g9327ec2`            |
 | Workflow triggered by pushing the tag, defaults | `v0.2.0`                       |
 
 - In CI today the version is the bare commit. That is accurate, it is what
-  the Makefile's comment says, and those images are thrown away.
+  the comment in `project.mk` says, and those images are thrown away.
 - `fetch-tags` alone does not help on a branch: with one commit of history,
   Git cannot see that the tag is an ancestor. Only `fetch-depth: 0` does.
 - A workflow triggered by a tag needs neither. Since `v6.0.2` the action
@@ -184,7 +192,7 @@ blocks force pushes, with no bypass. It takes a minute, has no upkeep, and
 makes the first recommendation hold against a mistake, or a stolen token that
 cannot change the repository's settings.
 
-**3. Leave `ci.yml`'s checkout as it is.** The commit is the more useful name
+**3. Leave `integration.yml`'s checkout as it is.** The commit is the more useful name
 for an image built from an untagged commit.
 
 **4. Add no release workflow now.** Nobody would pull the image, pulsar must

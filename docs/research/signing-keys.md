@@ -1,3 +1,10 @@
+---
+checked: 2026-12-23
+decides:
+  - docs/adr/0003-signing-keys-generated-and-stored-encrypted.md
+  - internal/signing/signing.go
+---
+
 # Signing keys: how OpenID Providers source, store and rotate them
 
 Surveyed 2026-11-05, rechecked 2026-12-23, from source code and official
@@ -9,6 +16,11 @@ providers keep the private key, what generates it and what rotates it;
 decision. Which algorithms to sign with, post-quantum ones included, is in
 [signing algorithms](signing-algorithms.md). Anything not confirmed is marked
 **UNVERIFIED**.
+
+The answer: pulsar generates its keys, seals them with AES-256-GCM in its own database
+and rotates them by a command, as most providers do. Keys loaded from files were
+rejected, since pulsar would then have to distribute and rotate those files across
+replicas. The reasons are under [Conclusion](#conclusion).
 
 ## What providers do
 
