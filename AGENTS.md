@@ -53,6 +53,8 @@ What the tree does not say by itself:
   before you add a feature, an endpoint or a setting, or propose one.
 - `docs/adr/` holds decisions, `docs/research/` the dated surveys they cite, and
   `GLOSSARY.md` the terms. `docs/agents/domain.md` says how to use them.
+- `.claude/skills/right-sizing/` is the one skill written here; `evals/` says how it
+  is measured.
 
 ## Requirements and tests
 

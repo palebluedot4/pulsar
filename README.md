@@ -38,8 +38,8 @@ proves.
   API, a command-line app and a worker that use `golang.org/x/oauth2`,
   `go-oidc` and `go-jose` against pulsar over the network, in CI.
 - **Evals.** The one skill written here,
-  [right-sizing](plugins/right-sizing/README.md), was evaluated before it
-  was adopted; [its results](plugins/right-sizing/evals/results.md) record
+  [right-sizing](.claude/skills/right-sizing/SKILL.md), was evaluated before it
+  was adopted; [its results](.claude/skills/right-sizing/evals/results.md) record
   what it changed.
 
 ## Quickstart

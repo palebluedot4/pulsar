@@ -1,4 +1,18 @@
+---
+checked: 2026-12-23
+look_by: 2027-04-01
+decides:
+  - evals/README.md
+  - docs/harness.md
+watches: claude-code
+---
+
 # Evals: which harness controls to measure, and how
+
+**Changed in January 2027.** The judge is now another model than the one tested, and the
+skill and its cases are in `.claude/skills/`. The pull request's "Reviews" section gave
+way to the report that the skill `review-change` asks for. `docs/harness.md` now says
+what proves each control instead of naming a kind of evidence.
 
 Surveyed 2026-11-09 for #3, #4 and #5 and for the evidence `docs/harness.md`
 names beside each control; rechecked 2026-12-23. It answers three questions.
@@ -22,14 +36,13 @@ measured again. In particular:
 - **Skills and subagents written here are evaluated**, as `right-sizing` is
   (`evals/README.md`). #3 closed without an ablation runner: `AGENTS.md`,
   hooks and gates are not ablated, and other evidence is cited for each.
-- **Each control names its kind of evidence** in `docs/harness.md`: tests,
-  an incident or a review finding, vendor practice, or the maintainer's
-  decision.
+- **Each control names what proves that it works** in `docs/harness.md`, or
+  says that nothing does.
 - **The three reviews are not replayed on past pull requests** to see what
   each adds. That would be 180 reviews and the maintainer's labeling, more
   than a reference implementation warrants.
-- **Each pull request's description has a "Reviews" section** instead (#4):
-  what each review found, fixed and left unchanged.
+- **The report of a review says what it found, fixed and left unchanged**
+  instead (#4), as the skill `review-change` asks.
 - **Mutation testing is a measurement, not a gate** (#5).
 
 ## What gets evaluated, and what is justified otherwise
@@ -174,8 +187,8 @@ installs (UNVERIFIED absence).
 ### What this shows
 
 - **Production signals carry most of the weight**: a share of comments acted
-  on, a share of PRs commented on, reactions, or incorrect markings. A
-  "Reviews" section keeps the same kind of record.
+  on, a share of PRs commented on, reactions, or incorrect markings. The
+  report of `review-change` keeps the same kind of record.
 - **Benchmarks are built from real bugs, not seeded ones.** No vendor source
   found measures a reviewer on seeded bugs (UNVERIFIED absence).
 - **An acted-on rate is not a value measure on its own.** Anthropic: "A
@@ -271,9 +284,10 @@ recorded per package, not a gate. It is also a deterministic measure of what
 
 The method follows current guidance: paired runs with and without the skill,
 three runs per arm, prompts where the skill must not fire, pinned agent and
-judge models, and a result that names commits, versions and models. The
-results are in
-[results.md](../../plugins/right-sizing/evals/results.md). For reading and
+judge models, and a result that names hashes, versions and models. The
+latest is in
+[results.md](../../.claude/skills/right-sizing/evals/results.md), in the form that the
+template's survey `eval-records.md` recommends. For reading and
 repeating them:
 
 - **Rerun when** the skill changes or the model does, the two occasions the
@@ -291,6 +305,6 @@ repeating them:
 ## What would change this
 
 - A control's value is disputed and its named evidence cannot settle it
-  (`AGENTS.md`, "Deliberately not doing").
+  (`docs/harness.md`, "Left out, until").
 - A published method, or a tool, that measures what each review in a stack
   adds, at a cost a repository of this size can bear.
