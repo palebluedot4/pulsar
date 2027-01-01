@@ -1,7 +1,7 @@
 # The review bundled with Claude Code, on a pull request when it opens or
-# becomes ready: the command AGENTS.md has run locally until then, posting its
-# findings as inline comments. A push does not run it again; the repeated
-# rounds stay local, where they cost no API credit.
+# becomes ready, posting its findings as inline comments. A push does not run it
+# again. Until then the review-change skill runs it locally, and its repeated
+# rounds stay local after that too, where they cost no API credit.
 #
 # Off until there is a budget for it: #1, closed as not planned until then,
 # sets the repository variable AGENT_CI_ENABLED. It has never run, so all of

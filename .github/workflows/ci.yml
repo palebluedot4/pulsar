@@ -1,3 +1,5 @@
+# From the template; changes belong there. A job of this project's own goes in
+# another file.
 name: CI
 
 on:
@@ -5,114 +7,56 @@ on:
     branches: [main]
   pull_request:
 
-permissions:
-  contents: read
+permissions: {}
 
+# A new push to a pull request replaces its older run. Each commit on main has
+# a group of its own, so none is canceled or left unchecked.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
-    name: make verify
+  check:
+    name: check
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    # The real PostgreSQL the tests need, of the one major version pulsar
-    # supports (docs/operations.md), and the same image as the Compose
-    # files, which make repocheck enforces; the tag says which release, the
-    # digest is what is pulled. Dependabot cannot see it, so it is bumped by
-    # hand (docs/harness.md, Versions).
-    services:
-      postgres:
-        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
-        env:
-          # A throwaway server reachable only from this job, so trust
-          # authentication, and no password in this file.
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 15
-
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
+      # The whole history, for the commit messages.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            tools/go.sum
+          cache-dependency-path: "**/go.sum"
 
-      # Reads the pnpm version from package.json's packageManager field.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: pnpm
-
-      # The same command a developer runs; the Makefile installs every pinned
-      # tool it needs, so there is one definition of the toolchain.
-      - run: make tools verify
+      - run: make tools
+      - run: make db
+      - run: make check
         env:
-          PULSAR_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres?sslmode=disable
+          TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5433/postgres?sslmode=disable
+      # Here and not in `make check`, which is offline.
+      - run: make govulncheck
 
-      # zizmor again, with the read-only token for its online audits, such as
-      # impostor commits and known-vulnerable actions. Only this step gets the
-      # token, so the tests and other tools above never see it.
-      - run: make workflow-check
+      # Untrusted text goes through the environment, never into the shell.
+      - name: Check the commit messages
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: >-
+          node_modules/.bin/node scripts/harness/check-commit-msg.ts
+          --range "$BASE" "$HEAD"
+
+      # The audits that ask GitHub. Only this step sees the token.
+      - run: make workflow-lint
         env:
           ZIZMOR_GITHUB_TOKEN: ${{ github.token }}
-
-  conformance:
-    name: make conformance
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # The same command a developer runs. GitHub's ubuntu-latest image has
-      # Docker Compose, openssl and jq; Compose builds and pulls the rest.
-      - run: make conformance
-
-      # The suite's exported results and the services' logs, whether the
-      # plan passed or failed; not when the run was canceled. The runner's
-      # own output is in this step's log.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: success() || failure()
-        with:
-          name: conformance-results
-          path: conformance/results/
-          # Warn, not error: a run that fails before writing any results has
-          # already failed the job, with its own message.
-          if-no-files-found: warn
-
-  examples:
-    name: make examples
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # The examples' tests run on the runner, against pulsar in Compose.
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: examples/go.mod
-          cache-dependency-path: examples/go.sum
-
-      # The same command a developer runs. GitHub's ubuntu-latest image has
-      # Docker Compose and openssl; Compose builds pulsar and pulls the rest.
-      - run: make examples

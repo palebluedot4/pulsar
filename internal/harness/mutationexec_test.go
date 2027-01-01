@@ -46,19 +46,19 @@ func TestMutationExec(t *testing.T) {
 			out:    "LIVED ",
 		},
 		{
-			name:   "does not compile",
+			name:   "does_not_compile",
 			mutant: "package p\n\nfunc F() string { return 1 }\n",
 			want:   2,
 		},
 		{
-			name:    "timed out",
+			name:    "timed_out",
 			mutant:  "package p\n\nfunc F() string { for {} }\n",
 			want:    3,
 			out:     "TIMED OUT ",
 			timeout: "2s",
 		},
 		{
-			name:   "database out of connections",
+			name:   "database_out_of_connections",
 			mutant: "package p\n\nfunc F() string { return \"SQLSTATE 53300\" }\n",
 			want:   4,
 			out:    "DATABASE FULL ",
@@ -73,15 +73,10 @@ func TestMutationExec(t *testing.T) {
 				"p.go":      original,
 				"p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {\n\tif got := F(); got != \"ok\" {\n\t\tt.Fatal(got)\n\t}\n}\n",
 			} {
-				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, dir, name, content)
 			}
 			// Outside the package, as go-mutesting writes it.
-			mutant := filepath.Join(t.TempDir(), "mutant.go")
-			if err := os.WriteFile(mutant, []byte(tt.mutant), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			mutant := writeFile(t, t.TempDir(), "mutant.go", tt.mutant)
 
 			cmd := scriptCommand(t, scriptPath(t, "scripts/mutation-exec.sh"), []string{
 				"GOCACHE=" + strings.TrimSpace(string(cache)),
@@ -110,6 +105,54 @@ func TestMutationExec(t *testing.T) {
 			}
 			if string(b) != original {
 				t.Errorf("p.go after mutation-exec.sh(%s) = %q, want the original %q", tt.name, b, original)
+			}
+		})
+	}
+}
+
+// A mutant that was never in place was not tested, which must read neither as
+// killed or lived nor as one that does not compile. The original stays as it
+// was.
+func TestMutationExecNotTested(t *testing.T) {
+	t.Parallel()
+	const original = "package p\n"
+	tests := []struct {
+		name string
+		// env returns what the script gets beside MUTATE_PACKAGE, for an
+		// original and a mutant that both exist.
+		env func(original, mutant string) []string
+	}{
+		{name: "no_variables", env: func(string, string) []string { return nil }},
+		{name: "no_original", env: func(original, mutant string) []string {
+			return []string{"MUTATE_ORIGINAL=" + original + ".missing", "MUTATE_CHANGED=" + mutant}
+		}},
+		{name: "no_mutant", env: func(original, mutant string) []string {
+			return []string{"MUTATE_ORIGINAL=" + original, "MUTATE_CHANGED=" + mutant + ".missing"}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			file := writeFile(t, dir, "p.go", original)
+			mutant := writeFile(t, t.TempDir(), "mutant.go", "package p // mutant\n")
+
+			cmd := scriptCommand(t, scriptPath(t, "scripts/mutation-exec.sh"), append(tt.env(file, mutant), "MUTATE_PACKAGE=./"))
+			cmd.Dir = dir
+			var stdout bytes.Buffer
+			cmd.Stdout = &stdout
+			if got := exitStatus(t, cmd.Run()); got != 5 {
+				t.Errorf("mutation-exec.sh exit = %d, want 5; stdout:\n%s", got, stdout.String())
+			}
+			if !strings.HasPrefix(stdout.String(), "NOT TESTED") {
+				t.Errorf("mutation-exec.sh printed %q, want it to begin with NOT TESTED", stdout.String())
+			}
+			b, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(b) != original {
+				t.Errorf("p.go afterward = %q, want the original %q", b, original)
 			}
 		})
 	}

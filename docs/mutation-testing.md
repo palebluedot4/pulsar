@@ -75,8 +75,8 @@ ends in an unbroken line of kills is checked against the server's log.
   output.
 - **One mutant at a time.** go-mutesting runs them in sequence; the
   database above is why it matters.
-- **`$(GO)`'s toolchain first on `PATH`.** The script runs the `go` it finds
-  there.
+- **The toolchain first on `PATH`.** The script runs the `go` it finds
+  there, so `scripts/mutation.sh` puts the one in `GOROOT` first.
 - **Mutators.** All that go-mutesting registers, as
   `go-mutesting --list-mutators` names them: `statement/remove`,
   `branch/if`, `branch/else` and `branch/case`, which remove a statement or
@@ -104,8 +104,8 @@ MUTATE_CHANGED="$TMPDIR/mutant.go" MUTATE_ORIGINAL=internal/registry/registry.go
   MUTATE_PACKAGE=./internal/registry scripts/mutation-exec.sh; echo $?
 ```
 
-Exit status 0 is killed, 1 lived, 2 did not compile, 3 timed out and 4 a
-full database.
+Exit status 0 is killed, 1 lived, 2 did not compile, 3 timed out, 4 a
+full database and 5 a mutant that could not be put in place.
 
 ## Reading the results
 

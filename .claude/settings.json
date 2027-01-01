@@ -1,9 +1,11 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
-  "attribution": {
-    "commit": "",
-    "pr": ""
+  "attribution": { "commit": "", "pr": "", "sessionUrl": false },
+  "env": {
+    "GOCACHE": "/tmp/claude/go-build",
+    "GOLANGCI_LINT_CACHE": "/tmp/claude/golangci-lint"
   },
+  "worktree": { "symlinkDirectories": [".venv", "bin", "node_modules"] },
   "permissions": {
     "allow": [
       "Bash(gh issue view *)",
@@ -12,39 +14,30 @@
       "Bash(gh pr diff *)",
       "Bash(gh pr checks *)"
     ],
-    "ask": ["Bash(git push *)"],
+    "ask": ["Bash(git push *)", "Bash(gh pr merge *)"],
     "deny": [
       "Read(**/.env)",
       "Read(**/.env.*)",
+      "Read(!**/.env.example)",
       "Edit(/bin/**)",
       "Edit(/node_modules/**)",
-      "Bash(git push --force *)",
-      "Bash(git commit --no-verify *)",
       "Bash(git commit *--no-v*)",
-      "Bash(git commit -n*)",
-      "Bash(git commit * -n*)"
+      "Bash(git commit -n *)"
     ]
   },
   "sandbox": {
     "enabled": true,
     "failIfUnavailable": true,
-    "autoAllowBashIfSandboxed": true,
     "allowUnsandboxedCommands": false,
-    "enableWeakerNetworkIsolation": true,
-    "excludedCommands": ["docker compose *", "gh *", "git push *"],
-    "filesystem": {
-      "allowWrite": [
-        "~/go",
-        "~/Library/Caches/go-build",
-        "~/Library/Caches/golangci-lint",
-        "~/.cache/go-build",
-        "~/.cache/golangci-lint"
-      ],
-      "denyWrite": ["./bin", "./node_modules"]
-    },
-    "network": {
-      "allowLocalBinding": true,
-      "allowedDomains": ["proxy.golang.org", "sum.golang.org", "vuln.go.dev"]
+    "autoAllowBashIfSandboxed": false,
+    "excludedCommands": ["git push *", "gh pr *", "gh issue *", "gh run *"],
+    "network": { "allowLocalBinding": true },
+    "filesystem": { "denyWrite": ["./.githooks"] },
+    "credentials": {
+      "envVars": [
+        { "name": "GH_TOKEN", "mode": "deny" },
+        { "name": "GITHUB_TOKEN", "mode": "deny" }
+      ]
     }
   },
   "hooks": {
@@ -54,8 +47,10 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/format.sh",
-            "timeout": 60
+            "command": "${CLAUDE_PROJECT_DIR}/node_modules/.bin/node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/format.ts"],
+            "timeout": 60,
+            "onFailure": "block"
           }
         ]
       }
@@ -65,31 +60,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/stop-check.sh",
+            "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/stop-check.sh",
+            "args": [],
             "timeout": 300
           }
         ]
       }
     ]
-  },
-  "extraKnownMarketplaces": {
-    "claude-plugins-official": {
-      "source": {
-        "source": "github",
-        "repo": "anthropics/claude-plugins-official"
-      },
-      "autoUpdate": false
-    },
-    "pulsar": {
-      "source": {
-        "source": "github",
-        "repo": "palebluedot4/pulsar"
-      },
-      "autoUpdate": true
-    }
-  },
-  "enabledPlugins": {
-    "mattpocock-skills@claude-plugins-official": true,
-    "right-sizing@pulsar": true
   }
 }

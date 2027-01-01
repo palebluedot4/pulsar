@@ -34,10 +34,14 @@ exit 3
 // runConformance runs conformance/runner/run.sh with a pulsar that is ready
 // at the given probe. It returns the exit status, standard error, the number
 // of probes and the arguments the suite's runner got, none if it never ran.
-func runConformance(t *testing.T, ready int) (code int, stderr string, probes int, suite []string) {
+// fakes replaces the fakes of the commands it names.
+func runConformance(t *testing.T, ready int, fakes map[string]string) (code int, stderr string, probes int, suite []string) {
 	t.Helper()
 	bin := t.TempDir()
 	for name, content := range map[string]string{"python3": fakePython, "date": fakeDate, "sleep": fakeSleep} {
+		writeFake(t, filepath.Join(bin, name), content)
+	}
+	for name, content := range fakes {
 		writeFake(t, filepath.Join(bin, name), content)
 	}
 	for name, content := range map[string]string{"clock": "1000\n", "ready": strconv.Itoa(ready)} {
@@ -59,7 +63,7 @@ func runConformance(t *testing.T, ready int) (code int, stderr string, probes in
 	code = exitStatus(t, cmd.Run())
 
 	b, err = os.ReadFile(filepath.Join(bin, "probes"))
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
 	probes = strings.Count(string(b), "https://pulsar:9443/readyz\n")
@@ -74,7 +78,7 @@ func runConformance(t *testing.T, ready int) (code int, stderr string, probes in
 // a pulsar that becomes ready; these are the paths it does not take.
 func TestConformanceRunnerGivesUpWaiting(t *testing.T) {
 	t.Parallel()
-	code, stderr, probes, suite := runConformance(t, 1000)
+	code, stderr, probes, suite := runConformance(t, 1000, nil)
 
 	if code != 1 {
 		t.Errorf("run.sh with pulsar never ready exit = %d, want 1", code)
@@ -92,7 +96,7 @@ func TestConformanceRunnerGivesUpWaiting(t *testing.T) {
 
 func TestConformanceRunnerRunsSuiteOnceReady(t *testing.T) {
 	t.Parallel()
-	code, stderr, probes, suite := runConformance(t, 3)
+	code, stderr, probes, suite := runConformance(t, 3, nil)
 
 	if code != 3 {
 		t.Errorf("run.sh exit = %d, want 3, the suite's own; stderr:\n%s", code, stderr)
@@ -102,5 +106,24 @@ func TestConformanceRunnerRunsSuiteOnceReady(t *testing.T) {
 	}
 	if len(suite) == 0 || suite[0] != "/suite/run-test-plan.py" {
 		t.Errorf("run.sh ran %q, want /suite/run-test-plan.py first", suite)
+	}
+}
+
+// Without a clock the wait has no end, and without sleep it spins: either must
+// stop the run before the suite starts.
+func TestConformanceRunnerStopsWhenItCannotWait(t *testing.T) {
+	t.Parallel()
+	for _, tool := range []string{"date", "sleep"} {
+		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
+			code, stderr, _, suite := runConformance(t, 3, map[string]string{tool: "#!/bin/sh\nexit 1\n"})
+
+			if code == 0 {
+				t.Errorf("run.sh with a failing %s exit = 0, want nonzero; stderr:\n%s", tool, stderr)
+			}
+			if len(suite) != 0 {
+				t.Errorf("run.sh with a failing %s ran the suite with %q, want it not run", tool, suite)
+			}
+		})
 	}
 }

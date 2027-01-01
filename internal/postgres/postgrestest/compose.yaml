@@ -1,16 +1,17 @@
-# The PostgreSQL `make db` starts for the tests, on a machine that has none
-# or whose own is not to be used. The tests know nothing of it: they use
-# whatever server PULSAR_TEST_DATABASE_URL names, and `make db` prints the
+# The PostgreSQL `make db` starts for the tests, in CI and on a machine that
+# has none or whose own is not to be used. The tests know nothing of it: they use
+# whatever server TEST_DATABASE_URL names, and `make db` prints the
 # URL of this one.
 #
 # The image is pinned by tag and digest: the tag says which release, the
-# digest is what is pulled (docs/harness.md, Versions).
+# digest is what is pulled. A new major version is a decision, which
+# docs/research/database.md explains.
 
 name: pulsar-test-database
 
 services:
   postgres:
-    # The same image as CI's test database, as make repocheck enforces.
+    # The same image as in the other stacks, as make repocheck enforces.
     image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
     # Test binaries run in parallel, each with several databases and pools,
     # and more than one checkout may be tested at once: the default of 100

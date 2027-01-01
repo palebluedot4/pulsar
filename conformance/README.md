@@ -2,7 +2,7 @@
 
 What `make conformance` needs to run the
 [OpenID conformance suite](https://gitlab.com/openid/conformance-suite)
-against pulsar. The Makefile target says how a run proceeds;
+against pulsar. `scripts/conformance.sh` says how a run proceeds;
 `compose.yaml` says what runs.
 
 | File                     | Contents                                                                                                                                                                                                      |

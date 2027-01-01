@@ -1,8 +1,16 @@
-#!/usr/bin/env bash
+#!/bin/bash
 #
-# Checks the message of a commit being made, whose file Git passes as $1.
-# Git runs it in a clone where `make hooks` has set core.hooksPath.
+# From the template; changes belong there.
 #
-# Exit status: that of scripts/check-commit-msg.sh; any but 0 stops the commit.
+# Checks the message of a commit being made, whose file git passes as $1. Git
+# runs this in the root of the working tree, in a clone where `make setup` has
+# set core.hooksPath. Any exit status but 0 stops the commit.
 
-exec "$(git rev-parse --show-toplevel)/scripts/check-commit-msg.sh" "$1"
+set -euo pipefail
+
+if [[ ! -x node_modules/.bin/node ]]; then
+  echo "The commit message cannot be checked: the tools are not installed." >&2
+  echo "The maintainer runs: make setup" >&2
+  exit 1
+fi
+exec node_modules/.bin/node scripts/harness/check-commit-msg.ts "$1"

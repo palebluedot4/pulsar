@@ -20,7 +20,7 @@ func TestCheck(t *testing.T) {
 		want  []string
 	}{
 		{
-			name: "requirement cited by a test",
+			name: "requirement_cited_by_a_test",
 			files: fstest.MapFS{
 				"docs/requirements/pkce.md": file("- REQ-PKCE-1 (RFC 7636 §4.6): The server MUST reject a mismatched verifier."),
 				"internal/oidc/pkce_test.go": file(
@@ -29,7 +29,7 @@ func TestCheck(t *testing.T) {
 			want: nil,
 		},
 		{
-			name: "requirement without a test",
+			name: "requirement_without_a_test",
 			files: fstest.MapFS{
 				"docs/requirements/pkce.md": file("- REQ-PKCE-1 (§4.6): …\n- REQ-PKCE-2 (§4.6): …"),
 				"internal/oidc/pkce_test.go": file(
@@ -38,7 +38,7 @@ func TestCheck(t *testing.T) {
 			want: []string{"docs/requirements/pkce.md:2: REQ-PKCE-2 is not cited by any test"},
 		},
 		{
-			name: "test cites an undefined requirement",
+			name: "test_cites_an_undefined_requirement",
 			files: fstest.MapFS{
 				"internal/oidc/pkce_test.go": file(
 					"package oidc\n\n// REQ-PKCE-9\nfunc TestVerifier() {}\n"),
@@ -46,7 +46,7 @@ func TestCheck(t *testing.T) {
 			want: []string{"internal/oidc/pkce_test.go: REQ-PKCE-9 is not defined under docs/requirements"},
 		},
 		{
-			name: "a citation outside tests does not count",
+			name: "a_citation_outside_tests_does_not_count",
 			files: fstest.MapFS{
 				"docs/requirements/pkce.md": file("- REQ-PKCE-1 (§4.6): …"),
 				"internal/oidc/pkce.go":     file("package oidc\n\n// REQ-PKCE-1\nfunc verify() {}\n"),
@@ -54,7 +54,7 @@ func TestCheck(t *testing.T) {
 			want: []string{"docs/requirements/pkce.md:1: REQ-PKCE-1 is not cited by any test"},
 		},
 		{
-			name: "a string literal in a test does not cite",
+			name: "a_string_literal_in_a_test_does_not_cite",
 			files: fstest.MapFS{
 				"docs/requirements/pkce.md": file("- REQ-PKCE-1 (§4.6): …"),
 				"internal/oidc/pkce_test.go": file(
@@ -65,7 +65,7 @@ func TestCheck(t *testing.T) {
 		{
 			// Another entry's mention once hid a definition that was
 			// deleted.
-			name: "a mention is not a definition",
+			name: "a_mention_is_not_a_definition",
 			files: fstest.MapFS{
 				"docs/requirements/pkce.md": file("- REQ-PKCE-1 (§4.6): …\n  See REQ-PKCE-2.\n- REQ-PKCE-3: no clause\n"),
 				"internal/oidc/pkce_test.go": file(
@@ -78,7 +78,7 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
-			name: "a requirement defined twice",
+			name: "a_requirement_defined_twice",
 			files: fstest.MapFS{
 				"docs/requirements/a.md": file("# A\n\n- REQ-PKCE-1 (§4.6): …\n"),
 				"docs/requirements/b.md": file("- REQ-PKCE-1 (§4.7): …\n  - REQ-PKCE-1 (§4.8): …\n"),
@@ -91,7 +91,7 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
-			name: "to-do comments",
+			name: "to_do_comments",
 			files: fstest.MapFS{
 				"a.go": file("package a\n\n// TODO(#12): fine.\n// TODO: no issue.\n/* TODO(alice) */\nvar s = \"TODO\"\n"),
 			},
@@ -101,7 +101,7 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
-			name: "hidden directories and fixtures are skipped",
+			name: "hidden_directories_and_fixtures_are_skipped",
 			files: fstest.MapFS{
 				".claude/x.go":       file("package x\n\n// TODO: ignored.\n"),
 				"pkg/testdata/y.go":  file("package y\n\n// TODO: ignored.\n"),
@@ -111,13 +111,14 @@ func TestCheck(t *testing.T) {
 			want: nil,
 		},
 		{
-			name: "paths in the instructions",
+			name: "paths_in_the_instructions",
 			files: fstest.MapFS{
 				"AGENTS.md": file("`cmd/a/`, `cmd/gone/`, `cmd/a/main.go` and `docs/gone.md`; `cmd/gone2`, `cmd/a`; " +
 					"not `testing/synctest`, `make check` or `/code-review`.\n\n```sh\n`in/a/fence.md`\n```\n"),
-				".claude/rules/go.md": file("---\npaths:\n  - \"**/*.go\"\n---\n\nSee `cmd/gone.go` and `AGENTS.md`.\n"),
-				"README.md":           file("`docs/gone.md`, which only the instructions may not name.\n"),
-				"cmd/a/main.go":       file("package main\n"),
+				".claude/rules/go.md":  file("---\npaths:\n  - \"**/*.go\"\n---\n\nSee `cmd/gone.go` and `AGENTS.md`.\n"),
+				".claude/rules/any.md": file("This file belongs to the template: do not edit it.\n\nOne command: `main.go`.\n"),
+				"README.md":            file("`docs/gone.md`, which only the instructions may not name.\n"),
+				"cmd/a/main.go":        file("package main\n"),
 			},
 			want: []string{
 				".claude/rules/go.md:6: cmd/gone.go does not exist",
@@ -127,7 +128,7 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
-			name: "links to files",
+			name: "links_to_files",
 			files: fstest.MapFS{
 				"docs/a.md": file("[b](b.md), [up](../README.md), [dir](sub/), [root](..), ![pic](pic.png),\n" +
 					"[gone](gone.md), [wrapped\ntext](gone2.md) and [angled](<gone3.md>).\n" +
@@ -146,7 +147,7 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
-			name: "backticks around links",
+			name: "backticks_around_links",
 			files: fstest.MapFS{
 				"a.md": file("A stray ` here.\n\n[1](gone1.md)\n\n`code` and `` a ` [no](gone.md) ``\n" +
 					"- a stray `\n- [2](gone2.md) `code`\n\n" +
@@ -163,7 +164,7 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
-			name: "fences in lists",
+			name: "fences_in_lists",
 			files: fstest.MapFS{
 				"a.md": file("- ```sh\n  [no](gone.md)\n  ```\n\n[1](gone1.md), [later](#later)\n\n" +
 					"> 1. ~~~\n>    [no](gone.md)\n>    ~~~\n\n[2](gone2.md)\n\n" +
@@ -176,7 +177,7 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
-			name: "links to headings",
+			name: "links_to_headings",
 			files: fstest.MapFS{
 				"a.md": file("[1](b.md#one), [2](b.md#one-1), [3](b.md#use-gofmt--fast), [4](b.md#a_b-é), [5](b.md#a-link),\n" +
 					"[6](#here), [7](main.go#L3)\n\n# Here\n\n" +
@@ -192,22 +193,27 @@ func TestCheck(t *testing.T) {
 			},
 		},
 		{
-			name: "surveys named by path",
+			name: "surveys_named_by_path",
 			files: fstest.MapFS{
-				surveys + "a.md": file("(`" + surveys + "gone.md`, `" + surveys + "a.md`)\n"),
-				"a.go":           file("package a\n\n// See " + surveys + "gone.md.\n"),
-				"a.sql":          file("-- " + surveys + "gone.md\n"),
-				"Makefile":       file("# https://example.com/" + surveys + "gone.md\n# " + surveys + "gone.md\n"),
+				surveys + "a.md":                         file("(`" + surveys + "gone.md`, `" + surveys + "a.md`)\n"),
+				"a.go":                                   file("package a\n\n// See " + surveys + "gone.md.\n"),
+				"a.sql":                                  file("-- " + surveys + "gone.md\n"),
+				"Makefile":                               file("# https://example.com/" + surveys + "gone.md\n# " + surveys + "gone.md\n"),
+				"project.mk":                             file("# " + surveys + "gone.md\n"),
+				".claude/skills/s/evals/case/fixture.sh": file("# " + surveys + "gone.md\n"),
+				".claude/skills/s/evals/results.md":      file(surveys + "gone.md\n"),
 			},
 			want: []string{
+				".claude/skills/s/evals/results.md:1: " + surveys + "gone.md does not exist",
 				"Makefile:2: " + surveys + "gone.md does not exist",
 				"a.go:3: " + surveys + "gone.md does not exist",
 				"a.sql:1: " + surveys + "gone.md does not exist",
 				surveys + "a.md:1: " + surveys + "gone.md does not exist",
+				"project.mk:1: " + surveys + "gone.md does not exist",
 			},
 		},
 		{
-			name: "postgres images",
+			name: "postgres_images",
 			files: fstest.MapFS{
 				".github/workflows/ci.yml": file("jobs:\n  a:\n    services:\n      db:\n        image: postgres:18.7@sha256:aa\n"),
 				"a/compose.yaml":           file("services:\n  db:\n    image: \"postgres:18.7@sha256:aa\" # the same\n  mongo:\n    image: mongo:8\n"),

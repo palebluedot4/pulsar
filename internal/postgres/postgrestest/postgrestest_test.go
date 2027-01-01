@@ -106,7 +106,7 @@ func TestNewDatabaseDropsStale(t *testing.T) {
 	if got, want := postgrestest.StaleAfter, 24*time.Hour; got != want {
 		t.Errorf("StaleAfter = %v, want %v", got, want)
 	}
-	serverURL := os.Getenv("PULSAR_TEST_DATABASE_URL")
+	serverURL := os.Getenv("TEST_DATABASE_URL")
 	conn, err := pgx.Connect(t.Context(), serverURL)
 	if err != nil {
 		t.Fatal(err)
@@ -222,8 +222,8 @@ func TestResolveHost(t *testing.T) {
 	}
 }
 
-// The unreachable server refuses connections, and its port stays reserved
-// for the whole test, so a server a parallel test starts cannot take it.
+// The unreachable server refuses connections, and its port lies below every
+// ephemeral range, so no server that a parallel test starts can take it.
 func TestUnreachableURL(t *testing.T) {
 	t.Parallel()
 
@@ -365,7 +365,7 @@ func TestHoldFailsOnBadStatement(t *testing.T) {
 		postgrestest.Hold(t, postgrestest.NewDatabase(t), "LOCK TABLE no_such_table")
 		return
 	}
-	out, err := runChild(t, "TestHoldFailsOnBadStatement", os.Getenv("PULSAR_TEST_DATABASE_URL"))
+	out, err := runChild(t, "TestHoldFailsOnBadStatement", os.Getenv("TEST_DATABASE_URL"))
 	// The failure must be Hold's, not one of NewDatabase's.
 	if err == nil || !strings.Contains(string(out), `postgrestest: Hold("LOCK TABLE no_such_table")`) {
 		t.Errorf("Hold() with a table that does not exist: test error = %v, want it to fail in Hold:\n%s", err, out)
@@ -376,24 +376,24 @@ func TestHoldFailsOnBadStatement(t *testing.T) {
 const childEnv = "POSTGRESTEST_CHILD"
 
 // runChild re-executes the test binary to run only the test named name,
-// with PULSAR_TEST_DATABASE_URL set to databaseURL, or unset if it is
+// with TEST_DATABASE_URL set to databaseURL, or unset if it is
 // empty, and returns its combined output and exit error.
 func runChild(t *testing.T, name, databaseURL string) ([]byte, error) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+name+"$", "-test.v") //nolint:gosec // G204: the test re-executes its own binary.
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "PULSAR_TEST_DATABASE_URL=") {
+		if !strings.HasPrefix(kv, "TEST_DATABASE_URL=") {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
 	cmd.Env = append(cmd.Env, childEnv+"=1")
 	if databaseURL != "" {
-		cmd.Env = append(cmd.Env, "PULSAR_TEST_DATABASE_URL="+databaseURL)
+		cmd.Env = append(cmd.Env, "TEST_DATABASE_URL="+databaseURL)
 	}
 	return cmd.CombinedOutput()
 }
 
-// A dbname or database parameter in PULSAR_TEST_DATABASE_URL would, in
+// A dbname or database parameter in TEST_DATABASE_URL would, in
 // pgx, override the database in the URL's path, so every test would share
 // the server's maintenance database. The helper's URLs name the test's
 // database however the server's URL is written.
@@ -421,7 +421,7 @@ func TestNewDatabaseIgnoresDatabaseParameter(t *testing.T) {
 		return
 	}
 
-	server, err := url.Parse(os.Getenv("PULSAR_TEST_DATABASE_URL"))
+	server, err := url.Parse(os.Getenv("TEST_DATABASE_URL"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,14 +467,14 @@ func TestNewDatabaseFailsUnset(t *testing.T) {
 	}
 
 	out, err := runChild(t, "TestNewDatabaseFailsUnset", "")
-	const call = "NewDatabase() with PULSAR_TEST_DATABASE_URL unset"
+	const call = "NewDatabase() with TEST_DATABASE_URL unset"
 	if err == nil {
 		t.Fatalf("%s: test exit status = 0, want non-zero:\n%s", call, out)
 	}
 	if got := strings.Contains(string(out), "--- FAIL") && !strings.Contains(string(out), "--- SKIP"); !got {
 		t.Errorf("%s: test failed = %t, want true:\n%s", call, got, out)
 	}
-	if got := strings.Contains(string(out), "PULSAR_TEST_DATABASE_URL is not set"); !got {
+	if got := strings.Contains(string(out), "TEST_DATABASE_URL is not set"); !got {
 		t.Errorf("%s: failure names the variable = %t, want true:\n%s", call, got, out)
 	}
 }

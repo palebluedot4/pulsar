@@ -27,11 +27,11 @@ func TestChangedPackages(t *testing.T) {
 		want    string
 	}{
 		{name: "nothing"},
-		{name: "a file of one", changed: []string{"internal/b/b.go"}, want: "internal/b\n"},
-		{name: "files of two", changed: []string{"internal/c/c.sql", "internal/a/a.go", "internal/a/a_test.go"}, want: "internal/a\ninternal/c\n"},
-		{name: "a file below one", changed: []string{"internal/a/queries/q.go"}, want: "internal/a\n"},
-		{name: "a sibling whose name begins with one's", changed: []string{"internal/ab/a.go"}},
-		{name: "a file of none", changed: []string{"README.md"}},
+		{name: "a_file_of_one", changed: []string{"internal/b/b.go"}, want: "internal/b\n"},
+		{name: "files_of_two", changed: []string{"internal/c/c.sql", "internal/a/a.go", "internal/a/a_test.go"}, want: "internal/a\ninternal/c\n"},
+		{name: "a_file_below_one", changed: []string{"internal/a/queries/q.go"}, want: "internal/a\n"},
+		{name: "a_sibling_whose_name_begins_with_ones", changed: []string{"internal/ab/a.go"}},
+		{name: "a_file_of_none", changed: []string{"README.md"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -59,6 +59,19 @@ func TestChangedPackages(t *testing.T) {
 				t.Errorf("changed-packages.sh with %q changed mismatch (-want +got):\n%s", tt.changed, diff)
 			}
 		})
+	}
+}
+
+// A call without a base, as from a Makefile whose variable is empty, must not
+// pass for a branch that changes nothing.
+func TestChangedPackagesFailsWithoutArguments(t *testing.T) {
+	t.Parallel()
+	r := newScratchRepo(t)
+
+	for _, args := range [][]string{nil, {"", "internal/a"}} {
+		if code, got := changedPackages(r, args...); code == 0 {
+			t.Errorf("changed-packages.sh(%q) exit = 0, want nonzero; stdout %q", args, got)
+		}
 	}
 }
 

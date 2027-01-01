@@ -3,7 +3,7 @@
 // config replaces this one rather than merging with it.
 {
   "default": true,
-  // Prose is wrapped by hand; tables, links and code blocks cannot be.
+  // Prose is not wrapped; tables, links and code blocks cannot be.
   "MD013": false,
   // The rules markdownlint's own style/prettier.json disables because Prettier
   // owns them. Copied rather than extended: pnpm does not hoist markdownlint,

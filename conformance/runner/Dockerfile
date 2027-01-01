@@ -5,7 +5,8 @@
 #
 # The base image is pinned by tag and digest. requirements.txt holds wheels
 # for its Python minor version, so Dependabot proposes only patch releases of
-# it (docs/harness.md, Versions).
+# it. The scripts and their hashes are bumped by hand, with the suite's images
+# in conformance/compose.yaml.
 
 FROM python:3.13.18-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
 

@@ -1,48 +1,58 @@
 # AGENTS.md
 
-pulsar is an OpenID Provider in Go. The provider is the artifact; the subject
-is the method: agents build it, under a harness in which every control names
-the evidence behind it. Output is reviewed as if a person wrote it, by a
-person who will have to explain every line.
+pulsar is an OpenID Provider in Go. A person reviews the output as if a person wrote
+it, and has to explain every line.
 
-This file is a map. Detail lives where it is linked.
+This file is a map. Detail lives in the files it names, and what pulsar
+implements in `README.md`.
+
+## Boundaries
+
+- **Scale:** a reference implementation with one maintainer, which nobody runs in
+  production. Size every design to this, and say what growth would change the choice.
+- Ask before you push, deploy, pay for anything or turn on a metered service.
+- This repository is public. No secret, personal detail or private name goes in
+  it, commit messages included.
+- Never weaken or delete a test to make it pass. If a requirement is wrong, say so
+  and stop.
 
 ## Commands
 
-| Command            | What it does                                                                                                                                                                                                                                                                                       |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make check`       | Tidy, stale generated query code, the Dockerfile's Go release, lint and formatting, spelling, requirement traceability, documented paths and links, workflow lint, tests against PostgreSQL at `PULSAR_TEST_DATABASE_URL`. Runs when an agent stops, unless that working tree was already checked. |
-| `make verify`      | `check`, plus reachable vulnerabilities and a build. CI runs this.                                                                                                                                                                                                                                 |
-| `make fmt`         | Formats Go, Markdown, YAML, JSON and shell in place.                                                                                                                                                                                                                                               |
-| `make conformance` | The OpenID conformance suite's Config OP, Basic OP, Form Post Basic and RP-Initiated Logout plans against pulsar, in Docker Compose. CI runs it too. It cannot reach Docker inside the sandbox; ask the maintainer to run it.                                                                      |
-| `make examples`    | The examples' tests against pulsar in Docker Compose. CI runs it too. It cannot reach Docker inside the sandbox; ask the maintainer to run it.                                                                                                                                                     |
+- `make check`: the definition of done. Fast and offline; it also runs each time
+  Claude stops.
+- `make fmt`: formats and fixes everything in place.
+- `make sqlc`: writes the Go code for changed queries.
+- `make setup`: installs the pinned tools and the git hook. The user runs it.
+- `make db`: starts a PostgreSQL for the tests. The user runs it, since the sandbox
+  cannot reach Docker. `TEST_DATABASE_URL` names the server; while it is unset or
+  the server is off, the tests fail and do not skip, so then ask for it.
+- `make verify`: `make check`, and known vulnerabilities in what the code reaches.
+  It needs the network, so the user or CI runs it.
+- `make conformance`: four plans of the OpenID conformance suite against pulsar.
+  `make examples`: the examples' tests against pulsar. Both need Docker, so the user
+  runs them, and CI does on every pull request.
+- `make help`: the rest.
 
-Work is not done until `make verify` passes. Run `make help` for the rest.
-Tools are installed by `make setup`, which the maintainer runs outside the
-sandbox; if one is missing, say so rather than installing it.
+Run `make check` before every commit. If a tool is missing, say so rather than
+installing it.
 
-## Where things live
+## Where things are
 
 What the tree does not say by itself:
 
 - `internal/` is split by domain, never by layer, and never has a `util`.
   `internal/cmd/` holds the repository's own tools, `internal/harness/` the
   tests of its scripts.
-- `cmd/pulsar/` is wiring, signals and shutdown; its tests drive `run`.
+- The tests of `cmd/pulsar/` drive `run`.
 - `examples/` is a Go module of its own that must not require pulsar: its
   consumers reach pulsar over the wire.
-- `plugins/` holds the skills written here, each with its eval cases and
-  their results; `evals/` says how they are run.
 - `docs/behavior.md` says what each endpoint does, `docs/configuration.md` the
   settings and the registry, `docs/operations.md` how to run it. Change them
   with the behavior.
-- `docs/adr/` holds decisions, written through `/grill-with-docs`;
-  `docs/research/` the dated surveys they cite.
-- `docs/harness.md` lists every control on how agents work here, and its
-  evidence.
-- `.claude/rules/` holds rules for one part of the repository, which Claude
-  Code loads with the files they name. Other tools do not read them, so
-  what every agent needs is here.
+- `docs/scope.md` lists what pulsar leaves out on purpose, and until when. Read it
+  before you add a feature, an endpoint or a setting, or propose one.
+- `docs/adr/` holds decisions, `docs/research/` the dated surveys they cite, and
+  `GLOSSARY.md` the terms. `docs/agents/domain.md` says how to use them.
 
 ## Requirements and tests
 
@@ -55,113 +65,103 @@ ID. An entry quotes its source clause:
   be returned."
 ```
 
-A test cites the IDs it proves in a comment. `repocheck` fails the gate on an
-ID no test cites, or a citation of an ID that does not exist. Never weaken or
-delete a test to make it pass; if a requirement is wrong, say so and stop.
-
-## Authorities
-
-Where they disagree, the higher one wins. A deliberate departure is
-recorded: in an ADR when it is hard to reverse, otherwise beside the thing
-it changes (sandbox settings, for example, in `docs/harness.md`).
-
-- **Behavior:** the specifications in scope, with RFC 9700 as the security
+- A test cites the IDs it proves in a comment. `make repocheck` fails on an ID that
+  no test cites, and on a citation of an ID that does not exist.
+- The specifications in scope decide behavior, with RFC 9700 as the security
   baseline. Security work traces to a clause, not to an imagined attack.
-- **Go:** the language spec, `gofmt`, `go vet` and `go fix`; then Effective
-  Go; Go Code Review Comments; Go Test Comments; go.dev/doc/comment; then the
-  Google Go Style Guide (Guide, then Decisions, then Best Practices).
-- **Terraform:** HashiCorp's style guide and standard module structure.
-- **How agents work here:** Anthropic and OpenAI guidance first, then Google,
-  then AWS. Sources are in `docs/research/ai-development.md`.
-
-## Conventions a tool does not fully check
-
-- American English, as in the Go standard library and OAuth's own names.
-  `make spell` catches common British spellings, not all of them.
-- Tests are table-driven with `t.Run` where cases share a shape, and
-  sequential scenarios where each step depends on the last. They compare with
-  `cmp.Diff` and report `Func(args) = got, want`. Clocks use
-  `testing/synctest`; a test that needs the same random values each time uses
-  `testing/cryptotest.SetGlobalRandom`. Integration tests use a real
-  PostgreSQL, never a mock.
 - OAuth and OpenID endpoints answer errors in the form their specification
   defines (RFC 6749 §5.2), not RFC 9457.
-- Dependencies: the standard library when it covers the need, or a
-  `golang.org/x` package, other than `x/exp`, where that fits it better;
-  otherwise the most widely endorsed package, with the evidence in
+- A deliberate departure is recorded: in an ADR when it is hard to reverse,
+  otherwise beside the thing it changes.
+- Integration tests use a real PostgreSQL, never a mock. Clocks use
+  `testing/synctest`; a test that needs the same random values each time uses
+  `testing/cryptotest.SetGlobalRandom`.
+
+## Where rules are
+
+`.claude/rules/` holds rules for one kind of file or one kind of work each: the
+authorities on style in order, and only what no tool checks. Claude Code loads
+the matching one when it opens a file. Before you write such a file through a
+shell command, read it yourself. Where rules and authorities are silent, match
+the surrounding file.
+
+A file there that says that it belongs to the template is not edited here, and
+neither is anything in `scripts/harness/`. A change belongs in the template.
+
+### Research
+
+The surveys behind the template's rules and tools are in
+[nebula](https://github.com/palebluedot4/nebula/tree/main/docs/research). Look
+there before you research a tool or a convention. What matters only to this project
+goes in `docs/research/`: read `.claude/rules/research.md` before you write there.
+What other projects need too belongs in nebula, which everyone can read.
+Show the user the text of an issue for it, with no private name and no fact about
+this project, its users or its data, and open it only when they agree.
+
+### Exceptions to the checks
+
+A check can be wrong for this project, for example where somebody else decides a name.
+Then say which exception you would make, and make it once the user agrees. Keep it
+narrow: one line before one directory, and that before the whole project. Write the
+reason beside it. For one line, use the comment that the tool has for it, naming the
+rule. For more, an update keeps what is in these places:
+
+- Go: `.golangci.yml`, where its examples are.
+- Markdown: a `.markdownlint.jsonc` in the directory, which extends the one at the root.
+- Formatting: `.prettierignore`, but not for Go and shell, which Prettier does not
+  format.
+- A whole check: `project.mk`, as in
+  `CHECKS := $(filter-out markdown-lint,$(CHECKS))`. The format hook does not read this,
+  and still runs its tools on each file that Claude edits. Nor does CI for
+  `workflow-lint`.
+
+### Departures
+
+Rules of the template that do not apply here, by ID and with the reason. This
+list wins.
+
+- **GB-5**, for `-s -w` in the `Dockerfile`: they make the program 31% smaller, and
+  `make govulncheck` reads the source, so it loses nothing. A vulnerability scan of the
+  image, or a debugger attached to it, would change this (`docs/research/go-build.md`).
+
+## Working
+
+- Before calling a change finished, use the `review-change` skill. It picks the
+  level, and for a small change that is no review.
+  Also important in this project: what an endpoint accepts or answers, a lifetime,
+  an entry in `docs/requirements/`, and a result accepted in `conformance/`.
+- In a pull request, push once the review's fixes are done and not after each round:
+  every push runs the conformance suite. Answer each thread before you resolve it.
+- Before a run with nobody watching, write an ExecPlan: `docs/exec-plans/PLANS.md`.
+- Issues and specs are GitHub issues: `docs/agents/issue-tracker.md`. The triage
+  labels are in `docs/agents/triage-labels.md`. `gh api` runs in the sandbox, which
+  cannot reach GitHub, so give the user the command.
+- `docs/harness.md` says why each control on this work exists. Read it before you
+  change one.
+
+## Dependencies
+
+- Before you add or update a package, tool, action, skill or plugin, read
+  `.claude/rules/dependencies.md`. It does not load by itself for a command.
+- Where the standard library does not cover a need, a `golang.org/x` package that fits
+  comes first, but not `x/exp`; then the most widely endorsed one, with the evidence in
   `docs/research/`.
-- Every claim in a README, doc, commit or PR is literally true. "Passes the
-  OpenID conformance suite for Basic OP" is a claim; "certified" or
-  "compliant" is not, until it is.
-- Commits follow Conventional Commits. A `TODO` names its issue: `TODO(#12)`.
+- Routine updates need no question.
+- Besides npm packages and the tools that the template pins, Dependabot does not see two
+  things. The `go` line goes up in all three `go.mod` files together with the `golang`
+  image. The conformance suite's images go up together with the scripts that
+  `conformance/runner/Dockerfile` fetches.
+- Held versions: PostgreSQL stays on 18, MongoDB on the version that the conformance
+  suite names, and the runner's Python on its minor version.
 
-## Before a pull request
+## Commits
 
-1. Commit. The reviews before the pull request read only commits.
-2. Review the commits against their spec with
-   `/mattpocock-skills:code-review`. If they change code or configuration,
-   also run `/security-review`. Fix each finding, or record why not, and
-   commit.
-3. Open the pull request, then review it with the review bundled with
-   Claude Code: `/code-review high --comment <number>`. Fix each finding or
-   decide why not, and commit without pushing.
-4. If it reported an Important finding, one labeled neither Nit nor
-   Pre-existing, run `/code-review medium origin/main...HEAD`, which reads
-   the commits not yet pushed too, and commit the fixes. Do this at most
-   twice, for three rounds in all. If the last still reports one, stop and
-   ask the maintainer, who decides: rework or split the change, record why
-   the finding stays, or open an issue for what this change did not cause.
-5. When `make verify` passes, push once, so that CI does not run for each
-   round. Then answer each thread and resolve it, and see that CI passes on
-   the last commit.
-6. Keep a "Reviews" section in the pull request's description: for each
-   review run, how many findings it reported, how many were fixed and how
-   many were not changed, and why. Findings of step 4 are not posted as
-   threads, so describe them there.
-
-## Unattended runs
-
-Before running without a human in the loop, write an ExecPlan
-(`docs/exec-plans/PLANS.md`) that answers: what does done look like; how is
-it checked; what may be touched; what stops it (`--max-turns`,
-`--max-budget-usd`); who signs off. Its Outcomes section records turns, cost,
-result and human review time.
-
-## Deliberately not doing
-
-| Not doing                                                                                  | Until                                                                                                                                                                                                                                                                             |
-| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Using this provider in production                                                          | Never; it is a reference implementation.                                                                                                                                                                                                                                          |
-| Sign-up, password reset, MFA, social login, SAML, admin UI                                 | Never; no authoritative spec, so no objective done.                                                                                                                                                                                                                               |
-| Implicit and hybrid flows, front-channel logout, session management                        | Never; discouraged by RFC 9700 or fragile in current browsers.                                                                                                                                                                                                                    |
-| A page where an End-User reviews and withdraws what they allowed                           | A consumer needs one; its absence departs from the SHOULD of REQ-CORE-70, see `docs/requirements/openid-connect-core-1.0.md`.                                                                                                                                                     |
-| Dynamic Client Registration                                                                | MCP deprecated it for Client ID Metadata Documents.                                                                                                                                                                                                                               |
-| FAPI 2.0: PAR, DPoP, mTLS                                                                  | Never; it needs PAR and sender-constrained tokens, a large addition beyond the Basic OP profile. Bearer access tokens depart from the SHOULD of REQ-BCP-20, see `docs/requirements/rfc9700.md`.                                                                                   |
-| Introspection (RFC 7662)                                                                   | A consumer in `examples/` needs one; access tokens are JWTs that Resource Servers verify themselves.                                                                                                                                                                              |
-| Signing with ES256, EdDSA or ML-DSA beside RS256                                           | A consumer needs one, and for EdDSA, go-jose supports `Ed25519`; no specification in scope requires any of them, see `docs/research/signing-algorithms.md`.                                                                                                                       |
-| Back-Channel Logout                                                                        | A Client must learn of a logout without the browser; it needs `sid` and calls from the OP to every Client.                                                                                                                                                                        |
-| Client ID Metadata Documents, token exchange (RFC 8693), MCP authorization beyond RFC 8707 | A consumer needs one; Client ID Metadata Documents also depart from ADR 0001's static registry.                                                                                                                                                                                   |
-| Access log; request ID or remote address in the log; metrics, tracing                      | An access log: never; URLs here carry `state` and codes. A request ID: an operator needs to tie the lines of one request together. The address: there is a trusted proxy setting. Metrics, tracing: pulsar is deployed or an operator needs them. See `docs/research/logging.md`. |
-| Publishing pulsar: a release workflow, binaries or an image                                | A consumer has to run pulsar without building it; see `docs/research/releases.md`.                                                                                                                                                                                                |
-| Custom skills, subagents or hooks beyond `docs/harness.md`                                 | A recorded failure calls for one, and an eval (a skill or subagent) or a test (a hook) checks it.                                                                                                                                                                                 |
-| Ablation of harness controls (with and without each)                                       | A control's value is disputed and its named evidence cannot settle it; see `docs/research/evals.md`.                                                                                                                                                                              |
-| obra/superpowers                                                                           | Its always-on prompt conflicts with lean context; see `docs/research/ai-development.md`.                                                                                                                                                                                          |
-| A second vendor's model for review                                                         | Calibration shows a systematic blind spot.                                                                                                                                                                                                                                        |
-| Agents running in CI                                                                       | There is a budget for it; #1, closed until then.                                                                                                                                                                                                                                  |
-
-## Agent skills
-
-### Issue tracker
-
-Issues and specs live in this repo's GitHub Issues. See
-`docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-The five canonical triage roles use their default label names. See
-`docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See
-`docs/agents/domain.md`.
+- Conventional Commits, without a scope: `fix: correct a link`.
+- A body says why, when the title and the diff do not show it. Otherwise leave it
+  out.
+- No line credits an AI or a co-author: whoever commits a change answers for it.
+- American English, as in the Go standard library and OAuth's own names. `make spell`
+  catches common British spellings, not all of them.
+- Every claim in a commit message or a document is literally true. "Passes the OpenID
+  conformance suite for Basic OP" is a claim; "certified" or "compliant" is not, until
+  it is.

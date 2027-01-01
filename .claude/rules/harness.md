@@ -1,30 +1,26 @@
 ---
 paths:
-  - ".claude/hooks/**"
-  - ".githooks/**"
-  - "scripts/**"
+  - "scripts/*.sh"
   - "internal/harness/**"
   - "conformance/runner/**"
   - ".github/workflows/**"
-  - "Makefile"
+  - "project.mk"
 ---
 
-# Harness scripts and their tests
+# pulsar's own scripts and their tests
 
-- A script opens with what it does, who calls it and what its exit statuses
-  mean. macOS runs it with Bash 3.2: no associative arrays or `mapfile`, and
-  under `set -u` an array that may be empty expands as
-  `${a[@]+"${a[@]}"}`.
-- Assign a command's output before looping over it. In `for x in $(cmd)` a
-  `cmd` that fails leaves an empty list, and the check passes.
-- A hook that must be heard exits 2 with the reason on stderr; any other
-  failure lets the action through. A `Stop` hook also writes to stdout, or
-  Claude Code can take its failure for a missing script.
-- Logic in a workflow or the Makefile that can be wrong goes in a script,
-  where a test reaches it. Untrusted text reaches a script through the
-  environment or a file.
-- Every script has a test in `internal/harness/`, in Go, or its section of
-  `docs/harness.md` says why it has none. The test runs it with
-  `scriptCommand`, by its path and in an environment built from nothing,
-  with fakes first on `PATH` for the tools it calls. Test the failure of
-  each step as well as its success.
+`.claude/rules/shell-style.md` has the rules on writing one. These are what it
+leaves to the project.
+
+- Logic that can be wrong goes in a script, where a test reaches it, and not in
+  a workflow or `project.mk`.
+- Text from outside, such as a pull request's title, reaches a script through
+  the environment or a file, never as part of a command.
+- The test is in `internal/harness/`, in Go. It runs the script with
+  `scriptCommand`: by its path, in an environment built from nothing, with fakes
+  first on `PATH` for the tools it calls.
+- Test the failure of each step as well as its success: a step that fails in
+  silence looks like one that passed.
+- A script without a test says why in `docs/harness.md`.
+- The scripts of the template, in `scripts/harness/`, `.claude/hooks/` and
+  `.githooks/`, are tested there and not here.

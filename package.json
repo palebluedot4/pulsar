@@ -1,7 +1,17 @@
 {
+  "name": "pulsar",
   "private": true,
   "description": "Pinned Node tools for the repository's gate; not part of the provider.",
+  "license": "Apache-2.0",
+  "type": "module",
   "packageManager": "pnpm@12.31.0",
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.15.1",
+      "onFail": "download"
+    }
+  },
   "devDependencies": {
     "markdownlint-cli2": "0.25.0",
     "prettier": "3.10.3"

@@ -1,89 +1,88 @@
+# From the template; a change belongs there, except where a line says otherwise.
 version: "2"
 
-# Enabling is an allowlist, never `enable-all`: a linter set that grows on its
-# own turns a green build red without anyone changing a line, and a gate that
-# is not deterministic is not a gate.
-
+# An allowlist, never `default: all`: a release that adds linters must not turn a green gate red.
 linters:
+  # This project's exceptions replace the examples here, each with its reason.
+  # disable:
+  #   - godot # a whole linter
   default: standard
   enable:
-    # Context discipline (Go Code Review Comments, Google Go Style Guide).
+    - bodyclose # bugs; silent where there is nothing to check
     - containedctx
-    - contextcheck
-    - fatcontext
-    - noctx
-
-    # Errors.
+    - copyloopvar
+    - depguard
+    - durationcheck
     - errname
     - errorlint
-    - nilerr
-    - nilnil
-
-    # Correctness where an identity provider lives.
-    - bodyclose
-    - errchkjson
-    - exhaustive
-    - gosec
-    - sloglint
-
-    # Idiom and modern usage.
-    - copyloopvar
-    - exptostd
-    - gocritic
-    - modernize
-    - perfsprint
-    - predeclared
-    - reassign
-    - revive
-    - unconvert
-    - usestdlibvars
-
-    # Tests (Go Test Comments: no assertion libraries, no reflect.DeepEqual).
-    - depguard
+    - fatcontext
     - forbidigo
-    - thelper
-    - tparallel
-    - usetesting
-
-    # Housekeeping.
-    - durationcheck
+    - gocritic
     - godot
     - misspell
+    - modernize
     - nakedret
+    - nilerr
+    - nilnil
+    - noctx
     - nolintlint
-
+    - perfsprint
+    - predeclared
+    - revive
+    - thelper
+    - tparallel
+    - unconvert
+    - usestdlibvars
+    - usetesting
+    # This project's own linters go below this line.
+    - contextcheck
+    - errchkjson
+    - exhaustive
+    - exptostd
+    - gosec
+    - reassign
+    - sloglint
   exclusions:
-    # gosec's G103 and G304 heuristics, and G204's message for a plain
-    # variable; G204's other messages, G702 and G703 still report. See
-    # docs/research/linters.md.
-    presets:
-      - common-false-positives
-
+    # gosec's G103 and G304, and G204 for a plain variable: docs/research/linters.md.
+    presets: [common-false-positives]
+    warn-unused: true
   settings:
+    sloglint: { no-global: all, context: scope }
     depguard:
       rules:
         assertions:
           deny:
-            - pkg: github.com/stretchr/testify
-              desc: compare with github.com/google/go-cmp; see AGENTS.md
+            - {
+                pkg: github.com/stretchr/testify,
+                desc: "compare with == or go-cmp; see Go Test Comments",
+              }
+    errorlint: { errorf: false } # %v is a legitimate choice: GO-1
     forbidigo:
       forbid:
-        - pattern: ^reflect\.DeepEqual$
-          msg: use cmp.Diff from github.com/google/go-cmp
-    misspell:
-      locale: US
-    nolintlint:
-      require-explanation: true
-      require-specific: true
-    sloglint:
-      no-global: all
-      context: scope
+        - {
+            pattern: '^reflect\.DeepEqual$',
+            msg: "use cmp.Diff from github.com/google/go-cmp",
+          }
+    misspell: { locale: US }
+    modernize: { disable: [omitzero] } # deletes omitempty, which encoding/json/v2 reads
+    nolintlint: { require-explanation: true, require-specific: true }
+    revive:
+      enable-default-rules: true # naming a rule drops the defaults otherwise
+      rules:
+        - name: package-naming
+          arguments: [{ check-extra-bad-name: true }]
+        - name: string-format
+          arguments:
+            - [
+                "fmt.Errorf[0]",
+                "!/^(failed to|unable to|could not|couldn.t) .*%[vw]$/",
+                'name the action: "load config: %w"',
+              ]
+            - [
+                "t.Errorf[0],t.Fatalf[0]",
+                "!/^(got|expected|want) /",
+                'write "Func(%v) = %v, want %v"',
+              ]
 
 formatters:
-  enable:
-    - gofmt
-    - goimports
-  settings:
-    goimports:
-      local-prefixes:
-        - github.com/palebluedot4/pulsar
+  enable: [gofmt, goimports]

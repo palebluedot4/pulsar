@@ -37,10 +37,15 @@ var (
 	pathEnd = regexp.MustCompile(`(?:/|\.(?:go|json|jsonc|md|mod|sh|sql|yaml|yml))$`)
 )
 
+// templateRule is what a rule file from the template says of itself. Such a
+// file is written for any project, so a path in it is an example.
+const templateRule = "This file belongs to the template"
+
 // checkPaths checks the paths named in the instructions agents act on.
 func (r *repository) checkPaths() {
 	for _, name := range r.sorted() {
-		rule := strings.HasPrefix(name, ".claude/rules/") && path.Ext(name) == ".md"
+		rule := strings.HasPrefix(name, ".claude/rules/") && path.Ext(name) == ".md" &&
+			!strings.Contains(r.sources[name], templateRule)
 		if name != "AGENTS.md" && !rule {
 			continue
 		}
@@ -64,6 +69,9 @@ func (r *repository) checkLinks() {
 	anchors := make(map[string]map[string]bool) // by file, filled as links name them
 	for _, name := range r.sorted() {
 		src := r.sources[name]
+		if evalCase.MatchString(name) {
+			continue
+		}
 		for _, m := range survey.FindAllStringSubmatchIndex(src, -1) {
 			if p := src[m[2]:m[3]]; !r.exists[p] {
 				r.report("%s: %s does not exist", position(name, src, m[2]), p)

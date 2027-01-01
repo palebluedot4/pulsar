@@ -1,11 +1,13 @@
 package harness
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -93,15 +95,6 @@ func (r *scratchRepo) write(name, content string) {
 	writeFile(r.t, r.dir, name, content)
 }
 
-// link makes name in the repository a symbolic link to the same path of
-// this one, so that a test runs the scripts as they are here.
-func (r *scratchRepo) link(name string) {
-	r.t.Helper()
-	if err := os.Symlink(scriptPath(r.t, name), filepath.Join(r.dir, name)); err != nil {
-		r.t.Fatal(err)
-	}
-}
-
 // exitStatus returns the exit status of a script, given what running it
 // returned; an error other than a non-zero exit fails the test.
 func exitStatus(t *testing.T, err error) int {
@@ -123,7 +116,7 @@ func writeFile(t *testing.T, dir, name, content string) string {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil { //nolint:gosec // The tests themselves choose every path.
 		t.Fatal(err)
 	}
 	return path
@@ -136,4 +129,66 @@ func writeFake(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o755); err != nil { //nolint:gosec // The fake must be executable.
 		t.Fatal(err)
 	}
+}
+
+// fakeStep begins the fake of a tool whose work no test can do, such as
+// docker: step, called with the name of what the tool is asked for, fails with
+// status 7 where FAIL lists it, and where SIGNAL_AT does, first sends SIGNAL to
+// the whole process group, as a terminal does on an interrupt.
+const fakeStep = `#!/bin/sh
+step() {
+	if [ "$1" = "${SIGNAL_AT:-}" ]; then
+		trap '' INT TERM
+		kill -s "$SIGNAL" 0
+	fi
+	case " ${FAIL:-} " in
+	*" $1 "*) exit 7 ;;
+	esac
+}
+`
+
+// fakeDocker stands for docker compose with a stack of three services.
+const fakeDocker = fakeStep + `
+shift 3
+echo "docker $*" >>"$CALLS"
+case $1 in
+config) printf 'postgres\npulsar\nrunner\n' ;;
+logs) echo "log of ${3:-every service}" ;;
+run | up) echo "version $PULSAR_VERSION, secret ${PULSAR_SECRET:?}" ;;
+esac
+step "$1"
+`
+
+// scriptRun is what a script did: its exit status, what it printed, and the
+// calls its fakes logged to the file CALLS names.
+type scriptRun struct {
+	code           int
+	stdout, stderr string
+	calls          []string
+}
+
+// runWithFakes runs the repository's script at name in dir with args, in a
+// process group of its own. fakes holds the fakes by the name of the tool.
+func runWithFakes(t *testing.T, dir, name string, fakes map[string]string, env []string, args ...string) scriptRun {
+	t.Helper()
+	bin := t.TempDir()
+	for tool, content := range fakes {
+		writeFake(t, filepath.Join(bin, tool), content)
+	}
+	calls := writeFile(t, t.TempDir(), "calls", "")
+	cmd := scriptCommand(t, scriptPath(t, name), append([]string{pathFirst(bin), "CALLS=" + calls}, env...), args...)
+	cmd.Dir = dir
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	code := exitStatus(t, cmd.Run())
+	b, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for line := range strings.Lines(string(b)) {
+		lines = append(lines, strings.TrimSuffix(line, "\n"))
+	}
+	return scriptRun{code: code, stdout: stdout.String(), stderr: stderr.String(), calls: lines}
 }

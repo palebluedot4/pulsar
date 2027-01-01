@@ -1,0 +1,26 @@
+# Written by Copier. Never edit it by hand: `make template-update` reads it to
+# find what the template changed.
+_commit: v0.1.4
+_src_path: gh:palebluedot4/nebula
+ci: true
+commit_scopes: []
+description: Reference OpenID Provider in Go
+extra_permissions:
+    allow:
+    - Bash(gh issue view *)
+    - Bash(gh issue list *)
+    - Bash(gh pr view *)
+    - Bash(gh pr diff *)
+    - Bash(gh pr checks *)
+github_owner: palebluedot4
+go_module: github.com/palebluedot4/pulsar
+is_new: false
+languages:
+- go
+license: Apache-2.0
+local_ports: true
+name_origin: ''
+postgres: true
+project_name: pulsar
+public: true
+scale: ''
