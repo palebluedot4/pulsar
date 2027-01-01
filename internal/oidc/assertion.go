@@ -58,7 +58,7 @@ func (p *Provider) authenticateAssertion(ctx context.Context, params url.Values)
 		Now:      now,
 	})
 	if err != nil {
-		return nil, p.serverError(ctx, fmt.Errorf("record client assertion: %w", err))
+		return nil, p.serverError(ctx, fmt.Errorf("record client assertion: %v", err))
 	}
 	if n == 0 {
 		// The assertion, or another of this Client's with its jti, has

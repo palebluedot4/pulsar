@@ -44,7 +44,7 @@ func readParams(w http.ResponseWriter, r *http.Request) (url.Values, error) {
 // nonEmpty returns values without the parameters sent without a value, as
 // if they had not been sent (RFC 6749 §3.1).
 func nonEmpty(values url.Values) url.Values {
-	params := make(url.Values, len(values))
+	params := make(url.Values)
 	for name, vs := range values {
 		for _, v := range vs {
 			if v != "" {

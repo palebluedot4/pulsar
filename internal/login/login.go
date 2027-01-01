@@ -103,8 +103,8 @@ const (
 	noFraming   = "frame-ancestors 'none'"
 )
 
-// Headers of every page this package serves. The page is personal and
-// must not be cached. Its policy allows no script, and no other page may
+// pageHeaders are the headers of every page this package serves. The page is
+// personal and must not be cached. Its policy allows no script, and no other page may
 // frame it, which is how RFC 9700 §4.16 has an authorization server
 // prevent clickjacking; X-Frame-Options does the same for browsers without
 // CSP frame-ancestors.
@@ -157,15 +157,15 @@ func (p ScriptPage) SetHeaders(h http.Header) {
 	h.Set("Content-Security-Policy", p.policy)
 }
 
-// writePage writes the page that t renders from data, with the headers of
-// every page pulsar serves.
-func writePage(w http.ResponseWriter, t *template.Template, data any) error {
+// writePage writes the page that t renders from data, under status, with the
+// headers of every page pulsar serves.
+func writePage(w http.ResponseWriter, status int, t *template.Template, data any) error {
 	var buf bytes.Buffer
 	if err := t.Execute(&buf, data); err != nil {
-		return fmt.Errorf("render the %s page: %w", t.Name(), err)
+		return fmt.Errorf("render the %s page: %v", t.Name(), err)
 	}
 	SetPageHeaders(w.Header())
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(status)
 	_, _ = buf.WriteTo(w) // A failed write means the browser has gone.
 	return nil
 }
@@ -266,7 +266,7 @@ func (s *Sessions) load(r *http.Request) (*http.Request, error) {
 	}
 	ctx, err := s.manager.Load(withStored(r.Context()), token)
 	if err != nil {
-		return nil, fmt.Errorf("load the Login Session: %w", err)
+		return nil, fmt.Errorf("load the Login Session: %v", err)
 	}
 	return r.WithContext(ctx), nil
 }
@@ -282,10 +282,10 @@ func (s *Sessions) start(w http.ResponseWriter, r *http.Request, u *registry.End
 	}
 	ctx, m := r.Context(), s.manager
 	if err := m.RenewToken(ctx); err != nil {
-		return fmt.Errorf("renew the Login Session token: %w", err)
+		return fmt.Errorf("renew the Login Session token: %v", err)
 	}
 	if err := m.Clear(ctx); err != nil {
-		return fmt.Errorf("clear the Login Session: %w", err)
+		return fmt.Errorf("clear the Login Session: %v", err)
 	}
 	m.Put(ctx, subjectKey, u.Subject)
 	m.Put(ctx, authTimeKey, time.Now().Unix())
@@ -297,7 +297,7 @@ func (s *Sessions) start(w http.ResponseWriter, r *http.Request, u *registry.End
 	}
 	token, deadline, err := m.Commit(ctx)
 	if err != nil {
-		return fmt.Errorf("store the Login Session: %w", err)
+		return fmt.Errorf("store the Login Session: %v", err)
 	}
 	m.WriteSessionCookie(ctx, w, token, deadline)
 	return nil
@@ -327,7 +327,7 @@ func (s *Sessions) save(r *http.Request) (bool, error) {
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("save the Login Session: %w", err)
+		return false, fmt.Errorf("save the Login Session: %v", err)
 	}
 	return true, nil
 }
@@ -513,13 +513,9 @@ func tooManyAttempts(wait time.Duration) string {
 
 // render writes the login page with p, under status.
 func (h *handler) render(w http.ResponseWriter, r *http.Request, status int, p page) {
-	var buf bytes.Buffer
-	if err := pageTemplate.Execute(&buf, p); err != nil {
-		h.fail(w, r, fmt.Errorf("render login page: %w", err))
-		return
+	if err := writePage(w, status, pageTemplate, p); err != nil {
+		h.fail(w, r, err)
 	}
-	w.WriteHeader(status)
-	_, _ = buf.WriteTo(w) // A failed write means the browser has gone.
 }
 
 func (h *handler) fail(w http.ResponseWriter, r *http.Request, err error) {

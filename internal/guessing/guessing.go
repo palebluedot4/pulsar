@@ -142,7 +142,7 @@ func (l *Limiter) Attempt(ctx context.Context, target Target) (time.Duration, er
 		})
 	})
 	if err != nil {
-		return 0, fmt.Errorf("record an attempt: %w", err)
+		return 0, fmt.Errorf("record an attempt: %v", err)
 	}
 	return (wait + time.Second - 1).Truncate(time.Second), nil
 }
@@ -166,7 +166,7 @@ func delay(attempts int32) time.Duration {
 // Succeeded forgets the attempts at target, once one has succeeded.
 func (l *Limiter) Succeeded(ctx context.Context, target Target) error {
 	if err := queries.New(l.db).ForgetTarget(ctx, target.mac); err != nil {
-		return fmt.Errorf("forget the attempts: %w", err)
+		return fmt.Errorf("forget the attempts: %v", err)
 	}
 	return nil
 }
@@ -176,7 +176,7 @@ func (l *Limiter) Succeeded(ctx context.Context, target Target) error {
 // is never used; deleting it only bounds how long it stays.
 func DeleteDue(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 	if err := queries.New(db).DeleteForgottenTargets(ctx, now); err != nil {
-		return fmt.Errorf("delete forgotten login attempts: %w", err)
+		return fmt.Errorf("delete forgotten login attempts: %v", err)
 	}
 	return nil
 }

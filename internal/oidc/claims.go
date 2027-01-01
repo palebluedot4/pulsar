@@ -53,11 +53,11 @@ var claimScope = func() map[string]string {
 func endUserClaims(u *registry.EndUser) (map[string]any, error) {
 	data, err := json.Marshal(u.Claims)
 	if err != nil {
-		return nil, fmt.Errorf("encode the claims of %s: %w", u.Subject, err)
+		return nil, fmt.Errorf("encode the claims of %s: %v", u.Subject, err)
 	}
 	var claims map[string]any
 	if err := json.Unmarshal(data, &claims); err != nil {
-		return nil, fmt.Errorf("decode the claims of %s: %w", u.Subject, err)
+		return nil, fmt.Errorf("decode the claims of %s: %v", u.Subject, err)
 	}
 	return claims, nil
 }
@@ -75,7 +75,7 @@ type claimsRequest struct {
 func (c claimsRequest) encode() ([]byte, error) {
 	data, err := json.Marshal(c)
 	if err != nil {
-		return nil, fmt.Errorf("encode the claims requested: %w", err)
+		return nil, fmt.Errorf("encode the claims requested: %v", err)
 	}
 	return data, nil
 }
@@ -85,7 +85,7 @@ func (c claimsRequest) encode() ([]byte, error) {
 func decodeClaimsRequest(data []byte) (claimsRequest, error) {
 	var c claimsRequest
 	if err := json.Unmarshal(data, &c); err != nil {
-		return c, fmt.Errorf("decode the claims requested: %w", err)
+		return c, fmt.Errorf("decode the claims requested: %v", err)
 	}
 	return c, nil
 }
@@ -98,7 +98,7 @@ type requestedClaims map[string]claimRequest
 func (rs requestedClaims) encode() ([]byte, error) {
 	data, err := json.Marshal(rs)
 	if err != nil {
-		return nil, fmt.Errorf("encode the claims requested: %w", err)
+		return nil, fmt.Errorf("encode the claims requested: %v", err)
 	}
 	return data, nil
 }
@@ -108,7 +108,7 @@ func (rs requestedClaims) encode() ([]byte, error) {
 func decodeRequestedClaims(data []byte) (requestedClaims, error) {
 	var rs requestedClaims
 	if err := json.Unmarshal(data, &rs); err != nil {
-		return nil, fmt.Errorf("decode the claims requested: %w", err)
+		return nil, fmt.Errorf("decode the claims requested: %v", err)
 	}
 	return rs, nil
 }

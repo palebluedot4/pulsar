@@ -190,7 +190,7 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request, paths pageP
 		p.logger.ErrorContext(ctx, "authorization endpoint", "error", err)
 		resp.sendError(w, r, errServerError, "")
 	}
-	inter, err := p.sessions.Interaction(r, query) //nolint:contextcheck // r carries the request's context, which Interaction uses.
+	inter, err := p.sessions.FetchInteraction(r, query) //nolint:contextcheck // r carries the request's context, which FetchInteraction uses.
 	if err != nil {
 		fail(err)
 		return

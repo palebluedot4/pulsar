@@ -95,10 +95,10 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// setCredentialHeaders sets the headers of every response of the token
-// and revocation endpoints. Each, success or error, is about a credential,
-// and no cache may keep it (RFC 6749 §5.1); each varies by origin
-// (corsPolicy.check).
+// setCredentialHeaders sets the headers of every response of the token,
+// revocation and UserInfo endpoints. Each, success or error, is about a
+// credential or an End-User, and no cache may keep it (RFC 6749 §5.1); each
+// varies by origin (corsPolicy.check).
 func setCredentialHeaders(w http.ResponseWriter) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
@@ -235,9 +235,9 @@ func (p *Provider) exchangeCode(r *http.Request, params url.Values) (*tokenRespo
 	return resp, nil
 }
 
-// authenticateClient authenticates the Client of a token request by the
-// one method the request uses: client_secret_basic, client_secret_post or
-// private_key_jwt; or, if it uses none, identifies a public Client by its
+// authenticateClient authenticates the Client of a request to the token or
+// revocation endpoint by the one method the request uses:
+// client_secret_basic, client_secret_post or private_key_jwt; or, if it uses none, identifies a public Client by its
 // client_id. A Client registered for another method fails, so that a
 // weaker one cannot stand in for it. It logs every failure that gets
 // invalid_client, under the method the request tried, with the registered
@@ -324,8 +324,8 @@ func (p *Provider) serverError(ctx context.Context, err error) *tokenError {
 	return &tokenError{status: http.StatusInternalServerError, Code: errServerError}
 }
 
-// unauthorized returns the answer to a token request that fails to
-// authenticate client, or a Client that is not known yet, or not
+// unauthorized returns the answer to a request to the token or revocation
+// endpoint that fails to authenticate client, or a Client that is not known yet, or not
 // registered, if it is nil (RFC 6749 §5.2). The answer is the same either
 // way; only the log names the Client.
 func unauthorized(client *registry.Client) *tokenError {

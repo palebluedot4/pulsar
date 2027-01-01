@@ -443,7 +443,7 @@ func Parse(data []byte) (*Registry, error) {
 	for i, e := range f.ResourceServers {
 		s, err := newResourceServer(e)
 		if err != nil {
-			return nil, fmt.Errorf("resource_servers[%d] (identifier %q): %w", i, e.Identifier, err)
+			return nil, fmt.Errorf("resource_servers[%d] (identifier %q): %v", i, e.Identifier, err)
 		}
 		if _, dup := r.resourceServers[s.Identifier]; dup {
 			return nil, fmt.Errorf("resource_servers[%d]: identifier %q is not unique", i, s.Identifier)
@@ -465,7 +465,7 @@ func Parse(data []byte) (*Registry, error) {
 			err = checkClientScopes(c.Scopes, e.ResourceServers, scopeOwner)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("clients[%d] (client_id %q): %w", i, e.ClientID, err)
+			return nil, fmt.Errorf("clients[%d] (client_id %q): %v", i, e.ClientID, err)
 		}
 		c.ResourceServers = e.ResourceServers
 		if _, dup := r.clients[c.ID]; dup {
@@ -476,7 +476,7 @@ func Parse(data []byte) (*Registry, error) {
 	for i, e := range f.EndUsers {
 		u, err := newEndUser(e)
 		if err != nil {
-			return nil, fmt.Errorf("end_users[%d] (username %q): %w", i, e.Username, err)
+			return nil, fmt.Errorf("end_users[%d] (username %q): %v", i, e.Username, err)
 		}
 		if _, dup := r.endUsers[u.Subject]; dup {
 			return nil, fmt.Errorf("end_users[%d]: sub %q is not unique", i, u.Subject)
@@ -571,7 +571,7 @@ func newClient(e clientEntry) (*Client, error) {
 	case needsSecret:
 		h, err := parseClientSecretHash(e.ClientSecretHash)
 		if err != nil {
-			return nil, fmt.Errorf("client_secret_hash: %w", err)
+			return nil, fmt.Errorf("client_secret_hash: %v", err)
 		}
 		c.secretHash = &h
 	}
@@ -583,7 +583,7 @@ func newClient(e clientEntry) (*Client, error) {
 		return nil, fmt.Errorf("jwks is not allowed for %s", e.TokenEndpointAuthMethod)
 	case needsJWKS:
 		if err := checkJWKS(e.JWKS); err != nil {
-			return nil, fmt.Errorf("jwks: %w", err)
+			return nil, fmt.Errorf("jwks: %v", err)
 		}
 		c.JWKS = e.JWKS
 	}
@@ -715,7 +715,7 @@ func newResourceServer(e resourceServerEntry) (*ResourceServer, error) {
 		return nil, errors.New("identifier is required")
 	}
 	if _, err := checkAbsoluteURI(e.Identifier); err != nil {
-		return nil, fmt.Errorf("identifier: %w", err)
+		return nil, fmt.Errorf("identifier: %v", err)
 	}
 	// An access token for a Resource Server holds at least one of its
 	// scopes, so it needs one.
@@ -770,7 +770,7 @@ func checkRedirectURIs(name string, list []string) ([]*url.URL, error) {
 	for i, raw := range list {
 		u, err := checkRedirectURI(raw)
 		if err != nil {
-			return nil, fmt.Errorf("%s[%d]: %w", name, i, err)
+			return nil, fmt.Errorf("%s[%d]: %v", name, i, err)
 		}
 		if slices.Contains(list[:i], raw) {
 			return nil, fmt.Errorf("%s[%d]: %q is listed twice", name, i, raw)
@@ -876,7 +876,7 @@ func checkJWKS(set *jose.JSONWebKeySet) error {
 			return fmt.Errorf("keys[%d]: use %q is not sig", i, k.Use)
 		}
 		if err := checkAssertionKey(k); err != nil {
-			return fmt.Errorf("keys[%d]: %w", i, err)
+			return fmt.Errorf("keys[%d]: %v", i, err)
 		}
 	}
 	return nil
@@ -931,7 +931,7 @@ func checkAbsoluteURI(raw string) (*url.URL, error) {
 		if ue, ok := errors.AsType[*url.Error](err); ok {
 			err = ue.Err
 		}
-		return nil, fmt.Errorf("%q is not a URI: %w", raw, err)
+		return nil, fmt.Errorf("%q is not a URI: %v", raw, err)
 	case !u.IsAbs():
 		return nil, fmt.Errorf("%q is not an absolute URI", raw)
 	case (u.Scheme == "https" || u.Scheme == "http") && u.Host == "":
@@ -966,7 +966,7 @@ func newEndUser(e endUserEntry) (*EndUser, error) {
 	}
 	h, err := parsePasswordHash(e.PasswordHash)
 	if err != nil {
-		return nil, fmt.Errorf("password_hash: %w", err)
+		return nil, fmt.Errorf("password_hash: %v", err)
 	}
 	return &EndUser{Subject: e.Sub, Username: e.Username, Claims: e.Claims, passwordHash: h}, nil
 }

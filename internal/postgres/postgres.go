@@ -87,7 +87,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 		uint64(lockTimeout/LockRetryInterval),
 	))
 	if err != nil {
-		return 0, fmt.Errorf("create migration lock: %w", err)
+		return 0, fmt.Errorf("create migration lock: %v", err)
 	}
 	db := stdlib.OpenDBFromPool(pool)
 	defer db.Close() //nolint:errcheck // Closing this *sql.DB leaves the pool open and cannot fail.
@@ -97,11 +97,11 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 		goose.WithDisableGlobalRegistry(true),
 	)
 	if err != nil {
-		return 0, fmt.Errorf("load migrations: %w", err)
+		return 0, fmt.Errorf("load migrations: %v", err)
 	}
 	results, err := provider.Up(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("apply migrations: %w", err)
+		return 0, fmt.Errorf("apply migrations: %v", err)
 	}
 	return len(results), nil
 }
