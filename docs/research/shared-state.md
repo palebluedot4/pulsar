@@ -1,9 +1,19 @@
+---
+checked: 2026-12-23
+decides:
+  - docs/adr/0004-postgresql-is-the-only-shared-state.md
+---
+
 # Shared state: whether OpenID Providers need Redis
 
 Surveyed 2026-11-05, rechecked 2026-12-23, from official documentation and
 release notes, for
 [ADR 0004](../adr/0004-postgresql-is-the-only-shared-state.md), which keeps all
 shared state in PostgreSQL.
+
+The answer: no surveyed provider requires Redis, so pulsar does not either. Where it
+appears it is an optional cache or a shared session store for a product whose default
+store is in memory.
 
 | Product        | Redis                                                                                                                                                                                                                                                                  | Source                                                                                                                                                                                                                   |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

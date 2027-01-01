@@ -1,3 +1,10 @@
+---
+checked: 2026-12-23
+decides:
+  - docs/adr/0008-client-secrets-hashed-with-sha-256.md
+  - internal/registry/client_secret.go
+---
+
 # Generating and storing Client secrets
 
 How should pulsar generate a Client secret, and store the one it generated?

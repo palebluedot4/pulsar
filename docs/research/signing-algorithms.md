@@ -1,3 +1,12 @@
+---
+checked: 2026-12-23
+look_by: 2027-07-01
+decides:
+  - docs/adr/0003-signing-keys-generated-and-stored-encrypted.md
+  - docs/scope.md
+watches: go-jose
+---
+
 # Signing algorithms: ES256, EdDSA and ML-DSA beside RS256
 
 Surveyed 2026-11-10, rechecked 2026-12-23. It asks whether pulsar should sign
@@ -19,7 +28,7 @@ EdDSA for now, departing from this survey's recommendation then to add ES256:
   RS256 must stay beside it, each token grows by about 3,000 characters or
   more, and go-oidc cannot check its `at_hash`.
 
-AGENTS.md's "Deliberately not doing" records all three. The evidence of
+`docs/scope.md` records all three. The evidence of
 2026-12-23 supports the decision: NIST IR 8547 removes the one argument that
 might have favored ES256 or EdDSA on time.
 
@@ -136,7 +145,7 @@ Sources: <https://www.rfc-editor.org/rfc/rfc7518>,
 - **ASVS 5.0** Appendix C lists RSASSA-PKCS1-v1_5 signatures, which RS256
   is, as disallowed, and 11.2.3 (Level 2) asks for at least 128 bits of
   strength, RSA-3072. OpenID Connect Core §15.1 and RFC 9068 §2.1 require
-  RS256 regardless, and in AGENTS.md's order the specifications win. The
+  RS256 regardless, and the specifications in scope win. The
   key size is pulsar's own choice, in
   [ADR 0003](../adr/0003-signing-keys-generated-and-stored-encrypted.md):
   RSA-3072 would meet 11.2.3 within RS256.

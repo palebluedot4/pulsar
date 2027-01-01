@@ -1,8 +1,25 @@
+---
+checked: 2026-12-23
+look_by: 2027-04-01
+decides:
+  - AGENTS.md
+  - docs/harness.md
+watches: claude-code
+---
+
 # AI-assisted development: current practice
 
+**Changed in January 2027.** pulsar took most of its controls from the template
+[nebula](https://github.com/palebluedot4/nebula/tree/main/docs/research),
+whose `ai-harness.md` decides them now. `CLAUDE.md` is gone, since Claude Code reads
+`AGENTS.md` by itself, and `autoAllowBashIfSandboxed` is off, as Anthropic advises. The
+sandbox no longer opens the network, Docker or the Go caches: the user runs what needs
+them. With the earlier settings, Go's TLS check failed in the macOS sandbox
+(`x509: OSStatus -26276`) unless `enableWeakerNetworkIsolation` was on (tried 2026-11-05),
+and a command could not reach Docker's socket (seen 2026-11-06).
+
 What does current practice recommend for a repository that agents build, and
-what shows that any of it helps? `docs/harness.md` and `AGENTS.md` cite this
-for how agents work here. Surveyed 2026-11-04; rechecked 2026-11-11,
+what shows that any of it helps? `docs/harness.md` rests on this. Surveyed 2026-11-04; rechecked 2026-11-11,
 2026-12-03 and 2026-12-23. The text states what was true at the last
 recheck, with Claude Code 2.1.357; #125 acted on it.
 
@@ -11,6 +28,11 @@ IETF/OpenID specifications governing the product itself. "The Radar" is
 Thoughtworks' Vol. 35 (2026-11-04)
 (<https://www.thoughtworks.com/radar/techniques>). Anything not confirmed
 against a primary source is marked **UNVERIFIED**.
+
+The answer: give the agent a check that it can run before it starts, turn what must
+always hold into a tool or a hook instead of a sentence, keep `AGENTS.md` short, and add
+a control only for a mistake that was seen. Little of it is measured: two controlled
+studies found no measurable effect of context files on correctness.
 
 ## Consensus practices, strongest first
 
@@ -187,8 +209,7 @@ evidence is.
 
 ## Code review
 
-Which tools exist is in [code-review-tools.md](code-review-tools.md), and how
-often to run them in [review-loop.md](review-loop.md).
+How often to run a review is in [review-loop.md](review-loop.md).
 
 - Against the spec, by another context: build in a fresh session, then review
   the diff against SPEC.md with a subagent.
@@ -281,15 +302,15 @@ harness has "little effect on success rate but a much larger effect on cost".
 It measures the products, not a repository's own gates and hooks, and not
 safety. <https://arxiv.org/abs/2612.05657>
 
-## What pulsar took from the last recheck
+## What pulsar took from the recheck of December 2026
 
-All in #125; `docs/harness.md` says what is in force.
+All in #125. `docs/harness.md` says what is in force now.
 
 - Nothing sandboxed and no built-in tool may write `bin/` and
   `node_modules/`, which the format hook runs outside the sandbox. The
   Makefile and the tests stay editable, so the Stop hook's risk remains.
-- `failIfUnavailable` is on. `autoAllowBashIfSandboxed` stays on, against
-  Anthropic's advice. The Stop gate writes its failure to stdout too.
+- `failIfUnavailable` is on. `autoAllowBashIfSandboxed` stayed on, against
+  Anthropic's advice, until January 2027. The Stop gate writes its failure to stdout too.
 - `make mutation` runs the packages a branch changes, not all of them.
 - `repocheck` fails on a path in `AGENTS.md` that does not exist, and the
   layout section there was cut to what the tree does not say.

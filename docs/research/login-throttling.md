@@ -1,3 +1,10 @@
+---
+checked: 2026-12-23
+decides:
+  - docs/adr/0005-logins-throttled-per-end-user-by-delay.md
+  - internal/guessing/guessing.go
+---
+
 # Login throttling and concurrent password hashing
 
 What the specifications in scope, security guidance and other providers
@@ -9,6 +16,12 @@ latest releases: Keycloak 26.8.4, Authelia v4.39.28, authentik
 version/2026.11.1, Zitadel v4.23.2, Ory Kratos and Hydra v26.2.0 and Dex
 v2.46.1. [ADR 0005](../adr/0005-logins-throttled-per-end-user-by-delay.md) is
 the decision. Anything not confirmed is marked **UNVERIFIED**.
+
+The answer: failed logins are counted per End-User in PostgreSQL, and a delay that grows
+with each failure, at most 15 minutes, is answered with 429 before any password is
+hashed. Lockout was rejected, since it lets anyone lock out a known account, and so was a
+count per address alone, which proxy networks defeat. Client secrets are not throttled:
+their entropy protects them. The reasons are under [Conclusion](#conclusion).
 
 ## Normative text
 

@@ -1,3 +1,10 @@
+---
+checked: 2026-12-23
+decides:
+  - docs/requirements/README.md
+  - internal/cmd/repocheck/main.go
+---
+
 # Selecting and checking requirements
 
 How a project built to a standard records which normative statements it

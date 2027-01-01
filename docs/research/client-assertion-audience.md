@@ -1,3 +1,11 @@
+---
+checked: 2026-12-23
+look_by: 2027-07-01
+decides:
+  - docs/adr/0006-client-assertions-name-the-issuer-as-sole-audience.md
+  - internal/oidc/assertion.go
+---
+
 # The audience of a client assertion
 
 What the specifications in scope, the OpenID Foundation, the conformance

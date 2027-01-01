@@ -1,3 +1,11 @@
+---
+checked: 2026-12-23
+decides:
+  - internal/postgres/postgres.go
+  - docs/configuration.md
+watches: pgx
+---
+
 # Connection pool settings
 
 Surveyed 2026-12-23. It asks whether pulsar should set pgxpool's settings in

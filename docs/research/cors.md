@@ -1,3 +1,10 @@
+---
+checked: 2026-12-23
+decides:
+  - internal/oidc/cors.go
+  - docs/requirements/rfc10017.md
+---
+
 # CORS for browser-based Clients
 
 What the specifications in scope, the Fetch standard and two open-source
@@ -9,6 +16,11 @@ against the releases node-oidc-provider v9.16.3 and Keycloak 26.8.4. What hosted
 providers do, and what the conformance suite checks, was surveyed earlier
 ([UserInfo and the claims parameter](userinfo-and-claims.md#cors-at-userinfo-and-the-token-endpoint)).
 Anything not confirmed is marked **UNVERIFIED**.
+
+The answer: the token endpoint and UserInfo allow the origins of the Client's redirect
+URIs, the JWK Set sends `*`, and the authorization endpoint sends no CORS headers. A
+refused request changes nothing. The reasons are under
+[What pulsar does](#what-pulsar-does).
 
 ## Normative text
 

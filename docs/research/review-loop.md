@@ -1,13 +1,24 @@
+---
+checked: 2026-12-23
+decides: []
+watches: claude-code
+---
+
 # Review loop: how many reviews, at what level, and where the procedure lives
+
+**Replaced in January 2027.** The procedure is no longer in `AGENTS.md`. The skill
+`review-change`, from the template
+[nebula](https://github.com/palebluedot4/nebula/tree/main/docs/research),
+picks a level from the diff: no review, one, or up to three rounds of
+`/code-review high`, so the later rounds no longer run at `medium`. Its `code-review.md`
+is the survey behind it, and uses the counts below.
 
 Surveyed 2026-12-03 for the procedure in "Before a pull request" in
 `AGENTS.md`, and rechecked on 2026-12-23. It answers four questions. What
 does each bundled review do? What do the vendors and published measurements
 say about repeating a review, capping the rounds, lowering the level and
 adding reviewers? Where does a mandatory per-change procedure go? And which
-procedure is best supported for a repository with one maintainer? Which tools
-exist, their versions and how they update is
-`docs/research/code-review-tools.md`.
+procedure is best supported for a repository with one maintainer?
 
 Sources, read on 2026-12-23: Claude Code's documentation at
 code.claude.com/docs, its changelog (latest entry 2.1.357, 2026-12-23) and

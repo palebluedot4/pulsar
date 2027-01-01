@@ -1,16 +1,30 @@
+---
+checked: 2026-12-23
+look_by: 2027-07-01
+decides:
+  - .github/dependabot.yml
+watches: dependabot
+---
+
 # Dependency updates: keeping every pin current with one maintainer
+
+**Changed in January 2027.** The group, the month and the seven days stayed, and so did
+the reasons. The pinned tools and GitHub's actions now come from the template
+[nebula](https://github.com/palebluedot4/nebula/tree/main/docs/research),
+which bumps them, and CI starts PostgreSQL from the Compose file, so it has no image of
+its own to bump. What is left to do by hand is in `AGENTS.md`, under Dependencies.
 
 Surveyed 2026-12-23. It asks how a repository with one maintainer should keep
 every pinned version current, and whether that can arrive as one pull request
 a month instead of several, because merging many small ones is tedious and
 some pins get no pull request at all. It does not reopen pinning by tag and
-digest, which is settled (`docs/harness.md`, Versions).
+digest, which is settled.
 
 The answer, carried out in #125: one Dependabot group for the Go modules, the
 actions and the images, monthly, with a seven-day cooldown, finished by hand in
 the same pull request with the rest; and `make repocheck` fails when the
 `postgres` images differ. The configuration is `.github/dependabot.yml`, and
-what is bumped by hand is listed in `docs/harness.md` (Versions). Renovate was
+what is bumped by hand was listed in `docs/harness.md`. Renovate was
 not taken.
 
 Read for it: GitHub's documentation on 2026-12-23; `dependabot-core` at
@@ -239,7 +253,7 @@ repository still named 1.27.4, and run with 1.27.4 it reported three
 ([go-dependencies.md](go-dependencies.md#go-releases)); since #125 the gate
 runs it with the release the repository names. CI runs only on a push or a
 pull request, so a quiet repository does not hear of one. A weekly scheduled
-run of `make vulncheck` would close that; it was not taken up.
+run of `make govulncheck` would close that; it was not taken up.
 
 ## What would change this
 

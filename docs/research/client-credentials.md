@@ -1,3 +1,10 @@
+---
+checked: 2026-12-23
+decides:
+  - docs/adr/0007-a-machine-clients-sub-is-its-client-id.md
+  - internal/oidc/token.go
+---
+
 # The client credentials grant
 
 Surveyed 2026-11-10 for #88, and rechecked 2026-12-23. It asks how pulsar

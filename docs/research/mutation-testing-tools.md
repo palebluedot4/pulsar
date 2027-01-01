@@ -1,3 +1,13 @@
+---
+checked: 2026-11-11
+look_by: 2027-07-01
+decides:
+  - docs/mutation-testing.md
+  - tools/go.mod
+  - project.mk
+watches: go-mutesting, gremlins
+---
+
 # Mutation testing tools for Go
 
 Surveyed 2026-11-11; rechecked 2026-12-23, after gremlins' first releases in
@@ -10,6 +20,12 @@ run by hand, not a gate (#5), so a run of hours is acceptable; what matters
 is that every check is measured and that every status is true. The tests use one
 shared PostgreSQL, so mutants run one at a time. Follows the first run with
 gremlins (`docs/mutation-testing.md`).
+
+The answer: avito-tech/go-mutesting, pinned by commit and run through
+`scripts/mutation-exec.sh`. It was the only candidate that measured every check #5
+names. gremlins was rejected because it lacks the two operators that Google reports as
+productive, statement block removal and replacing a logical term. The reasons and the
+other tools are under [Decision](#decision).
 
 ## Findings
 

@@ -1,3 +1,13 @@
+---
+checked: 2026-12-23
+look_by: 2027-07-01
+decides:
+  - Dockerfile
+  - conformance/runner/Dockerfile
+  - conformance/compose.yaml
+  - examples/compose.yaml
+---
+
 # Container files: the Dockerfiles and the Compose stacks
 
 Surveyed 2026-12-03; rechecked 2026-12-23. It asks whether pulsar's container
@@ -7,7 +17,7 @@ distroless recommend: `Dockerfile`, `.dockerignore`,
 `examples/compose.yaml`. Their purpose bounds the answer: two test stacks,
 run by `make conformance` and `make examples` on a developer's machine and in
 CI, and an image that is never published. Pinning by tag and digest is
-settled (`docs/harness.md`, Versions), and how pins are bumped is in
+settled, and how pins are bumped is in
 [dependency-updates.md](dependency-updates.md).
 
 The answer: they do. One change was made, on 2026-12-04: the `Dockerfile`

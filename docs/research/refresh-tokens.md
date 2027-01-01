@@ -1,3 +1,10 @@
+---
+checked: 2026-12-23
+decides:
+  - internal/oidc/token.go
+  - docs/behavior.md
+---
+
 # Refresh tokens: what the conformance suite checks and what other providers do
 
 Surveyed 2026-11-06 and 2026-11-07 for #47, #51, #52 and #53, and rechecked
