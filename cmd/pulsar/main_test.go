@@ -81,8 +81,8 @@ func TestRun(t *testing.T) {
 		"PULSAR_DATABASE_URL": postgrestest.NewDatabase(t),
 	})
 	listening := p.waitFor("listening")
-	if listening.Version != version {
-		t.Errorf("run() logged listening with version %q, want %q", listening.Version, version)
+	if want := buildVersion(); listening.Version != want {
+		t.Errorf("run() logged listening with version %q, want %q", listening.Version, want)
 	}
 	addr := listening.Addr
 	p.waitMigrated()

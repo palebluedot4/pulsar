@@ -86,8 +86,8 @@ Two smaller facts about pulsar's tags:
   prefix ([reference](https://go.dev/ref/mod#vcs-version)); nothing imports
   them, so they need none.
 - `go install` of a tagged version runs no Makefile, so nothing sets
-  `main.version` and `pulsar version` prints `(devel)`
-  (`cmd/pulsar/main.go`). This is read from the source, not run.
+  `main.version`, and `pulsar version` prints the version that Go records,
+  the tag (`cmd/pulsar/main.go`). This is read from the source, not run.
 
 ## `git describe` in CI
 
