@@ -57,13 +57,13 @@ const callbackPath = "/callback"
 func SignIn(ctx context.Context, cfg Config) (*Session, error) {
 	provider, err := oidc.NewProvider(ctx, cfg.Issuer)
 	if err != nil {
-		return nil, fmt.Errorf("discover %s: %w", cfg.Issuer, err)
+		return nil, fmt.Errorf("discover %s: %v", cfg.Issuer, err)
 	}
 	var meta struct {
 		IssParameter bool `json:"authorization_response_iss_parameter_supported"`
 	}
 	if err := provider.Claims(&meta); err != nil {
-		return nil, fmt.Errorf("discovery document of %s: %w", cfg.Issuer, err)
+		return nil, fmt.Errorf("discovery document of %s: %v", cfg.Issuer, err)
 	}
 
 	// A port the operating system chooses, on the loopback interface
@@ -73,7 +73,7 @@ func SignIn(ctx context.Context, cfg Config) (*Session, error) {
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
-		return nil, fmt.Errorf("listen on the loopback interface: %w", err)
+		return nil, fmt.Errorf("listen on the loopback interface: %v", err)
 	}
 
 	endpoint := provider.Endpoint()
@@ -93,7 +93,7 @@ func SignIn(ctx context.Context, cfg Config) (*Session, error) {
 	// Connect Core 1.0 §3.1.2.1).
 	verifier := oauth2.GenerateVerifier()
 	state, nonce := rand.Text(), rand.Text()
-	resource := []oauth2.AuthCodeOption{}
+	var resource []oauth2.AuthCodeOption
 	if cfg.Resource != "" {
 		resource = append(resource, oauth2.SetAuthURLParam("resource", cfg.Resource))
 	}
@@ -114,7 +114,7 @@ func SignIn(ctx context.Context, cfg Config) (*Session, error) {
 	}()
 
 	if err := cfg.OpenBrowser(ctx, authURL); err != nil {
-		return nil, fmt.Errorf("open the browser: %w", err)
+		return nil, fmt.Errorf("open the browser: %v", err)
 	}
 	var code string
 	select {
@@ -131,7 +131,7 @@ func SignIn(ctx context.Context, cfg Config) (*Session, error) {
 	// endpoint.
 	token, err := oauthCfg.Exchange(ctx, code, append([]oauth2.AuthCodeOption{oauth2.VerifierOption(verifier)}, resource...)...)
 	if err != nil {
-		return nil, fmt.Errorf("redeem the code: %w", err)
+		return nil, fmt.Errorf("redeem the code: %v", err)
 	}
 
 	// The ID token is verified as OpenID Connect Core 1.0 §3.1.3.7 says:
@@ -139,7 +139,7 @@ func SignIn(ctx context.Context, cfg Config) (*Session, error) {
 	rawIDToken, _ := token.Extra("id_token").(string)
 	idToken, err := provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}).Verify(ctx, rawIDToken)
 	if err != nil {
-		return nil, fmt.Errorf("verify the ID token: %w", err)
+		return nil, fmt.Errorf("verify the ID token: %v", err)
 	}
 	if idToken.Nonce != nonce {
 		return nil, errors.New("the ID token's nonce is not the one sent")
@@ -218,20 +218,6 @@ func AddNote(ctx context.Context, apiURL, accessToken, text string) error {
 	return call(ctx, http.MethodPost, apiURL+"/notes", accessToken, b, http.StatusCreated, nil)
 }
 
-// statusError is the error of a call the API answered with an unexpected
-// status.
-type statusError struct {
-	Status          int
-	WWWAuthenticate string
-}
-
-func (e *statusError) Error() string {
-	if e.WWWAuthenticate != "" {
-		return fmt.Sprintf("the API answered %d: %s", e.Status, e.WWWAuthenticate)
-	}
-	return fmt.Sprintf("the API answered %d", e.Status)
-}
-
 // call sends a request to the API with the access token in the
 // Authorization header (RFC 6750 §2.1), and decodes the response's body
 // into out, unless it is nil.
@@ -250,7 +236,10 @@ func call(ctx context.Context, method, url, accessToken string, body []byte, wan
 	}
 	defer resp.Body.Close() //nolint:errcheck // Closing a response body reports nothing to act on.
 	if resp.StatusCode != want {
-		return &statusError{Status: resp.StatusCode, WWWAuthenticate: resp.Header.Get("WWW-Authenticate")}
+		if c := resp.Header.Get("WWW-Authenticate"); c != "" {
+			return fmt.Errorf("the API answered %d: %s", resp.StatusCode, c)
+		}
+		return fmt.Errorf("the API answered %d", resp.StatusCode)
 	}
 	if out == nil {
 		return nil

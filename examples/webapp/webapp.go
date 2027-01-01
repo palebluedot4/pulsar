@@ -165,7 +165,7 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 	// cfg.Issuer exactly (OpenID Connect Discovery 1.0 §4.3).
 	provider, err := oidc.NewProvider(ctx, cfg.Issuer)
 	if err != nil {
-		return nil, fmt.Errorf("webapp: discover %s: %w", cfg.Issuer, err)
+		return nil, fmt.Errorf("webapp: discover %s: %v", cfg.Issuer, err)
 	}
 	var meta struct {
 		IssParameter       bool   `json:"authorization_response_iss_parameter_supported"`
@@ -173,14 +173,14 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 		EndSessionEndpoint string `json:"end_session_endpoint"`
 	}
 	if err := provider.Claims(&meta); err != nil {
-		return nil, fmt.Errorf("webapp: the discovery document of %s: %w", cfg.Issuer, err)
+		return nil, fmt.Errorf("webapp: the discovery document of %s: %v", cfg.Issuer, err)
 	}
 	if meta.RevocationEndpoint == "" || meta.EndSessionEndpoint == "" {
 		return nil, fmt.Errorf("webapp: the discovery document of %s has no revocation_endpoint or end_session_endpoint", cfg.Issuer)
 	}
 	endSession, err := url.Parse(meta.EndSessionEndpoint)
 	if err != nil {
-		return nil, fmt.Errorf("webapp: end_session_endpoint: %w", err)
+		return nil, fmt.Errorf("webapp: end_session_endpoint: %v", err)
 	}
 
 	endpoint := provider.Endpoint()
@@ -464,10 +464,10 @@ func (s *Server) accessToken(ctx context.Context, sess *session) (string, error)
 	// as invalid_client, leaves the session unable to get an access token
 	// (RFC 6749 §5.2); only a request that got no answer may succeed later.
 	if _, ok := errors.AsType[*oauth2.RetrieveError](err); ok {
-		return "", fmt.Errorf("%w: %w", errRefreshRefused, err)
+		return "", fmt.Errorf("%w: %v", errRefreshRefused, err)
 	}
 	if err != nil {
-		return "", fmt.Errorf("webapp: refresh: %w", err)
+		return "", fmt.Errorf("webapp: refresh: %v", err)
 	}
 	// The refresh token pulsar returned replaces the one redeemed, which
 	// pulsar will not accept again (RFC 9700 §4.14.2).
@@ -526,7 +526,7 @@ func (s *Server) revoke(ctx context.Context, refreshToken string) error {
 	form := url.Values{"token": {refreshToken}, "token_type_hint": {"refresh_token"}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.revocationEndpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return fmt.Errorf("webapp: revoke: %w", err)
+		return fmt.Errorf("webapp: revoke: %v", err)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	// The client_id and secret are form-encoded before they are joined
@@ -534,7 +534,7 @@ func (s *Server) revoke(ctx context.Context, refreshToken string) error {
 	req.SetBasicAuth(url.QueryEscape(s.cfg.ClientID), url.QueryEscape(s.cfg.ClientSecret))
 	resp, err := s.cfg.HTTPClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("webapp: revoke: %w", err)
+		return fmt.Errorf("webapp: revoke: %v", err)
 	}
 	defer resp.Body.Close() //nolint:errcheck // Closing a response body reports nothing to act on.
 	_, _ = io.Copy(io.Discard, resp.Body)
