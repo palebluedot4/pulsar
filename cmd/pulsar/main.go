@@ -68,6 +68,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -94,13 +95,11 @@ const (
 	idleTimeout       = 120 * time.Second
 )
 
-// version is what the build stamps with -ldflags "-X main.version=...":
+// version is what an image build stamps with -ldflags "-X main.version=...":
 // the Dockerfile stamps its VERSION build argument, which make conformance
-// and make examples set to `git describe --tags --always --dirty`. A build
-// that stamps nothing, such as go run or a plain docker build, reports
-// "(devel)", as Go's build information does for a module built without a
-// version.
-var version = "(devel)"
+// and make examples set to `git describe --tags --always --dirty`. Other
+// builds leave it empty; buildVersion is what to report.
+var version string
 
 // shutdownTimeout bounds how long in-flight requests may take to finish once
 // shutdown begins.
@@ -111,6 +110,21 @@ func main() {
 		fmt.Fprintf(os.Stderr, "pulsar: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+// buildVersion returns the version pulsar was built as: the stamped one, or
+// else the one the go command recorded from the module or from Git. It is
+// "(devel)" if there is neither, as under go run.
+func buildVersion() string {
+	if version != "" {
+		return version
+	}
+	// The go command records an empty version when it is given main.go rather
+	// than the package.
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		return info.Main.Version
+	}
+	return "(devel)"
 }
 
 // usage is the command line pulsar accepts.
@@ -127,7 +141,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		// It needs no configuration, and does not wait on anything.
 		return printClientSecret(stdout)
 	case "version":
-		_, err := fmt.Fprintln(stdout, version)
+		_, err := fmt.Fprintln(stdout, buildVersion())
 		return err
 	case "--help", "-help", "-h":
 		_, err := fmt.Fprintln(stdout, usage)
@@ -226,7 +240,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout 
 		IdleTimeout:       idleTimeout,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
-	logger.InfoContext(ctx, "listening", "addr", ln.Addr().String(), "tls", tlsConfig != nil, "version", version)
+	logger.InfoContext(ctx, "listening", "addr", ln.Addr().String(), "tls", tlsConfig != nil, "version", buildVersion())
 
 	// The run ends when a signal cancels ctx, or when the server or the
 	// start fails: either cancels runCtx, which stops the goroutines below.

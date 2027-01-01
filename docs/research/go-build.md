@@ -21,7 +21,8 @@ these projects share. The build line is
 `CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /pulsar ./cmd/pulsar`,
 where `VERSION` is `git describe --tags --always --dirty`; pulsar logs the
 version when it starts listening and prints it with `pulsar version`. Since
-January 2027 the Makefile's `build` writes the binary to `dist/`, without a version.
+January 2027 the Makefile's `build` writes the binary to `dist/`, and a binary that is not
+stamped reports the version in `debug.ReadBuildInfo`.
 
 It came with pulsar's first tag, `v0.1.0`. Under Semantic Versioning, 1.0.0 is
 for software "being used in production" or with "a stable API on which users
@@ -169,8 +170,8 @@ to remove.
 
 - **`-ldflags=-w` alone.** Keeps the symbols and drops DWARF, Docker CLI's
   compromise; three of the ten projects, against five that pass `-s`.
-- **`debug.ReadBuildInfo` in place of `-X`.** Caddy's way, but pulsar's image
-  is built without `.git`, where it reports `(devel)`.
+- **`debug.ReadBuildInfo` in place of `-X` in the image.** Caddy's way, but the
+  image is built without `.git`, where it reports `(devel)`.
 - **Commit and date beside the version.** `git describe` already names the
   commit when the build is not at a tag, and one string is what
   `pulsar version` has to print.
@@ -196,7 +197,7 @@ to remove.
 - A scanner run on the image, or a debugger or eBPF probe attached to it,
   would be the reason to drop `-s`, or `-s` and `-w`.
 - A production CPU profile would be the reason for `-pgo`.
-- `.git` in the build context would reopen `debug.ReadBuildInfo`.
+- `.git` in the build context would reopen `debug.ReadBuildInfo` for the image.
 - Go 1.28 would not: nothing in its
   [draft release notes](https://go.dev/doc/go1.28), read 2026-12-23, changes a
   flag pulsar passes.
