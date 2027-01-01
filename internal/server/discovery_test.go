@@ -29,9 +29,9 @@ func TestDiscovery(t *testing.T) {
 		issuer string
 		path   string // where a Client fetches the document
 	}{
-		{name: "issuer without path", issuer: "https://op.example", path: "/.well-known/openid-configuration"},
-		{name: "issuer with path", issuer: "https://op.example/tenant", path: "/tenant/.well-known/openid-configuration"},
-		{name: "loopback issuer with port", issuer: "http://127.0.0.1:8080", path: "/.well-known/openid-configuration"},
+		{name: "issuer_without_path", issuer: "https://op.example", path: "/.well-known/openid-configuration"},
+		{name: "issuer_with_path", issuer: "https://op.example/tenant", path: "/tenant/.well-known/openid-configuration"},
+		{name: "loopback_issuer_with_port", issuer: "http://127.0.0.1:8080", path: "/.well-known/openid-configuration"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -105,19 +105,22 @@ func TestDiscovery(t *testing.T) {
 func TestNotFound(t *testing.T) {
 	t.Parallel()
 
-	paths := []string{
-		"/.well-known/openid-configuration",
-		"/userinfo",
-		"/jwks",
+	tests := []struct {
+		name string
+		path string
+	}{
+		{name: "discovery_document", path: "/.well-known/openid-configuration"},
+		{name: "UserInfo", path: "/userinfo"},
+		{name: "JWK_Set", path: "/jwks"},
 	}
-	for _, path := range paths {
-		t.Run(path, func(t *testing.T) {
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			rec := httptest.NewRecorder()
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tt.path, http.NoBody)
 			newHandlerWithoutDatabase(t, "https://op.example/tenant").ServeHTTP(rec, req)
 			if rec.Code != http.StatusNotFound {
-				t.Errorf("GET %s status = %d, want %d", path, rec.Code, http.StatusNotFound)
+				t.Errorf("GET %s status = %d, want %d", tt.path, rec.Code, http.StatusNotFound)
 			}
 		})
 	}

@@ -30,7 +30,10 @@ import (
 func TestSignAndVerifyBeforeLoad(t *testing.T) {
 	t.Parallel()
 
-	_, token := signedBy(t, load(t, postgrestest.Open(t, postgrestest.NewDatabase(t))))
+	_, token, err := signedBy(t, load(t, postgrestest.Open(t, postgrestest.NewDatabase(t))))
+	if err != nil {
+		t.Fatal(err)
+	}
 	keys := signing.New(postgrestest.Open(t, postgrestest.UnreachableURL(t)), secret)
 	if _, err := keys.Active(); err == nil {
 		t.Error("Active() before Load error = nil, want an error")
@@ -53,7 +56,10 @@ func TestVerifyRefusesAlteredJWT(t *testing.T) {
 	t.Parallel()
 
 	keys := load(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
-	_, token := signedBy(t, keys)
+	_, token, err := signedBy(t, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
 	parts := strings.Split(token, ".")
 	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil {
@@ -66,11 +72,11 @@ func TestVerifyRefusesAlteredJWT(t *testing.T) {
 		token string
 	}{
 		{
-			name:  "claims altered",
+			name:  "claims_altered",
 			token: parts[0] + "." + base64.RawURLEncoding.EncodeToString([]byte(`{"iss":"https://attacker.example"}`)) + "." + parts[2],
 		},
 		{
-			name:  "signature altered",
+			name:  "signature_altered",
 			token: parts[0] + "." + parts[1] + "." + base64.RawURLEncoding.EncodeToString(sig),
 		},
 	}
@@ -112,10 +118,10 @@ func TestLoadStoredKey(t *testing.T) {
 		key  crypto.Signer
 		ok   bool
 	}{
-		{name: "an RSA key of 2048 bits", kid: thumbprintOf(t, rsaKey.Public()), key: rsaKey, ok: true},
-		{name: "an RSA key of 1024 bits", kid: thumbprintOf(t, rsa1024.Public()), key: rsa1024},
-		{name: "a P-256 key", kid: thumbprintOf(t, p256.Public()), key: p256},
-		{name: "a kid that is another key's thumbprint", kid: thumbprintOf(t, other.Public()), key: rsaKey},
+		{name: "an_RSA_key_of_2048_bits", kid: thumbprintOf(t, rsaKey.Public()), key: rsaKey, ok: true},
+		{name: "an_RSA_key_of_1024_bits", kid: thumbprintOf(t, rsa1024.Public()), key: rsa1024},
+		{name: "a_P_256_key", kid: thumbprintOf(t, p256.Public()), key: p256},
+		{name: "a_kid_that_is_another_keys_thumbprint", kid: thumbprintOf(t, other.Public()), key: rsaKey},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -147,7 +153,10 @@ func TestLoadRefusesAlteredRetiredKey(t *testing.T) {
 	databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 	synctest.Test(t, func(t *testing.T) {
 		a := startReplica(t, databaseURL)
-		old, _ := signedBy(t, a.KeySet)
+		old, _, err := signedBy(t, a.KeySet)
+		if err != nil {
+			t.Fatal(err)
+		}
 		rotated, err := signing.New(a.pool, secret).Rotate(t.Context())
 		if err != nil {
 			t.Fatalf("Rotate() error = %v", err)
@@ -213,7 +222,7 @@ type databaseFailure struct {
 // that is not stored, and keys that are not read.
 var keyStorageFailures = []databaseFailure{
 	{
-		name: "key not stored",
+		name: "key_not_stored",
 		breakStep: func(t *testing.T, databaseURL string) {
 			t.Helper()
 			postgrestest.FailOn(t, databaseURL, "INSERT", "signing_keys")
@@ -221,7 +230,7 @@ var keyStorageFailures = []databaseFailure{
 		want: postgrestest.RaiseException,
 	},
 	{
-		name: "keys not read",
+		name: "keys_not_read",
 		breakStep: func(t *testing.T, databaseURL string) {
 			t.Helper()
 			postgrestest.Hold(t, databaseURL, "LOCK TABLE signing_keys IN ACCESS EXCLUSIVE MODE")
@@ -240,7 +249,7 @@ func TestLoadDatabaseFailure(t *testing.T) {
 	t.Parallel()
 
 	tests := append(slices.Clone(keyStorageFailures), databaseFailure{
-		name: "key generation lock not taken",
+		name: "key_generation_lock_not_taken",
 		breakStep: func(t *testing.T, databaseURL string) {
 			t.Helper()
 			postgrestest.Hold(t, databaseURL, fmt.Sprintf("SELECT pg_advisory_xact_lock(%d)", signing.GenerationLockID))

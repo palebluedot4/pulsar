@@ -56,7 +56,7 @@ func TestLoad(t *testing.T) {
 		want Config
 	}{
 		{
-			name: "defaults for optional settings",
+			name: "defaults_for_optional_settings",
 			env: map[string]string{
 				"PULSAR_ISSUER":       "https://op.example",
 				"PULSAR_DATABASE_URL": databaseURL,
@@ -66,7 +66,7 @@ func TestLoad(t *testing.T) {
 			want: Config{Addr: ":8080", Issuer: issuer, DatabaseURL: databaseURL, Secret: Secret([]byte(secretDecoded)), RegistryFile: "registry.json"},
 		},
 		{
-			name: "every setting from environment",
+			name: "every_setting_from_environment",
 			env: map[string]string{
 				"PULSAR_ADDR":         "127.0.0.1:9000",
 				"PULSAR_ISSUER":       "https://op.example",

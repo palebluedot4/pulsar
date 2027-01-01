@@ -15,16 +15,17 @@ func TestWithQuery(t *testing.T) {
 
 	params := url.Values{"code": {"c"}}
 	tests := []struct {
+		name string
 		uri  string
 		want string
 	}{
-		{uri: "https://rp.example/cb", want: "https://rp.example/cb?code=c"},
-		{uri: "https://rp.example/cb?tenant=a", want: "https://rp.example/cb?tenant=a&code=c"},
-		{uri: "https://rp.example/cb?", want: "https://rp.example/cb?code=c"},
-		{uri: "https://rp.example/cb?tenant=a&", want: "https://rp.example/cb?tenant=a&code=c"},
+		{name: "no_query", uri: "https://rp.example/cb", want: "https://rp.example/cb?code=c"},
+		{name: "query", uri: "https://rp.example/cb?tenant=a", want: "https://rp.example/cb?tenant=a&code=c"},
+		{name: "ends_in_question_mark", uri: "https://rp.example/cb?", want: "https://rp.example/cb?code=c"},
+		{name: "ends_in_ampersand", uri: "https://rp.example/cb?tenant=a&", want: "https://rp.example/cb?tenant=a&code=c"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.uri, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			if got := withQuery(tt.uri, params); got != tt.want {
 				t.Errorf("withQuery(%q, %v) = %q, want %q", tt.uri, params, got, tt.want)

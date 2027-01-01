@@ -45,49 +45,49 @@ func TestClaimsParameter(t *testing.T) {
 		wantUserInfo map[string]any
 	}{
 		{
-			name: "name in the ID token", scope: "openid", claims: `{"id_token": {"name": null}}`,
+			name: "name_in_the_ID_token", scope: "openid", claims: `{"id_token": {"name": null}}`,
 			wantIDToken: map[string]any{"name": "Alice Smith"}, wantUserInfo: claimsOf(),
 		},
 		{
-			name: "name and email from UserInfo", scope: "openid", claims: `{"userinfo": {"name": null, "email": {"essential": true}}}`,
+			name: "name_and_email_from_UserInfo", scope: "openid", claims: `{"userinfo": {"name": null, "email": {"essential": true}}}`,
 			wantIDToken: none, wantUserInfo: claimsOf(map[string]any{"name": "Alice Smith", "email": "alice@example.com"}),
 		},
 		{
-			name: "email in both", scope: "openid", claims: `{"id_token": {"email": null}, "userinfo": {"email": null}}`,
+			name: "email_in_both", scope: "openid", claims: `{"id_token": {"email": null}, "userinfo": {"email": null}}`,
 			wantIDToken: map[string]any{"email": "alice@example.com"}, wantUserInfo: claimsOf(map[string]any{"email": "alice@example.com"}),
 		},
 		{
-			name: "added to the claims of the scopes", scope: "openid email", claims: `{"userinfo": {"name": null}}`,
+			name: "added_to_the_claims_of_the_scopes", scope: "openid email", claims: `{"userinfo": {"name": null}}`,
 			wantIDToken: none, wantUserInfo: claimsOf(aliceEmail, map[string]any{"name": "Alice Smith"}),
 		},
 		{
-			name: "value that matches", scope: "openid", claims: `{"userinfo": {"email": {"value": "alice@example.com"}}}`,
+			name: "value_that_matches", scope: "openid", claims: `{"userinfo": {"email": {"value": "alice@example.com"}}}`,
 			wantIDToken: none, wantUserInfo: claimsOf(map[string]any{"email": "alice@example.com"}),
 		},
 		{
-			name: "value that does not match", scope: "openid",
+			name: "value_that_does_not_match", scope: "openid",
 			claims:      `{"userinfo": {"email": {"value": "bob@example.com"}}, "id_token": {"email_verified": {"value": false}}}`,
 			wantIDToken: none, wantUserInfo: claimsOf(),
 		},
 		{
-			name: "values, one of which matches", scope: "openid", claims: `{"id_token": {"locale": {"values": ["fr-FR", "en-US"]}}}`,
+			name: "values_one_of_which_matches", scope: "openid", claims: `{"id_token": {"locale": {"values": ["fr-FR", "en-US"]}}}`,
 			wantIDToken: map[string]any{"locale": "en-US"}, wantUserInfo: claimsOf(),
 		},
 		{
-			name: "values, none of which matches", scope: "openid", claims: `{"id_token": {"locale": {"values": ["fr-FR"]}}}`,
+			name: "values_none_of_which_matches", scope: "openid", claims: `{"id_token": {"locale": {"values": ["fr-FR"]}}}`,
 			wantIDToken: none, wantUserInfo: claimsOf(),
 		},
 		{
-			name: "a value with a NUL, beside one that matches", scope: "openid", claims: `{"id_token": {"locale": {"values": ["en-US\u0000", "en-US"]}}}`,
+			name: "a_value_with_a_NUL_beside_one_that_matches", scope: "openid", claims: `{"id_token": {"locale": {"values": ["en-US\u0000", "en-US"]}}}`,
 			wantIDToken: map[string]any{"locale": "en-US"}, wantUserInfo: claimsOf(),
 		},
 		{
-			name: "values with a NUL alone", scope: "openid",
+			name: "values_with_a_NUL_alone", scope: "openid",
 			claims:      `{"userinfo": {"name": {"value": "\u0000"}}, "id_token": {"address": {"values": [{"\u0000": 1}, {"country": ["\u0000"]}]}}}`,
 			wantIDToken: none, wantUserInfo: claimsOf(),
 		},
 		{
-			name: "number and object values that match", scope: "openid",
+			name: "number_and_object_values_that_match", scope: "openid",
 			claims: `{"id_token": {"updated_at": {"value": 1700000000}, "address": {"value": {
 				"formatted": "1 Main St, Springfield, 12345, US", "street_address": "1 Main St",
 				"locality": "Springfield", "region": "IL", "postal_code": "12345", "country": "US"}}}}`,
@@ -95,12 +95,12 @@ func TestClaimsParameter(t *testing.T) {
 			wantUserInfo: claimsOf(),
 		},
 		{
-			name: "value that does not match a claim a scope requests", scope: "openid email",
+			name: "value_that_does_not_match_a_claim_a_scope_requests", scope: "openid email",
 			claims:      `{"userinfo": {"email": {"value": "bob@example.com"}}}`,
 			wantIDToken: none, wantUserInfo: claimsOf(aliceEmail),
 		},
 		{
-			name: "claims and members pulsar does not know", scope: "openid",
+			name: "claims_and_members_pulsar_does_not_know", scope: "openid",
 			claims: `{
 				"userinfo": {"acr": null, "http://example.info/claims/groups": null, "family_name#ja-Kana-JP": null,
 					"name": {"essential": true, "purpose": "greeting"}},
@@ -110,11 +110,11 @@ func TestClaimsParameter(t *testing.T) {
 			wantIDToken: none, wantUserInfo: claimsOf(map[string]any{"name": "Alice Smith"}),
 		},
 		{
-			name: "sub from UserInfo with another value", scope: "openid", claims: `{"userinfo": {"sub": {"value": "` + bobSubject + `"}}}`,
+			name: "sub_from_UserInfo_with_another_value", scope: "openid", claims: `{"userinfo": {"sub": {"value": "` + bobSubject + `"}}}`,
 			wantIDToken: none, wantUserInfo: claimsOf(),
 		},
-		{name: "an empty object", scope: "openid", claims: `{}`, wantIDToken: none, wantUserInfo: claimsOf()},
-		{name: "null members", scope: "openid", claims: `{"userinfo": null, "id_token": null}`, wantIDToken: none, wantUserInfo: claimsOf()},
+		{name: "an_empty_object", scope: "openid", claims: `{}`, wantIDToken: none, wantUserInfo: claimsOf()},
+		{name: "null_members", scope: "openid", claims: `{"userinfo": null, "id_token": null}`, wantIDToken: none, wantUserInfo: claimsOf()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -123,8 +123,8 @@ func TestClaimsParameter(t *testing.T) {
 			if diff := cmp.Diff(tt.wantIDToken, requestedIDTokenClaims(t, handler, idToken)); diff != "" {
 				t.Errorf("ID token claims mismatch (-want +got):\n%s", diff)
 			}
-			if diff := cmp.Diff(tt.wantUserInfo, userInfoClaims(t, userInfo(t, handler, getHeader, accessToken))); diff != "" {
-				t.Errorf("UserInfo claims mismatch (-want +got):\n%s", diff)
+			if diff := userInfoDiff(tt.wantUserInfo, userInfo(t, handler, getHeader, accessToken)); diff != "" {
+				t.Errorf("UserInfo response mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -165,24 +165,24 @@ func TestClaimsParameterInvalid(t *testing.T) {
 		name   string
 		claims []string
 	}{
-		{name: "not JSON", claims: []string{`{"userinfo":`}},
-		{name: "an array", claims: []string{`[]`}},
+		{name: "not_JSON", claims: []string{`{"userinfo":`}},
+		{name: "an_array", claims: []string{`[]`}},
 		{name: "null", claims: []string{`null`}},
-		{name: "userinfo a string", claims: []string{`{"userinfo": "name"}`}},
-		{name: "id_token an array", claims: []string{`{"id_token": ["name"]}`}},
-		{name: "a claim request a string", claims: []string{`{"userinfo": {"name": "yes"}}`}},
-		{name: "a claim request an array", claims: []string{`{"id_token": {"name": []}}`}},
-		{name: "values not an array", claims: []string{`{"userinfo": {"name": {"values": "Alice Smith"}}}`}},
-		{name: "essential not a boolean", claims: []string{`{"id_token": {"name": {"essential": "true"}}}`}},
+		{name: "userinfo_a_string", claims: []string{`{"userinfo": "name"}`}},
+		{name: "id_token_an_array", claims: []string{`{"id_token": ["name"]}`}},
+		{name: "a_claim_request_a_string", claims: []string{`{"userinfo": {"name": "yes"}}`}},
+		{name: "a_claim_request_an_array", claims: []string{`{"id_token": {"name": []}}`}},
+		{name: "values_not_an_array", claims: []string{`{"userinfo": {"name": {"values": "Alice Smith"}}}`}},
+		{name: "essential_not_a_boolean", claims: []string{`{"id_token": {"name": {"essential": "true"}}}`}},
 		{
-			name:   "an Essential acr with a value beside a claim request a string",
+			name:   "an_Essential_acr_with_a_value_beside_a_claim_request_a_string",
 			claims: []string{`{"id_token": {"acr": {"essential": true, "value": "1"}, "name": "yes", "email": "yes"}}`},
 		},
-		{name: "a member given twice", claims: []string{`{"userinfo": {"name": null}, "userinfo": {"email": null}}`}},
-		{name: "a claim given twice", claims: []string{`{"userinfo": {"name": null, "name": {"value": "Bob"}}}`}},
-		{name: "sub with a value that is not a string", claims: []string{`{"id_token": {"sub": {"value": 1}}}`}},
-		{name: "sub with an empty set of values", claims: []string{`{"id_token": {"sub": {"values": []}}}`}},
-		{name: "a value that is not UTF-8", claims: []string{`{"userinfo": {"name": {"value": "Alice` + "\xff" + `"}}}`}},
+		{name: "a_member_given_twice", claims: []string{`{"userinfo": {"name": null}, "userinfo": {"email": null}}`}},
+		{name: "a_claim_given_twice", claims: []string{`{"userinfo": {"name": null, "name": {"value": "Bob"}}}`}},
+		{name: "sub_with_a_value_that_is_not_a_string", claims: []string{`{"id_token": {"sub": {"value": 1}}}`}},
+		{name: "sub_with_an_empty_set_of_values", claims: []string{`{"id_token": {"sub": {"values": []}}}`}},
+		{name: "a_value_that_is_not_UTF_8", claims: []string{`{"userinfo": {"name": {"value": "Alice` + "\xff" + `"}}}`}},
 		{name: "repeated", claims: []string{`{}`, `{}`}},
 	}
 	for _, tt := range tests {
@@ -191,7 +191,7 @@ func TestClaimsParameterInvalid(t *testing.T) {
 			b := &browser{t: t, handler: handler}
 			resp := b.authorize(http.MethodGet, requestWith(url.Values{"claims": tt.claims}))
 			want := url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
-			if diff := cmp.Diff(want, errorResponse(t, resp)); diff != "" {
+			if diff := errorResponseDiff(resp, want); diff != "" {
 				t.Errorf("claims %q: error response mismatch (-want +got):\n%s", tt.claims, diff)
 			}
 		})
@@ -212,9 +212,9 @@ func TestEssentialACRUnmet(t *testing.T) {
 	}{
 		{name: "value", set: url.Values{"claims": {`{"id_token": {"acr": {"essential": true, "value": "urn:mace:incommon:iap:silver"}}}`}}},
 		{name: "values", set: url.Values{"claims": {`{"id_token": {"acr": {"essential": true, "values": ["urn:mace:incommon:iap:silver", "1"]}}}`}}},
-		{name: "an empty set of values", set: url.Values{"claims": {`{"id_token": {"acr": {"essential": true, "values": []}}}`}}},
+		{name: "an_empty_set_of_values", set: url.Values{"claims": {`{"id_token": {"acr": {"essential": true, "values": []}}}`}}},
 		{
-			name: "prompt=none",
+			name: "prompt_none",
 			set:  url.Values{"claims": {`{"id_token": {"acr": {"essential": true, "value": "1"}}}`}, "prompt": {"none"}},
 		},
 	}
@@ -224,7 +224,7 @@ func TestEssentialACRUnmet(t *testing.T) {
 			b := &browser{t: t, handler: handler}
 			resp := b.authorize(http.MethodGet, requestWith(tt.set))
 			want := url.Values{"error": {"unmet_authentication_requirements"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
-			if diff := cmp.Diff(want, errorResponse(t, resp)); diff != "" {
+			if diff := errorResponseDiff(resp, want); diff != "" {
 				t.Errorf("%v: error response mismatch (-want +got):\n%s", tt.set, diff)
 			}
 		})
@@ -244,16 +244,21 @@ func TestClaimsParameterConsent(t *testing.T) {
 	if diff := cmp.Diff([]string{"openid", "profile"}, parseConsentPage(t, resp).scopes); diff != "" {
 		t.Errorf("consent page for name in the ID token scopes mismatch (-want +got):\n%s", diff)
 	}
-	wantCode(t, b.decide(resp, "allow"), "request for name in the ID token, allowed")
+	if err := codeError(b.decide(resp, "allow")); err != nil {
+		t.Fatalf("request for name in the ID token, allowed: %v", err)
+	}
 
 	// The Consent now covers profile, and no other scope.
-	wantCode(t, b.authorize(http.MethodGet, requestWith(url.Values{"scope": {"openid profile"}, "prompt": {"none"}})), "request for profile")
+	if err := codeError(b.authorize(http.MethodGet, requestWith(url.Values{"scope": {"openid profile"}, "prompt": {"none"}}))); err != nil {
+		t.Fatalf("request for profile: %v", err)
+	}
 	resp = b.authorize(http.MethodGet, requestWith(url.Values{"scope": {"openid"}, "claims": {`{"userinfo": {"email": null}}`}}))
 	if diff := cmp.Diff([]string{"openid", "email"}, parseConsentPage(t, resp).scopes); diff != "" {
 		t.Errorf("consent page for email from UserInfo scopes mismatch (-want +got):\n%s", diff)
 	}
-	wantCode(t, b.authorize(http.MethodGet, requestWith(url.Values{"scope": {"openid"}, "claims": {`{"id_token": {"email": {"values": []}}}`}})),
-		"request for email in the ID token with an empty set of values")
+	if err := codeError(b.authorize(http.MethodGet, requestWith(url.Values{"scope": {"openid"}, "claims": {`{"id_token": {"email": {"values": []}}}`}}))); err != nil {
+		t.Fatalf("request for email in the ID token with an empty set of values: %v", err)
+	}
 }
 
 // REQ-CORE-48: a request for the sub Claim in the ID token with a value
@@ -271,7 +276,6 @@ func TestClaimsParameterSubValue(t *testing.T) {
 	b := &browser{t: t, handler: handler}
 	aliceIDToken := idToken(t, handler, b.decide(b.signIn(b.authorize(http.MethodGet, authorizationParams())), "allow"))
 	subValue := func(sub string) string { return `{"id_token": {"sub": {"value": "` + sub + `"}}}` }
-	loginRequired := url.Values{"error": {"login_required"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
 	invalidRequest := url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
 	unchanged := func(_ *browser, resp response) response { return resp }
 
@@ -281,20 +285,20 @@ func TestClaimsParameterSubValue(t *testing.T) {
 		respond func(b *browser, resp response) response
 		want    url.Values // the error response; nil for a code
 	}{
-		{name: "alice's, prompt=none", set: url.Values{"claims": {subValue(aliceSubject)}, "prompt": {"none"}}, respond: unchanged},
-		{name: "no value, prompt=none", set: url.Values{"claims": {`{"id_token": {"sub": {"essential": true}}}`}, "prompt": {"none"}}, respond: unchanged},
+		{name: "alices_prompt_none", set: url.Values{"claims": {subValue(aliceSubject)}, "prompt": {"none"}}, respond: unchanged},
+		{name: "no_value_prompt_none", set: url.Values{"claims": {`{"id_token": {"sub": {"essential": true}}}`}, "prompt": {"none"}}, respond: unchanged},
 		{
-			name: "values, alice's among them", respond: unchanged,
+			name: "values_alices_among_them", respond: unchanged,
 			set: url.Values{"claims": {`{"id_token": {"sub": {"values": ["` + bobSubject + `", "` + aliceSubject + `"]}}}`}},
 		},
 		{
-			name: "alice's, with alice's id_token_hint", respond: unchanged,
+			name: "alices_with_alices_id_token_hint", respond: unchanged,
 			set: url.Values{"claims": {subValue(aliceSubject)}, "id_token_hint": {aliceIDToken}},
 		},
-		{name: "bob's, prompt=none", set: url.Values{"claims": {subValue(bobSubject)}, "prompt": {"none"}}, respond: unchanged, want: loginRequired},
-		{name: "bob's, alice signs in again", set: url.Values{"claims": {subValue(bobSubject)}}, respond: (*browser).reauthenticate, want: loginRequired},
+		{name: "bobs_prompt_none", set: url.Values{"claims": {subValue(bobSubject)}, "prompt": {"none"}}, respond: unchanged, want: loginRequired},
+		{name: "bobs_alice_signs_in_again", set: url.Values{"claims": {subValue(bobSubject)}}, respond: (*browser).reauthenticate, want: loginRequired},
 		{
-			name: "bob's, bob signs in", set: url.Values{"claims": {subValue(bobSubject)}},
+			name: "bobs_bob_signs_in", set: url.Values{"claims": {subValue(bobSubject)}},
 			respond: func(b *browser, resp response) response {
 				resp = b.signInAs(resp, "bob", bobPassword)
 				if resp.status == http.StatusOK {
@@ -304,7 +308,7 @@ func TestClaimsParameterSubValue(t *testing.T) {
 			},
 		},
 		{
-			name: "bob's, with alice's id_token_hint", respond: unchanged,
+			name: "bobs_with_alices_id_token_hint", respond: unchanged,
 			set:  url.Values{"claims": {subValue(bobSubject)}, "id_token_hint": {aliceIDToken}},
 			want: invalidRequest,
 		},
@@ -313,13 +317,17 @@ func TestClaimsParameterSubValue(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			b := &browser{t: t, handler: handler}
-			wantCode(t, b.signIn(b.authorize(http.MethodGet, authorizationParams())), "alice's request")
+			if err := codeError(b.signIn(b.authorize(http.MethodGet, authorizationParams()))); err != nil {
+				t.Fatalf("alice's request: %v", err)
+			}
 			resp := tt.respond(b, b.authorize(http.MethodGet, requestWith(tt.set)))
 			if tt.want == nil {
-				wantCode(t, resp, tt.name)
+				if err := codeError(resp); err != nil {
+					t.Fatalf("%s: %v", tt.name, err)
+				}
 				return
 			}
-			if diff := cmp.Diff(tt.want, errorResponse(t, resp)); diff != "" {
+			if diff := errorResponseDiff(resp, tt.want); diff != "" {
 				t.Errorf("%s: error response mismatch (-want +got):\n%s", tt.name, diff)
 			}
 		})

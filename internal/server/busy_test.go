@@ -57,20 +57,11 @@ func TestBusy(t *testing.T) {
 		reg := flowRegistry(t)
 		handler := newFlowHandlerWithoutDatabaseFor(t, reg)
 		fillHashing(t, reg)
-		// timed returns the response to send, failing the test unless it
-		// takes want.
-		timed := func(name string, want time.Duration, send func() response) response {
-			start := time.Now()
-			resp := send()
-			if got := time.Since(start); got != want {
-				t.Errorf("%s was answered after %v, want %v", name, got, want)
-			}
-			return resp
+		start := time.Now()
+		login := (&browser{t: t, handler: handler}).login("alice", alicePassword, nil)
+		if got, want := time.Since(start), 2*time.Second; got != want {
+			t.Errorf("POST %s was answered after %v, want %v", loginPath, got, want)
 		}
-
-		login := timed("POST "+loginPath, 2*time.Second, func() response {
-			return (&browser{t: t, handler: handler}).login("alice", alicePassword, nil)
-		})
 		const message = "Too many sign-ins are being checked. Try again in a moment."
 		if login.status != http.StatusServiceUnavailable || !strings.Contains(login.body, message) {
 			t.Errorf("POST %s status = %d, body %q; want %d and %q", loginPath, login.status, login.body, http.StatusServiceUnavailable, message)
@@ -82,23 +73,29 @@ func TestBusy(t *testing.T) {
 
 		// rp authenticates, and is then refused a grant it is not
 		// registered for.
-		token := timed("POST "+tokenPath, 0, func() response {
-			return tokenRequest(t, handler, "rp", rpSecret, clientCredentialsForm(ordersServer, "orders:read"))
-		})
-		if got := tokenErrorCode(t, token, http.StatusBadRequest); got != "unauthorized_client" {
-			t.Errorf("POST %s error = %q, want %q", tokenPath, got, "unauthorized_client")
+		start = time.Now()
+		token := tokenRequest(t, handler, "rp", rpSecret, clientCredentialsForm(ordersServer, "orders:read"))
+		if got := time.Since(start); got != 0 {
+			t.Errorf("POST %s was answered after %v, want at once", tokenPath, got)
 		}
-		token = timed("POST "+tokenPath+" with a wrong secret", 0, func() response {
-			return tokenRequest(t, handler, "rp", otherSecret, codeForm("unknown"))
-		})
-		if got := tokenErrorCode(t, token, http.StatusUnauthorized); got != "invalid_client" {
-			t.Errorf("POST %s with a wrong secret: error = %q, want %q", tokenPath, got, "invalid_client")
+		if diff := jsonErrorDiff(token, http.StatusBadRequest, "unauthorized_client"); diff != "" {
+			t.Errorf("POST %s response mismatch (-want +got):\n%s", tokenPath, diff)
 		}
-		revocation := timed("POST "+revocationPath+" with a wrong secret", 0, func() response {
-			return (&browser{t: t, handler: handler}).do(newRevocationRequest(t, "rp", otherSecret, revocationForm("unknown", "")))
-		})
-		if got := revocationErrorCode(t, revocation, http.StatusUnauthorized); got != "invalid_client" {
-			t.Errorf("POST %s with a wrong secret: error = %q, want %q", revocationPath, got, "invalid_client")
+		start = time.Now()
+		token = tokenRequest(t, handler, "rp", otherSecret, codeForm("unknown"))
+		if got := time.Since(start); got != 0 {
+			t.Errorf("POST %s with a wrong secret was answered after %v, want at once", tokenPath, got)
+		}
+		if diff := jsonErrorDiff(token, http.StatusUnauthorized, "invalid_client"); diff != "" {
+			t.Errorf("POST %s with a wrong secret: response mismatch (-want +got):\n%s", tokenPath, diff)
+		}
+		start = time.Now()
+		revocation := (&browser{t: t, handler: handler}).do(newRevocationRequest(t, "rp", otherSecret, revocationForm("unknown", "")))
+		if got := time.Since(start); got != 0 {
+			t.Errorf("POST %s with a wrong secret was answered after %v, want at once", revocationPath, got)
+		}
+		if diff := jsonErrorDiff(revocation, http.StatusUnauthorized, "invalid_client"); diff != "" {
+			t.Errorf("POST %s with a wrong secret: response mismatch (-want +got):\n%s", revocationPath, diff)
 		}
 	})
 }

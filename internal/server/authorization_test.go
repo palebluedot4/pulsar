@@ -160,11 +160,18 @@ func newFlowHandler(tb testing.TB, pool *pgxpool.Pool) http.Handler {
 // against the same database.
 func newFlowHandlerFor(tb testing.TB, pool *pgxpool.Pool, reg *registry.Registry) http.Handler {
 	tb.Helper()
+	return New(slog.New(slog.NewTextHandler(tb.Output(), nil)), mustParse(tb, loginIssuer), pool, loadedKeys(tb, pool), reg, guessing.New(pool, nil), ready())
+}
+
+// loadedKeys returns the OP's signing keys, loaded from the database behind
+// pool, which gets a first key if it has none.
+func loadedKeys(tb testing.TB, pool *pgxpool.Pool) *signing.KeySet {
+	tb.Helper()
 	keys := signing.New(pool, config.Secret{})
 	if err := keys.Load(tb.Context()); err != nil {
 		tb.Fatalf("Load() error = %v", err)
 	}
-	return New(slog.New(slog.NewTextHandler(tb.Output(), nil)), mustParse(tb, loginIssuer), pool, keys, reg, guessing.New(pool, nil), ready())
+	return keys
 }
 
 // newFlowHandlerWithoutDatabase returns the handler of newFlowHandler with
@@ -192,19 +199,7 @@ func newFlowHandlerWithoutDatabaseFor(tb testing.TB, reg *registry.Registry) htt
 // TestLoginSessionLimits.
 func newBubbleFlowHandler(t *testing.T, databaseURL string) http.Handler {
 	t.Helper()
-	return newFlowHandler(t, newBubblePool(t, databaseURL))
-}
-
-// newBubblePool opens a pool for the database at databaseURL inside a
-// testing/synctest bubble, and closes it as the bubble ends.
-func newBubblePool(t *testing.T, databaseURL string) *pgxpool.Pool {
-	t.Helper()
-	pool, err := pgxpool.New(t.Context(), databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	return pool
+	return newFlowHandler(t, postgrestest.Open(t, databaseURL))
 }
 
 // deleteDue deletes the codes and tokens due at the bubble's now from the
@@ -234,14 +229,10 @@ func authorizationParams() url.Values {
 // POST carries form as its body.
 func (b *browser) send(method, target string, form url.Values) response {
 	b.t.Helper()
-	var req *http.Request
 	if method == http.MethodPost {
-		req = httptest.NewRequestWithContext(b.t.Context(), method, "https://op.example"+target, strings.NewReader(form.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	} else {
-		req = httptest.NewRequestWithContext(b.t.Context(), method, "https://op.example"+target, http.NoBody)
+		return b.do(newFormRequest(b.t, target, form))
 	}
-	return b.do(req)
+	return b.do(httptest.NewRequestWithContext(b.t.Context(), method, "https://op.example"+target, http.NoBody))
 }
 
 // authorize sends an authorization request with params, by method.
@@ -263,16 +254,25 @@ func headers(h http.Header, want map[string]string) map[string]string {
 	return got
 }
 
+// redirect returns the Location of resp, or an error if resp is not a 303.
+func redirect(resp response) (*url.URL, error) {
+	if resp.status != http.StatusSeeOther {
+		return nil, fmt.Errorf("status = %d, want %d; body %q", resp.status, http.StatusSeeOther, resp.body)
+	}
+	u, err := url.Parse(resp.header.Get("Location"))
+	if err != nil {
+		return nil, fmt.Errorf("Location is not a URL: %v", err)
+	}
+	return u, nil
+}
+
 // location returns the Location of a 303 response, failing the test for
 // any other.
 func location(t *testing.T, resp response) *url.URL {
 	t.Helper()
-	if resp.status != http.StatusSeeOther {
-		t.Fatalf("status = %d, want %d; body %q", resp.status, http.StatusSeeOther, resp.body)
-	}
-	u, err := url.Parse(resp.header.Get("Location"))
+	u, err := redirect(resp)
 	if err != nil {
-		t.Fatalf("Location %q is not a URL: %v", resp.header.Get("Location"), err)
+		t.Fatal(err)
 	}
 	return u
 }
@@ -347,8 +347,7 @@ func tokenRequest(t *testing.T, handler http.Handler, clientID, secret string, f
 // clientID is "".
 func newTokenRequest(t *testing.T, clientID, secret string, form url.Values) *http.Request {
 	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://op.example"+tokenPath, strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req := newFormRequest(t, tokenPath, form)
 	if clientID != "" {
 		req.SetBasicAuth(url.QueryEscape(clientID), url.QueryEscape(secret))
 	}
@@ -368,9 +367,8 @@ type jwt struct {
 	claims        map[string]any
 }
 
-// verify verifies token, signed with RS256, against the JWK Set the
-// handler serves, and returns it.
-func verify(t *testing.T, handler http.Handler, token string) jwt {
+// jwksOf returns the JWK Set the handler serves.
+func jwksOf(t *testing.T, handler http.Handler) *jose.JSONWebKeySet {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://op.example"+jwksPath, http.NoBody))
@@ -378,11 +376,18 @@ func verify(t *testing.T, handler http.Handler, token string) jwt {
 	if err := json.Unmarshal(rec.Body.Bytes(), &set); err != nil {
 		t.Fatalf("GET %s body is not a JWK Set: %v", jwksPath, err)
 	}
+	return &set
+}
+
+// verify verifies token, signed with RS256, against the JWK Set the
+// handler serves, and returns it.
+func verify(t *testing.T, handler http.Handler, token string) jwt {
+	t.Helper()
 	jws, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil {
 		t.Fatalf("jose.ParseSignedCompact(%q) error = %v", token, err)
 	}
-	payload, err := jws.Verify(&set)
+	payload, err := jws.Verify(jwksOf(t, handler))
 	if err != nil {
 		t.Fatalf("Verify(%q) against the JWK Set error = %v", token, err)
 	}
@@ -458,7 +463,9 @@ func TestAuthorizationCodeFlow(t *testing.T) {
 				}
 				// At least 160 bits, so that guessing a code is as unlikely
 				// as RFC 6749 §10.10 recommends.
-				wantAtLeast160Bits(t, "authorization response code", code)
+				if got := tokenBits(code); got < 160 {
+					t.Errorf("authorization response code = %q, of %d bits, want at least 160", code, got)
+				}
 				if len(code) != documentedSize {
 					t.Errorf("authorization response code = %q, of %d characters, want %d", code, len(code), documentedSize)
 				}
@@ -546,7 +553,6 @@ func TestAuthorizationCodeFlow(t *testing.T) {
 func TestAuthorizationPOSTWithoutLoginSessionCookie(t *testing.T) {
 	t.Parallel()
 
-	loginRequired := url.Values{"error": {"login_required"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
 	tests := []struct {
 		name      string
 		signedIn  bool
@@ -554,17 +560,17 @@ func TestAuthorizationPOSTWithoutLoginSessionCookie(t *testing.T) {
 		wantLogin bool       // whether the GET is sent to the login page
 		want      url.Values // the error response; nil for a code or the login page
 	}{
-		{name: "signed in", signedIn: true},
-		{name: "signed in, prompt=none", signedIn: true, set: url.Values{"prompt": {"none"}}},
-		{name: "not signed in", wantLogin: true},
-		{name: "not signed in, prompt=none", set: url.Values{"prompt": {"none"}}, want: loginRequired},
+		{name: "signed_in", signedIn: true},
+		{name: "signed_in_prompt_none", signedIn: true, set: url.Values{"prompt": {"none"}}},
+		{name: "not_signed_in", wantLogin: true},
+		{name: "not_signed_in_prompt_none", set: url.Values{"prompt": {"none"}}, want: loginRequired},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			b := &browser{t: t, handler: newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))}
 			if tt.signedIn {
-				wantCode(t, b.decide(b.signIn(b.authorize(http.MethodGet, authorizationParams())), "allow"), "first request")
+				b.giveConsent(authorizationParams())
 			}
 			session := b.session
 
@@ -591,11 +597,13 @@ func TestAuthorizationPOSTWithoutLoginSessionCookie(t *testing.T) {
 					t.Errorf("GET %s redirected to %q, want the login page %q", authorizationPath, u, loginPath)
 				}
 			case tt.want != nil:
-				if diff := cmp.Diff(tt.want, errorResponse(t, resp)); diff != "" {
+				if diff := errorResponseDiff(resp, tt.want); diff != "" {
 					t.Errorf("GET %s error response mismatch (-want +got):\n%s", authorizationPath, diff)
 				}
 			default:
-				wantCode(t, resp, "GET "+authorizationPath)
+				if err := codeError(resp); err != nil {
+					t.Fatalf("GET %s: %v", authorizationPath, err)
+				}
 			}
 		})
 	}
@@ -619,46 +627,46 @@ func TestAuthorizationErrorPage(t *testing.T) {
 		name string
 		edit func(url.Values)
 	}{
-		{name: "no client_id", edit: func(v url.Values) { v.Del("client_id") }},
-		{name: "unknown client_id", edit: func(v url.Values) { v.Set("client_id", "unknown") }},
-		{name: "client_id in another case", edit: func(v url.Values) { v.Set("client_id", "RP") }},
-		{name: "repeated client_id", edit: func(v url.Values) { v.Add("client_id", "rp") }},
-		{name: "no redirect_uri", edit: func(v url.Values) { v.Del("redirect_uri") }},
-		{name: "repeated redirect_uri", edit: func(v url.Values) { v.Add("redirect_uri", rpRedirectURI) }},
-		{name: "another Client's redirect_uri", edit: func(v url.Values) { v.Set("redirect_uri", "https://other.example/callback") }},
-		{name: "trailing slash", edit: func(v url.Values) { v.Set("redirect_uri", rpRedirectURI+"/") }},
+		{name: "no_client_id", edit: func(v url.Values) { v.Del("client_id") }},
+		{name: "unknown_client_id", edit: func(v url.Values) { v.Set("client_id", "unknown") }},
+		{name: "client_id_in_another_case", edit: func(v url.Values) { v.Set("client_id", "RP") }},
+		{name: "repeated_client_id", edit: func(v url.Values) { v.Add("client_id", "rp") }},
+		{name: "no_redirect_uri", edit: func(v url.Values) { v.Del("redirect_uri") }},
+		{name: "repeated_redirect_uri", edit: func(v url.Values) { v.Add("redirect_uri", rpRedirectURI) }},
+		{name: "another_Clients_redirect_uri", edit: func(v url.Values) { v.Set("redirect_uri", "https://other.example/callback") }},
+		{name: "trailing_slash", edit: func(v url.Values) { v.Set("redirect_uri", rpRedirectURI+"/") }},
 		{name: "prefix", edit: func(v url.Values) { v.Set("redirect_uri", "https://rp.example/callbac") }},
-		{name: "host in another case", edit: func(v url.Values) { v.Set("redirect_uri", "https://RP.example/callback") }},
+		{name: "host_in_another_case", edit: func(v url.Values) { v.Set("redirect_uri", "https://RP.example/callback") }},
 		{name: "http", edit: func(v url.Values) { v.Set("redirect_uri", "http://rp.example/callback") }},
-		{name: "default port", edit: func(v url.Values) { v.Set("redirect_uri", "https://rp.example:443/callback") }},
-		{name: "percent-encoded", edit: func(v url.Values) { v.Set("redirect_uri", "https://rp.example/%63allback") }},
-		{name: "added query", edit: func(v url.Values) { v.Set("redirect_uri", rpRedirectURI+"?x=1") }},
+		{name: "default_port", edit: func(v url.Values) { v.Set("redirect_uri", "https://rp.example:443/callback") }},
+		{name: "percent_encoded", edit: func(v url.Values) { v.Set("redirect_uri", "https://rp.example/%63allback") }},
+		{name: "added_query", edit: func(v url.Values) { v.Set("redirect_uri", rpRedirectURI+"?x=1") }},
 		{name: "fragment", edit: func(v url.Values) { v.Set("redirect_uri", rpRedirectURI+"#x") }},
-		{name: "different query", edit: func(v url.Values) { v.Set("redirect_uri", "https://rp.example/cb?tenant=b") }},
-		{name: "port on a redirect URI not loopback", edit: func(v url.Values) { v.Set("redirect_uri", "https://rp.example:8443/callback") }},
-		{name: "loopback, localhost", edit: asLoopback("http://localhost:49152/callback")},
-		{name: "loopback, https", edit: asLoopback("https://127.0.0.1:49152/callback")},
-		{name: "loopback, scheme in another case", edit: asLoopback("HTTP://127.0.0.1:49152/callback")},
-		{name: "loopback, another address", edit: asLoopback("http://127.0.0.2:49152/callback")},
-		{name: "loopback, IPv6 for IPv4", edit: asLoopback("http://[::1]:49152/callback")},
-		{name: "loopback, IPv4 for IPv6", edit: asLoopback("http://127.0.0.1:8000/v6/callback")},
-		{name: "loopback, IPv6 in another form", edit: asLoopback("http://[0:0:0:0:0:0:0:1]:8000/v6/callback")},
-		{name: "loopback, IPv6 with a zone", edit: asLoopback("http://[::1%25lo0]:8000/v6/callback")},
-		{name: "loopback, IPv6 unbracketed", edit: asLoopback("http://::1:8000/v6/callback")},
-		{name: "loopback, userinfo", edit: asLoopback("http://u@127.0.0.1:49152/callback")},
-		{name: "loopback, empty port", edit: asLoopback("http://127.0.0.1:/callback")},
-		{name: "loopback, port 0", edit: asLoopback("http://127.0.0.1:0/callback")},
-		{name: "loopback, port out of range", edit: asLoopback("http://127.0.0.1:65536/callback")},
-		{name: "loopback, port not a number", edit: asLoopback("http://127.0.0.1:+80/callback")},
-		{name: "loopback, another path", edit: asLoopback("http://127.0.0.1:49152/callbac")},
-		{name: "loopback, trailing slash", edit: asLoopback("http://127.0.0.1:49152/callback/")},
-		{name: "loopback, added query", edit: asLoopback("http://127.0.0.1:49152/callback?x=1")},
-		{name: "loopback, fragment", edit: asLoopback("http://127.0.0.1:49152/callback#x")},
-		{name: "loopback, another Client's", edit: func(v url.Values) { v.Set("redirect_uri", "http://127.0.0.1:49152/callback") }},
+		{name: "different_query", edit: func(v url.Values) { v.Set("redirect_uri", "https://rp.example/cb?tenant=b") }},
+		{name: "port_on_a_redirect_URI_not_loopback", edit: func(v url.Values) { v.Set("redirect_uri", "https://rp.example:8443/callback") }},
+		{name: "loopback_localhost", edit: asLoopback("http://localhost:49152/callback")},
+		{name: "loopback_https", edit: asLoopback("https://127.0.0.1:49152/callback")},
+		{name: "loopback_scheme_in_another_case", edit: asLoopback("HTTP://127.0.0.1:49152/callback")},
+		{name: "loopback_another_address", edit: asLoopback("http://127.0.0.2:49152/callback")},
+		{name: "loopback_IPv6_for_IPv4", edit: asLoopback("http://[::1]:49152/callback")},
+		{name: "loopback_IPv4_for_IPv6", edit: asLoopback("http://127.0.0.1:8000/v6/callback")},
+		{name: "loopback_IPv6_in_another_form", edit: asLoopback("http://[0:0:0:0:0:0:0:1]:8000/v6/callback")},
+		{name: "loopback_IPv6_with_a_zone", edit: asLoopback("http://[::1%25lo0]:8000/v6/callback")},
+		{name: "loopback_IPv6_unbracketed", edit: asLoopback("http://::1:8000/v6/callback")},
+		{name: "loopback_userinfo", edit: asLoopback("http://u@127.0.0.1:49152/callback")},
+		{name: "loopback_empty_port", edit: asLoopback("http://127.0.0.1:/callback")},
+		{name: "loopback_port_0", edit: asLoopback("http://127.0.0.1:0/callback")},
+		{name: "loopback_port_out_of_range", edit: asLoopback("http://127.0.0.1:65536/callback")},
+		{name: "loopback_port_not_a_number", edit: asLoopback("http://127.0.0.1:+80/callback")},
+		{name: "loopback_another_path", edit: asLoopback("http://127.0.0.1:49152/callbac")},
+		{name: "loopback_trailing_slash", edit: asLoopback("http://127.0.0.1:49152/callback/")},
+		{name: "loopback_added_query", edit: asLoopback("http://127.0.0.1:49152/callback?x=1")},
+		{name: "loopback_fragment", edit: asLoopback("http://127.0.0.1:49152/callback#x")},
+		{name: "loopback_another_Clients", edit: func(v url.Values) { v.Set("redirect_uri", "http://127.0.0.1:49152/callback") }},
 	}
 	for _, tt := range tests {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
-			t.Run(tt.name+"/"+method, func(t *testing.T) {
+			t.Run(tt.name+"_"+method, func(t *testing.T) {
 				t.Parallel()
 				params := authorizationParams()
 				tt.edit(params)
@@ -694,14 +702,16 @@ func TestAuthorizationErrorPage(t *testing.T) {
 // error and error_description.
 var errorText = regexp.MustCompile(`^[\x20-\x21\x23-\x5B\x5D-\x7E]*$`)
 
-// wantErrorText checks that code and description, the error and
-// error_description of an error response, hold only the characters RFC
-// 6749 §4.1.2.1 and §5.2 allow.
-func wantErrorText(t *testing.T, code, description string) {
-	t.Helper()
-	if !errorText.MatchString(code) || !errorText.MatchString(description) {
-		t.Errorf("error, error_description = %q, %q, want printable ASCII without quotes or backslashes", code, description)
+// disallowedText returns those of texts, an error and error_description, that
+// hold a character errorText does not match.
+func disallowedText(texts ...string) []string {
+	var disallowed []string
+	for _, text := range texts {
+		if !errorText.MatchString(text) {
+			disallowed = append(disallowed, text)
+		}
 	}
+	return disallowed
 }
 
 // REQ-OAUTH-5, REQ-OAUTH-9, REQ-OAUTH-17, REQ-OAUTH-18, REQ-ISS-2,
@@ -730,32 +740,32 @@ func TestAuthorizationErrorRedirect(t *testing.T) {
 		describes   string // what error_description must contain, if not ""
 	}{
 		{
-			name: "no response_type",
+			name: "no_response_type",
 			edit: func(v url.Values) { v.Del("response_type") },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "response_type token",
+			name: "response_type_token",
 			edit: func(v url.Values) { v.Set("response_type", "token") },
 			want: url.Values{"error": {"unsupported_response_type"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "response_type code id_token",
+			name: "response_type_code_id_token",
 			edit: func(v url.Values) { v.Set("response_type", "code id_token") },
 			want: url.Values{"error": {"unsupported_response_type"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "no scope",
+			name: "no_scope",
 			edit: func(v url.Values) { v.Del("scope") },
 			want: url.Values{"error": {"invalid_scope"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "scope without openid",
+			name: "scope_without_openid",
 			edit: func(v url.Values) { v.Set("scope", "profile email") },
 			want: url.Values{"error": {"invalid_scope"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "scope with openid in another case",
+			name: "scope_with_openid_in_another_case",
 			edit: func(v url.Values) { v.Set("scope", "OpenID") },
 			want: url.Values{"error": {"invalid_scope"}, "state": {"af0ifjsldkj"}},
 		},
@@ -770,138 +780,138 @@ func TestAuthorizationErrorRedirect(t *testing.T) {
 			want: url.Values{"error": {"request_uri_not_supported"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "response_mode fragment",
+			name: "response_mode_fragment",
 			edit: func(v url.Values) { v.Set("response_mode", "fragment") },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "repeated scope",
+			name: "repeated_scope",
 			edit: func(v url.Values) { v.Add("scope", "openid") },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "repeated state",
+			name: "repeated_state",
 			edit: func(v url.Values) { v.Add("state", "second") },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "repeated prompt",
+			name: "repeated_prompt",
 			edit: func(v url.Values) { v["prompt"] = []string{"login", "consent"} },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "repeated max_age",
+			name: "repeated_max_age",
 			edit: func(v url.Values) { v["max_age"] = []string{"60", "60"} },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name:      "nonce with a NUL",
+			name:      "nonce_with_a_NUL",
 			edit:      func(v url.Values) { v.Set("nonce", "n\x00") },
 			want:      url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 			describes: "nonce",
 		},
 		{
-			name:      "nonce that is not UTF-8",
+			name:      "nonce_that_is_not_UTF_8",
 			edit:      func(v url.Values) { v.Set("nonce", "n\xff") },
 			want:      url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 			describes: "nonce",
 		},
 		{
-			name: "negative max_age",
+			name: "negative_max_age",
 			edit: func(v url.Values) { v.Set("max_age", "-1") },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "fractional max_age",
+			name: "fractional_max_age",
 			edit: func(v url.Values) { v.Set("max_age", "1.5") },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "max_age not a number",
+			name: "max_age_not_a_number",
 			edit: func(v url.Values) { v.Set("max_age", "one") },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "no state",
+			name: "no_state",
 			edit: func(v url.Values) { v.Del("state"); v.Del("response_type") },
 			want: url.Values{"error": {"invalid_request"}},
 		},
 		{
-			name:        "redirect URI with a query",
+			name:        "redirect_URI_with_a_query",
 			edit:        func(v url.Values) { v.Set("redirect_uri", rpQueryRedirectURI); v.Del("response_type") },
 			redirectURI: rpQueryRedirectURI,
 			want:        url.Values{"tenant": {"a"}, "error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name:        "public Client without code_challenge",
+			name:        "public_Client_without_code_challenge",
 			edit:        asPublic,
 			redirectURI: publicRedirectURI,
 			want:        url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 			describes:   "must send code_challenge",
 		},
 		{
-			name:        "public Client with code_challenge_method plain",
+			name:        "public_Client_with_code_challenge_method_plain",
 			edit:        func(v url.Values) { asPublic(v); withPKCE(v); v.Set("code_challenge_method", "plain") },
 			redirectURI: publicRedirectURI,
 			want:        url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 			describes:   "Only the code_challenge_method S256 is supported",
 		},
 		{
-			name:        "public Client with code_challenge and no code_challenge_method",
+			name:        "public_Client_with_code_challenge_and_no_code_challenge_method",
 			edit:        func(v url.Values) { asPublic(v); withPKCE(v); v.Del("code_challenge_method") },
 			redirectURI: publicRedirectURI,
 			want:        url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "code_challenge_method plain",
+			name: "code_challenge_method_plain",
 			edit: func(v url.Values) { withPKCE(v); v.Set("code_challenge_method", "plain") },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "code_challenge and no code_challenge_method",
+			name: "code_challenge_and_no_code_challenge_method",
 			edit: func(v url.Values) { withPKCE(v); v.Del("code_challenge_method") },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "code_challenge_method s256 in another case",
+			name: "code_challenge_method_s256_in_another_case",
 			edit: func(v url.Values) { withPKCE(v); v.Set("code_challenge_method", "s256") },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name:      "code_challenge_method unknown",
+			name:      "code_challenge_method_unknown",
 			edit:      func(v url.Values) { withPKCE(v); v.Set("code_challenge_method", "S512") },
 			want:      url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 			describes: "Only the code_challenge_method S256 is supported",
 		},
 		{
-			name: "code_challenge_method and no code_challenge",
+			name: "code_challenge_method_and_no_code_challenge",
 			edit: func(v url.Values) { withPKCE(v); v.Del("code_challenge") },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "code_challenge of 42 characters",
+			name: "code_challenge_of_42_characters",
 			edit: func(v url.Values) { withPKCE(v); v.Set("code_challenge", pkceChallenge[1:]) },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "code_challenge of 129 characters",
+			name: "code_challenge_of_129_characters",
 			edit: func(v url.Values) { withPKCE(v); v.Set("code_challenge", strings.Repeat("a", 129)) },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "code_challenge with a character that is not unreserved",
+			name: "code_challenge_with_a_character_that_is_not_unreserved",
 			edit: func(v url.Values) { withPKCE(v); v.Set("code_challenge", strings.ReplaceAll(pkceChallenge, "-", "+")) },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 		{
-			name: "repeated code_challenge",
+			name: "repeated_code_challenge",
 			edit: func(v url.Values) { withPKCE(v); v.Add("code_challenge", pkceChallenge) },
 			want: url.Values{"error": {"invalid_request"}, "state": {"af0ifjsldkj"}},
 		},
 	}
 	for _, tt := range tests {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
-			t.Run(tt.name+"/"+method, func(t *testing.T) {
+			t.Run(tt.name+"_"+method, func(t *testing.T) {
 				t.Parallel()
 				params := authorizationParams()
 				tt.edit(params)
@@ -915,8 +925,11 @@ func TestAuthorizationErrorRedirect(t *testing.T) {
 					t.Fatalf("%s %s redirected to %q, want a URL that starts with %q", method, authorizationPath, got, redirectURI)
 				}
 				got := u.Query()
-				wantErrorText(t, got.Get("error"), got.Get("error_description"))
-				if desc := got.Get("error_description"); desc == "" || !strings.Contains(desc, tt.describes) {
+				desc := got.Get("error_description")
+				if texts := disallowedText(got.Get("error"), desc); texts != nil {
+					t.Errorf("%s %s error, error_description hold %q, want printable ASCII without quotes or backslashes", method, authorizationPath, texts)
+				}
+				if desc == "" || !strings.Contains(desc, tt.describes) {
 					t.Errorf("%s %s error_description = %q, want one that contains %q", method, authorizationPath, desc, tt.describes)
 				}
 				got.Del("error_description")
@@ -976,74 +989,74 @@ func TestTokenErrors(t *testing.T) {
 		wantError           string
 		wantWWWAuthenticate bool // whether WWW-Authenticate names the Basic scheme
 	}{
-		{name: "code issued to another Client", clientID: "other", secret: otherSecret, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
+		{name: "code_issued_to_another_Client", clientID: "other", secret: otherSecret, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
 		{
-			name: "another redirect_uri", clientID: "rp", secret: rpSecret,
+			name: "another_redirect_uri", clientID: "rp", secret: rpSecret,
 			edit:       func(v url.Values) { v.Set("redirect_uri", rpQueryRedirectURI) },
 			wantStatus: http.StatusBadRequest, wantError: "invalid_grant",
 		},
 		{
-			name: "redirect_uri with a NUL", clientID: "rp", secret: rpSecret,
+			name: "redirect_uri_with_a_NUL", clientID: "rp", secret: rpSecret,
 			edit:       func(v url.Values) { v.Set("redirect_uri", rpRedirectURI+"\x00") },
 			wantStatus: http.StatusBadRequest, wantError: "invalid_grant",
 		},
 		{
-			name: "redirect_uri that is not UTF-8", clientID: "rp", secret: rpSecret,
+			name: "redirect_uri_that_is_not_UTF_8", clientID: "rp", secret: rpSecret,
 			edit:       func(v url.Values) { v.Set("redirect_uri", rpRedirectURI+"\xff") },
 			wantStatus: http.StatusBadRequest, wantError: "invalid_grant",
 		},
 		{
-			name: "unknown code", clientID: "rp", secret: rpSecret,
+			name: "unknown_code", clientID: "rp", secret: rpSecret,
 			edit:       func(v url.Values) { v.Set("code", "unknown") },
 			wantStatus: http.StatusBadRequest, wantError: "invalid_grant",
 		},
-		{name: "code already redeemed", clientID: "rp", secret: rpSecret, redeemFirst: true, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
+		{name: "code_already_redeemed", clientID: "rp", secret: rpSecret, redeemFirst: true, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
 		{
-			name: "grant_type password", clientID: "rp", secret: rpSecret,
+			name: "grant_type_password", clientID: "rp", secret: rpSecret,
 			edit:       func(v url.Values) { v.Set("grant_type", "password") },
 			wantStatus: http.StatusBadRequest, wantError: "unsupported_grant_type",
 		},
 		{
-			name: "grant_type token-exchange", clientID: "rp", secret: rpSecret,
+			name: "grant_type_token_exchange", clientID: "rp", secret: rpSecret,
 			edit:       func(v url.Values) { v.Set("grant_type", tokenExchange) },
 			wantStatus: http.StatusBadRequest, wantError: "unsupported_grant_type",
 		},
 		{
-			name: "no grant_type", clientID: "rp", secret: rpSecret,
+			name: "no_grant_type", clientID: "rp", secret: rpSecret,
 			edit:       func(v url.Values) { v.Del("grant_type") },
 			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
 		},
 		{
-			name: "no code", clientID: "rp", secret: rpSecret,
+			name: "no_code", clientID: "rp", secret: rpSecret,
 			edit:       func(v url.Values) { v.Del("code") },
 			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
 		},
 		{
-			name: "no redirect_uri", clientID: "rp", secret: rpSecret,
+			name: "no_redirect_uri", clientID: "rp", secret: rpSecret,
 			edit:       func(v url.Values) { v.Del("redirect_uri") },
 			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
 		},
 		{
-			name: "repeated code", clientID: "rp", secret: rpSecret,
+			name: "repeated_code", clientID: "rp", secret: rpSecret,
 			edit:       func(v url.Values) { v.Add("code", v.Get("code")) },
 			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
 		},
 		{
-			name: "client_secret in the body as well", clientID: "rp", secret: rpSecret,
+			name: "client_secret_in_the_body_as_well", clientID: "rp", secret: rpSecret,
 			edit:       func(v url.Values) { v.Set("client_secret", rpSecret) },
 			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
 		},
 		{
-			name: "another client_id in the body", clientID: "rp", secret: rpSecret,
+			name: "another_client_id_in_the_body", clientID: "rp", secret: rpSecret,
 			edit:       func(v url.Values) { v.Set("client_id", "other") },
 			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
 		},
-		{name: "wrong secret", clientID: "rp", secret: otherSecret, wantStatus: http.StatusUnauthorized, wantError: "invalid_client", wantWWWAuthenticate: true},
-		{name: "unknown Client", clientID: "unknown", secret: rpSecret, wantStatus: http.StatusUnauthorized, wantError: "invalid_client", wantWWWAuthenticate: true},
-		{name: "no authentication", wantStatus: http.StatusUnauthorized, wantError: "invalid_client", wantWWWAuthenticate: true},
+		{name: "wrong_secret", clientID: "rp", secret: otherSecret, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "unknown_Client", clientID: "unknown", secret: rpSecret, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "no_authentication", wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
 		{
-			name: "client_secret_post Client by Basic", clientID: "post", secret: postSecret,
-			wantStatus: http.StatusUnauthorized, wantError: "invalid_client", wantWWWAuthenticate: true,
+			name: "client_secret_post_Client_by_Basic", clientID: "post", secret: postSecret,
+			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 	}
 	for _, tt := range tests {
@@ -1060,32 +1073,8 @@ func TestTokenErrors(t *testing.T) {
 			}
 			resp := tokenRequest(t, handler, tt.clientID, tt.secret, form)
 
-			if resp.status != tt.wantStatus {
-				t.Errorf("POST %s status = %d, want %d", tokenPath, resp.status, tt.wantStatus)
-			}
-			var body struct {
-				Error       string `json:"error"`
-				Description string `json:"error_description"`
-			}
-			if err := json.Unmarshal([]byte(resp.body), &body); err != nil {
-				t.Fatalf("POST %s body %q is not JSON: %v", tokenPath, resp.body, err)
-			}
-			if body.Error != tt.wantError {
-				t.Errorf("POST %s error = %q, want %q", tokenPath, body.Error, tt.wantError)
-			}
-			wantErrorText(t, body.Error, body.Description)
-			wantHeader := map[string]string{
-				"Content-Type":     "application/json",
-				"Cache-Control":    "no-store",
-				"Pragma":           "no-cache",
-				"WWW-Authenticate": "",
-			}
-			if tt.wantWWWAuthenticate {
-				wantHeader["WWW-Authenticate"] = `Basic realm="` + loginIssuer + `"`
-			}
-			gotHeader := headers(resp.header, wantHeader)
-			if diff := cmp.Diff(wantHeader, gotHeader); diff != "" {
-				t.Errorf("POST %s headers mismatch (-want +got):\n%s", tokenPath, diff)
+			if diff := jsonErrorDiff(resp, tt.wantStatus, tt.wantError); diff != "" {
+				t.Errorf("POST %s response mismatch (-want +got):\n%s", tokenPath, diff)
 			}
 		})
 	}
@@ -1124,10 +1113,10 @@ func TestTokenParameters(t *testing.T) {
 		query string
 		edit  func(url.Values)
 	}{
-		{name: "empty client_secret", edit: func(v url.Values) { v.Set("client_secret", "") }},
-		{name: "empty repeat of code", edit: func(v url.Values) { v.Add("code", "") }},
-		{name: "malformed query", query: "?%zz"},
-		{name: "client_id of the authenticated Client", edit: func(v url.Values) { v.Set("client_id", "rp") }},
+		{name: "empty_client_secret", edit: func(v url.Values) { v.Set("client_secret", "") }},
+		{name: "empty_repeat_of_code", edit: func(v url.Values) { v.Add("code", "") }},
+		{name: "malformed_query", query: "?%zz"},
+		{name: "client_id_of_the_authenticated_Client", edit: func(v url.Values) { v.Set("client_id", "rp") }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1136,10 +1125,8 @@ func TestTokenParameters(t *testing.T) {
 			if tt.edit != nil {
 				tt.edit(form)
 			}
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://op.example"+tokenPath, strings.NewReader(form.Encode()))
+			req := newTokenRequest(t, "rp", rpSecret, form)
 			req.URL.RawQuery = strings.TrimPrefix(tt.query, "?")
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.SetBasicAuth("rp", url.QueryEscape(rpSecret))
 			resp := (&browser{t: t, handler: handler}).do(req)
 			if resp.status != http.StatusOK {
 				t.Errorf("POST %s%s status = %d, want %d; body %q", tokenPath, tt.query, resp.status, http.StatusOK, resp.body)
@@ -1178,17 +1165,16 @@ func TestTokenBasicCredentialsFormEncoded(t *testing.T) {
 		username, secret string // as sent
 		wantStatus       int
 	}{
-		{name: "form-encoded", username: url.QueryEscape(clientID), secret: url.QueryEscape(rpSecret), wantStatus: http.StatusOK},
-		{name: "every character of the secret escaped", username: url.QueryEscape(clientID), secret: escaped.String(), wantStatus: http.StatusOK},
-		{name: "client_id not form-encoded", username: clientID, secret: url.QueryEscape(rpSecret), wantStatus: http.StatusUnauthorized},
+		{name: "form_encoded", username: url.QueryEscape(clientID), secret: url.QueryEscape(rpSecret), wantStatus: http.StatusOK},
+		{name: "every_character_of_the_secret_escaped", username: url.QueryEscape(clientID), secret: escaped.String(), wantStatus: http.StatusOK},
+		{name: "client_id_not_form_encoded", username: clientID, secret: url.QueryEscape(rpSecret), wantStatus: http.StatusUnauthorized},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			form := codeForm(code(t, handler, clientParams(clientID, redirectURI)))
 			form.Set("redirect_uri", redirectURI)
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://op.example"+tokenPath, strings.NewReader(form.Encode()))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req := newTokenRequest(t, "", "", form)
 			req.SetBasicAuth(tt.username, tt.secret)
 			if resp := (&browser{t: t, handler: handler}).do(req); resp.status != tt.wantStatus {
 				t.Errorf("POST %s as %q with secret %q status = %d, want %d; body %q", tokenPath, tt.username, tt.secret, resp.status, tt.wantStatus, resp.body)
@@ -1261,8 +1247,7 @@ func FuzzAuthorizationRequest(f *testing.F) {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
 			var req *http.Request
 			if method == http.MethodPost {
-				req = httptest.NewRequestWithContext(t.Context(), method, "https://op.example"+authorizationPath, strings.NewReader(raw))
-				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				req = newFormRequestWithBody(t, authorizationPath, raw)
 			} else {
 				req = httptest.NewRequestWithContext(t.Context(), method, "https://op.example"+authorizationPath, http.NoBody)
 				req.URL.RawQuery = raw
@@ -1288,7 +1273,10 @@ func FuzzAuthorizationRequest(f *testing.F) {
 					t.Errorf("%s %s?%q redirected to %q, want iss %q", method, authorizationPath, raw, loc, loginIssuer)
 				}
 			case http.StatusOK:
-				page := parseFormPost(t, response{status: rec.Code, header: rec.Header(), body: rec.Body.String()})
+				page, err := readFormPost(response{status: rec.Code, header: rec.Header(), body: rec.Body.String()})
+				if err != nil {
+					t.Fatal(err)
+				}
 				if !slices.Contains(registered, page.action) {
 					t.Errorf("%s %s?%q form posts to %q, want a registered redirect URI", method, authorizationPath, raw, page.action)
 				}

@@ -62,10 +62,7 @@ func resourceServerOnPage(t *testing.T, resp response) shownResourceServer {
 	}
 	shown := shownResourceServer{Identifier: html.UnescapeString(id[1])}
 	if list := consentResourceScopes.FindStringSubmatch(resp.body); list != nil {
-		shown.Scopes = map[string]string{}
-		for _, m := range consentScopeDescription.FindAllStringSubmatch(list[1], -1) {
-			shown.Scopes[html.UnescapeString(m[1])] = html.UnescapeString(m[2])
-		}
+		shown.Scopes = scopeDescriptions(list[1])
 	}
 	return shown
 }
@@ -167,8 +164,8 @@ func TestResourceServerFlow(t *testing.T) {
 	if diff := cmp.Diff(wantID, id); diff != "" {
 		t.Errorf("ID token claims mismatch (-want +got):\n%s", diff)
 	}
-	if got := userInfoError(t, userInfo(t, handler, getHeader, tokens.AccessToken), http.StatusUnauthorized); got != "invalid_token" {
-		t.Errorf("UserInfo with an access token for %s error = %q, want %q", ordersServer, got, "invalid_token")
+	if diff := userInfoErrorDiff(userInfo(t, handler, getHeader, tokens.AccessToken), http.StatusUnauthorized, "invalid_token"); diff != "" {
+		t.Errorf("UserInfo with an access token for %s response mismatch (-want +got):\n%s", ordersServer, diff)
 	}
 
 	refreshToken := tokens.RefreshToken
@@ -221,18 +218,18 @@ func TestResourceScopes(t *testing.T) {
 		want       issuedFor
 	}{
 		{
-			name: "a Resource Server's scope without resource", scope: "openid orders:read",
+			name: "a_Resource_Servers_scope_without_resource", scope: "openid orders:read",
 			wantPage: []string{"openid"},
 			want:     issuedFor{Aud: loginIssuer, Scope: "openid", ResponseScope: "openid"},
 		},
 		{
-			name: "another Resource Server's scope", resource: ordersServer, scope: "openid orders:read billing:read",
+			name: "another_Resource_Servers_scope", resource: ordersServer, scope: "openid orders:read billing:read",
 			wantPage:   []string{"openid", "orders:read"},
 			wantServer: shownResourceServer{Identifier: ordersServer, Scopes: map[string]string{"orders:read": "read your orders"}},
 			want:       issuedFor{Aud: ordersServer, Scope: "orders:read", ResponseScope: "orders:read"},
 		},
 		{
-			name: "claims requested from UserInfo", resource: ordersServer, scope: "openid orders:read",
+			name: "claims_requested_from_UserInfo", resource: ordersServer, scope: "openid orders:read",
 			claims:     `{"userinfo": {"email": null}}`,
 			wantPage:   []string{"openid", "orders:read"},
 			wantServer: shownResourceServer{Identifier: ordersServer, Scopes: map[string]string{"orders:read": "read your orders"}},
@@ -300,8 +297,10 @@ func TestResourceConsentRemembered(t *testing.T) {
 	request := func(resource, scope string) url.Values {
 		return requestWith(url.Values{"scope": {scope}, "resource": {resource}})
 	}
-	wantCode(t, b.decide(b.signIn(b.authorize(http.MethodGet, request(ordersServer, "openid orders:read"))), "allow"), "first request, allowed")
-	wantCode(t, b.authorize(http.MethodGet, request(ordersServer, "openid orders:read")), "request for the scopes allowed")
+	b.giveConsent(request(ordersServer, "openid orders:read"))
+	if err := codeError(b.authorize(http.MethodGet, request(ordersServer, "openid orders:read"))); err != nil {
+		t.Fatalf("request for the scopes allowed: %v", err)
+	}
 
 	resp := b.authorize(http.MethodGet, request(ordersServer, "openid orders:read orders:write"))
 	want := shownResourceServer{
@@ -355,7 +354,7 @@ func TestResourceServerNoLongerPermitted(t *testing.T) {
 			t.Helper()
 			return rpNoPKCE.form(rpNoPKCE.offlineCode(t, handler, set), "")
 		}},
-		{name: "refresh token", form: func(t *testing.T, set url.Values) url.Values {
+		{name: "refresh_token", form: func(t *testing.T, set url.Values) url.Values {
 			t.Helper()
 			return refreshForm(rpNoPKCE.offlineTokens(t, handler, "", set).RefreshToken, "")
 		}},
@@ -369,11 +368,13 @@ func TestResourceServerNoLongerPermitted(t *testing.T) {
 				if resource != "" {
 					form.Set("resource", resource)
 				}
-				if got := tokenErrorCode(t, rpNoPKCE.redeem(t, withdrawn, form), http.StatusBadRequest); got != "invalid_target" {
-					t.Errorf("POST %s with resource %q, once rp may not request it: error = %q, want %q", tokenPath, resource, got, "invalid_target")
+				if diff := jsonErrorDiff(rpNoPKCE.redeem(t, withdrawn, form), http.StatusBadRequest, "invalid_target"); diff != "" {
+					t.Errorf("POST %s with resource %q, once rp may not request it: response mismatch (-want +got):\n%s", tokenPath, resource, diff)
 				}
 			}
-			tokenResponseOf(t, rpNoPKCE.redeem(t, handler, permitted))
+			if _, err := readTokenResponse(rpNoPKCE.redeem(t, handler, permitted)); err != nil {
+				t.Errorf("POST %s while rp may request the Resource Server: %v", tokenPath, err)
+			}
 		})
 	}
 }
@@ -399,13 +400,13 @@ func TestResourceTokenErrors(t *testing.T) {
 		scope    string   // the refresh's scope, if any
 		wantAud  string   // the aud of the access token the request without resource or scope gets
 	}{
-		{name: "refresh, none of the Resource Server's scopes", granted: ordersServer, refresh: true, scope: "openid offline_access", wantAud: ordersServer},
-		{name: "code, another resource", granted: ordersServer, resource: []string{billingServer}, wantAud: ordersServer},
-		{name: "code, a resource not granted", resource: []string{ordersServer}, wantAud: loginIssuer},
-		{name: "code, the resource twice", granted: ordersServer, resource: []string{ordersServer, ordersServer}, wantAud: ordersServer},
-		{name: "refresh, another resource", granted: ordersServer, refresh: true, resource: []string{billingServer}, wantAud: ordersServer},
-		{name: "refresh, a resource not granted", refresh: true, resource: []string{ordersServer}, wantAud: loginIssuer},
-		{name: "refresh, the resource twice", granted: ordersServer, refresh: true, resource: []string{ordersServer, ordersServer}, wantAud: ordersServer},
+		{name: "refresh_none_of_the_Resource_Servers_scopes", granted: ordersServer, refresh: true, scope: "openid offline_access", wantAud: ordersServer},
+		{name: "code_another_resource", granted: ordersServer, resource: []string{billingServer}, wantAud: ordersServer},
+		{name: "code_a_resource_not_granted", resource: []string{ordersServer}, wantAud: loginIssuer},
+		{name: "code_the_resource_twice", granted: ordersServer, resource: []string{ordersServer, ordersServer}, wantAud: ordersServer},
+		{name: "refresh_another_resource", granted: ordersServer, refresh: true, resource: []string{billingServer}, wantAud: ordersServer},
+		{name: "refresh_a_resource_not_granted", refresh: true, resource: []string{ordersServer}, wantAud: loginIssuer},
+		{name: "refresh_the_resource_twice", granted: ordersServer, refresh: true, resource: []string{ordersServer, ordersServer}, wantAud: ordersServer},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -428,8 +429,8 @@ func TestResourceTokenErrors(t *testing.T) {
 			if tt.scope != "" {
 				refused.Set("scope", tt.scope)
 			}
-			if got := tokenErrorCode(t, rpNoPKCE.redeem(t, handler, refused), http.StatusBadRequest); got != "invalid_target" {
-				t.Errorf("POST %s with resource %q, scope %q: error = %q, want %q", tokenPath, tt.resource, tt.scope, got, "invalid_target")
+			if diff := jsonErrorDiff(rpNoPKCE.redeem(t, handler, refused), http.StatusBadRequest, "invalid_target"); diff != "" {
+				t.Errorf("POST %s with resource %q, scope %q: response mismatch (-want +got):\n%s", tokenPath, tt.resource, tt.scope, diff)
 			}
 			got := tokenResponseOf(t, rpNoPKCE.redeem(t, handler, form))
 			if aud := issuedForOf(t, handler, got).Aud; aud != tt.wantAud {
@@ -456,18 +457,18 @@ func TestResourceAuthorizationErrors(t *testing.T) {
 		resource []string
 		scope    string // default "openid orders:read"
 	}{
-		{name: "not registered", resource: []string{"https://api.example/unknown"}},
-		{name: "registered for another Client", resource: []string{adminServer}},
+		{name: "not_registered", resource: []string{"https://api.example/unknown"}},
+		{name: "registered_for_another_Client", resource: []string{adminServer}},
 		{name: "relative", resource: []string{"/orders"}},
-		{name: "not a URI", resource: []string{"orders"}},
-		{name: "with a fragment", resource: []string{ordersServer + "#top"}},
-		{name: "with an empty fragment", resource: []string{ordersServer + "#"}},
-		{name: "with a trailing slash", resource: []string{ordersServer + "/"}},
-		{name: "in another case", resource: []string{"https://API.example/orders"}},
-		{name: "two Resource Servers", resource: []string{ordersServer, billingServer}},
-		{name: "the same Resource Server twice", resource: []string{ordersServer, ordersServer}},
-		{name: "none of its scopes", resource: []string{ordersServer}, scope: "openid profile"},
-		{name: "only another Resource Server's scopes", resource: []string{ordersServer}, scope: "openid billing:read"},
+		{name: "not_a_URI", resource: []string{"orders"}},
+		{name: "with_a_fragment", resource: []string{ordersServer + "#top"}},
+		{name: "with_an_empty_fragment", resource: []string{ordersServer + "#"}},
+		{name: "with_a_trailing_slash", resource: []string{ordersServer + "/"}},
+		{name: "in_another_case", resource: []string{"https://API.example/orders"}},
+		{name: "two_Resource_Servers", resource: []string{ordersServer, billingServer}},
+		{name: "the_same_Resource_Server_twice", resource: []string{ordersServer, ordersServer}},
+		{name: "none_of_its_scopes", resource: []string{ordersServer}, scope: "openid profile"},
+		{name: "only_another_Resource_Servers_scopes", resource: []string{ordersServer}, scope: "openid billing:read"},
 	}
 	want := url.Values{"error": {"invalid_target"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
 	for _, tt := range tests {
@@ -475,21 +476,24 @@ func TestResourceAuthorizationErrors(t *testing.T) {
 		if tt.scope != "" {
 			set.Set("scope", tt.scope)
 		}
-		t.Run(tt.name+"/query", func(t *testing.T) {
+		t.Run(tt.name+"_query", func(t *testing.T) {
 			t.Parallel()
 			b := &browser{t: t, handler: handler}
 			resp := b.authorize(http.MethodGet, requestWith(set))
 			if got := location(t, resp).Query().Get("error_description"); got == "" {
 				t.Errorf("error_description = %q, want a description", got)
 			}
-			if diff := cmp.Diff(want, errorResponse(t, resp)); diff != "" {
+			if diff := errorResponseDiff(resp, want); diff != "" {
 				t.Errorf("resource %q: error response mismatch (-want +got):\n%s", tt.resource, diff)
 			}
 		})
-		t.Run(tt.name+"/form_post", func(t *testing.T) {
+		t.Run(tt.name+"_form_post", func(t *testing.T) {
 			t.Parallel()
 			b := &browser{t: t, handler: handler}
-			page := parseFormPost(t, b.authorize(http.MethodGet, withFormPost(set)))
+			page, err := readFormPost(b.authorize(http.MethodGet, withFormPost(set)))
+			if err != nil {
+				t.Fatal(err)
+			}
 			page.params.Del("error_description")
 			if page.action != rpRedirectURI {
 				t.Errorf("form action = %q, want %q", page.action, rpRedirectURI)
@@ -515,16 +519,16 @@ func TestResourceTokenRequestMalformed(t *testing.T) {
 		form url.Values
 		want string
 	}{
-		{name: "no grant_type", form: url.Values{"resource": repeated}, want: "invalid_request"},
-		{name: "grant_type token-exchange", form: url.Values{"grant_type": {tokenExchange}, "resource": repeated}, want: "unsupported_grant_type"},
-		{name: "no code", form: url.Values{"grant_type": {"authorization_code"}, "redirect_uri": {rpRedirectURI}, "resource": repeated}, want: "invalid_request"},
-		{name: "no refresh_token", form: url.Values{"grant_type": {"refresh_token"}, "resource": repeated}, want: "invalid_request"},
+		{name: "no_grant_type", form: url.Values{"resource": repeated}, want: "invalid_request"},
+		{name: "grant_type_token_exchange", form: url.Values{"grant_type": {tokenExchange}, "resource": repeated}, want: "unsupported_grant_type"},
+		{name: "no_code", form: url.Values{"grant_type": {"authorization_code"}, "redirect_uri": {rpRedirectURI}, "resource": repeated}, want: "invalid_request"},
+		{name: "no_refresh_token", form: url.Values{"grant_type": {"refresh_token"}, "resource": repeated}, want: "invalid_request"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tokenErrorCode(t, tokenRequest(t, handler, "rp", rpSecret, tt.form), http.StatusBadRequest); got != tt.want {
-				t.Errorf("POST %s with %s and resource twice: error = %q, want %q", tokenPath, tt.name, got, tt.want)
+			if diff := jsonErrorDiff(tokenRequest(t, handler, "rp", rpSecret, tt.form), http.StatusBadRequest, tt.want); diff != "" {
+				t.Errorf("POST %s with %s and resource twice: response mismatch (-want +got):\n%s", tokenPath, tt.name, diff)
 			}
 		})
 	}
@@ -539,24 +543,30 @@ func TestResourceTokenEndUserRemoved(t *testing.T) {
 	pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
 	handler := newFlowHandler(t, pool)
 	set := url.Values{"scope": {"openid orders:read offline_access"}, "resource": {ordersServer}}
-	refreshToken := rpNoPKCE.offlineTokens(t, handler, "", set).RefreshToken
-	code := rpNoPKCE.offlineCode(t, handler, set)
 	withoutAlice := newFlowHandlerFor(t, pool, flowRegistryWithout(t, aliceSubject))
 
 	tests := []struct {
 		name string
-		form url.Values
+		// form returns a token request for what the End-User's login issued.
+		// Each case obtains its own: an expired code gets invalid_grant too.
+		form func(t *testing.T) url.Values
 	}{
-		{name: "code", form: rpNoPKCE.form(code, "")},
-		{name: "refresh token", form: refreshForm(refreshToken, "")},
+		{name: "code", form: func(t *testing.T) url.Values {
+			t.Helper()
+			return rpNoPKCE.form(rpNoPKCE.offlineCode(t, handler, set), "")
+		}},
+		{name: "refresh_token", form: func(t *testing.T) url.Values {
+			t.Helper()
+			return refreshForm(rpNoPKCE.offlineTokens(t, handler, "", set).RefreshToken, "")
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			form := maps.Clone(tt.form)
+			form := tt.form(t)
 			form.Set("resource", billingServer)
-			if got := tokenErrorCode(t, rpNoPKCE.redeem(t, withoutAlice, form), http.StatusBadRequest); got != "invalid_grant" {
-				t.Errorf("POST %s for a %s of an End-User removed, with another resource: error = %q, want %q", tokenPath, tt.name, got, "invalid_grant")
+			if diff := jsonErrorDiff(rpNoPKCE.redeem(t, withoutAlice, form), http.StatusBadRequest, "invalid_grant"); diff != "" {
+				t.Errorf("POST %s for a %s of an End-User removed, with another resource: response mismatch (-want +got):\n%s", tokenPath, tt.name, diff)
 			}
 		})
 	}

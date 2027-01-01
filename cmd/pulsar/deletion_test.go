@@ -87,8 +87,9 @@ func records(t *testing.T, pool *pgxpool.Pool) []string {
 // labeled returns, for each label, the entries records returns for the
 // records insertRecords inserted under it.
 func labeled(labels ...string) []string {
-	want := []string{}
-	for _, table := range []string{"access_tokens", "authorization_codes", "client_assertions", "login_attempts", "login_sessions", "refresh_token_families", "refresh_tokens"} {
+	tables := []string{"access_tokens", "authorization_codes", "client_assertions", "login_attempts", "login_sessions", "refresh_token_families", "refresh_tokens"}
+	want := make([]string, 0, len(tables)*len(labels))
+	for _, table := range tables {
 		for _, label := range labels {
 			want = append(want, table+" "+label)
 		}
@@ -109,11 +110,7 @@ func TestDeleteDueEveryInterval(t *testing.T) {
 	}
 	databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 	synctest.Test(t, func(t *testing.T) {
-		pool, err := pgxpool.New(t.Context(), databaseURL)
-		if err != nil {
-			t.Fatalf("pgxpool.New() error = %v", err)
-		}
-		t.Cleanup(pool.Close)
+		pool := postgrestest.Open(t, databaseURL)
 		now := time.Now()
 		insertRecords(t, pool, "due", now)
 		insertRecords(t, pool, "due at the second run", now.Add(2*deletionInterval))
@@ -146,11 +143,7 @@ func TestDeleteDueSkipsLocked(t *testing.T) {
 
 	databaseURL := postgrestest.ResolveHost(t, postgrestest.WithLockTimeout(t, postgrestest.NewDatabase(t)))
 	synctest.Test(t, func(t *testing.T) {
-		pool, err := pgxpool.New(t.Context(), databaseURL)
-		if err != nil {
-			t.Fatalf("pgxpool.New() error = %v", err)
-		}
-		t.Cleanup(pool.Close)
+		pool := postgrestest.Open(t, databaseURL)
 		insertRecords(t, pool, "locked", time.Now())
 		var release []func()
 		for _, table := range []string{"authorization_codes", "access_tokens", "refresh_token_families", "client_assertions", "login_sessions", "login_attempts"} {

@@ -111,16 +111,7 @@ func postTokenRequest(t *testing.T, handler http.Handler, form url.Values) respo
 // response, failing the test for any other response.
 func idTokenAudience(t *testing.T, handler http.Handler, resp response) any {
 	t.Helper()
-	if resp.status != http.StatusOK {
-		t.Fatalf("POST %s status = %d, want %d; body %q", tokenPath, resp.status, http.StatusOK, resp.body)
-	}
-	var tokens struct {
-		IDToken string `json:"id_token"`
-	}
-	if err := json.Unmarshal([]byte(resp.body), &tokens); err != nil {
-		t.Fatalf("POST %s body is not a token response: %v", tokenPath, err)
-	}
-	return verify(t, handler, tokens.IDToken).claims["aud"]
+	return verify(t, handler, tokenResponseOf(t, resp).IDToken).claims["aud"]
 }
 
 // REQ-OAUTH-25: a Client registered for client_secret_post redeems its code
@@ -141,38 +132,32 @@ func TestTokenClientSecretPost(t *testing.T) {
 	}
 }
 
-// tokenErrorCode returns the error code of a token error response,
-// failing the test unless the response has status and the headers of RFC 6749 §5.2.
-func tokenErrorCode(t *testing.T, resp response, status int) string {
-	t.Helper()
-	return jsonErrorCode(t, tokenPath, resp, status)
-}
-
-// jsonErrorCode returns the error code of an error response in the JSON
-// form of RFC 6749 §5.2 from the endpoint at path, failing the test unless
-// the response has status, the headers of RFC 6749 §5.2, and text of the
-// characters it allows.
-func jsonErrorCode(t *testing.T, path string, resp response, status int) string {
-	t.Helper()
-	if resp.status != status {
-		t.Errorf("POST %s status = %d, want %d; body %q", path, resp.status, status, resp.body)
-	}
-	wantHeader := map[string]string{"Content-Type": "application/json", "Cache-Control": "no-store", "Pragma": "no-cache"}
-	if status == http.StatusUnauthorized {
-		wantHeader["WWW-Authenticate"] = `Basic realm="` + loginIssuer + `"`
-	}
-	if diff := cmp.Diff(wantHeader, headers(resp.header, wantHeader)); diff != "" {
-		t.Errorf("POST %s headers mismatch (-want +got):\n%s", path, diff)
+// jsonErrorDiff returns how resp differs from an error response in the JSON
+// form of RFC 6749 §5.2 with status and code, or "" if it does not: in its
+// status, the headers §5.2 gives, with the challenge of a 401 and of no other
+// status, its error code, and the characters of its text.
+func jsonErrorDiff(resp response, status int, code string) string {
+	type jsonError struct {
+		Status         int
+		Header         map[string]string
+		Error          string
+		DisallowedText []string
 	}
 	var body struct {
 		Error       string `json:"error"`
 		Description string `json:"error_description"`
 	}
 	if err := json.Unmarshal([]byte(resp.body), &body); err != nil {
-		t.Fatalf("POST %s body %q is not JSON: %v", path, resp.body, err)
+		return fmt.Sprintf("status = %d, want %d; body %q is not JSON: %v", resp.status, status, resp.body, err)
 	}
-	wantErrorText(t, body.Error, body.Description)
-	return body.Error
+	wantHeader := map[string]string{"Content-Type": "application/json", "Cache-Control": "no-store", "Pragma": "no-cache", "WWW-Authenticate": ""}
+	if status == http.StatusUnauthorized {
+		wantHeader["WWW-Authenticate"] = `Basic realm="` + loginIssuer + `"`
+	}
+	return cmp.Diff(
+		jsonError{Status: status, Header: wantHeader, Error: code},
+		jsonError{Status: resp.status, Header: headers(resp.header, wantHeader), Error: body.Error, DisallowedText: disallowedText(body.Error, body.Description)},
+	)
 }
 
 // credentials are a client_id and secret.
@@ -199,55 +184,55 @@ func TestTokenClientAuthenticationMethod(t *testing.T) {
 		wantError   string
 	}{
 		{
-			name: "client_secret_basic Client by the body", clientID: "rp", redirectURI: rpRedirectURI,
+			name: "client_secret_basic_Client_by_the_body", clientID: "rp", redirectURI: rpRedirectURI,
 			body:       url.Values{"client_id": {"rp"}, "client_secret": {rpSecret}},
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "client_secret_post Client by Basic", clientID: "post", redirectURI: postRedirectURI,
+			name: "client_secret_post_Client_by_Basic", clientID: "post", redirectURI: postRedirectURI,
 			basic:      credentials{"post", postSecret},
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "client_secret_post Client with a wrong secret", clientID: "post", redirectURI: postRedirectURI,
+			name: "client_secret_post_Client_with_a_wrong_secret", clientID: "post", redirectURI: postRedirectURI,
 			body:       url.Values{"client_id": {"post"}, "client_secret": {rpSecret}},
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "client_secret_post Client without client_id", clientID: "post", redirectURI: postRedirectURI,
+			name: "client_secret_post_Client_without_client_id", clientID: "post", redirectURI: postRedirectURI,
 			body:       url.Values{"client_secret": {postSecret}},
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "client_secret_post credentials in the request URI", clientID: "post", redirectURI: postRedirectURI,
+			name: "client_secret_post_credentials_in_the_request_URI", clientID: "post", redirectURI: postRedirectURI,
 			query:      url.Values{"client_id": {"post"}, "client_secret": {postSecret}},
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "private_key_jwt Client by the body", clientID: "jwt", redirectURI: jwtRedirectURI,
+			name: "private_key_jwt_Client_by_the_body", clientID: "jwt", redirectURI: jwtRedirectURI,
 			body:       url.Values{"client_id": {"jwt"}, "client_secret": {postSecret}},
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "Basic and the body", clientID: "post", redirectURI: postRedirectURI,
+			name: "Basic_and_the_body", clientID: "post", redirectURI: postRedirectURI,
 			basic:      credentials{"post", postSecret},
 			body:       url.Values{"client_id": {"post"}, "client_secret": {postSecret}},
 			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
 		},
 		{
-			name: "Basic and an assertion", clientID: "rp", redirectURI: rpRedirectURI,
+			name: "Basic_and_an_assertion", clientID: "rp", redirectURI: rpRedirectURI,
 			basic:      credentials{"rp", rpSecret},
 			body:       url.Values{"client_assertion_type": {jwtBearer}, "client_assertion": {"x"}},
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "Basic and an assertion without its type", clientID: "rp", redirectURI: rpRedirectURI,
+			name: "Basic_and_an_assertion_without_its_type", clientID: "rp", redirectURI: rpRedirectURI,
 			basic:      credentials{"rp", rpSecret},
 			body:       url.Values{"client_assertion": {"x"}},
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "the body and an assertion", clientID: "post", redirectURI: postRedirectURI,
+			name: "the_body_and_an_assertion", clientID: "post", redirectURI: postRedirectURI,
 			body:       url.Values{"client_id": {"post"}, "client_secret": {postSecret}, "client_assertion_type": {jwtBearer}},
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
@@ -261,14 +246,11 @@ func TestTokenClientAuthenticationMethod(t *testing.T) {
 				"redirect_uri": {tt.redirectURI},
 			}
 			maps.Copy(form, tt.body)
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://op.example"+tokenPath+"?"+tt.query.Encode(), strings.NewReader(form.Encode()))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			if tt.basic.id != "" {
-				req.SetBasicAuth(url.QueryEscape(tt.basic.id), url.QueryEscape(tt.basic.secret))
-			}
+			req := newTokenRequest(t, tt.basic.id, tt.basic.secret, form)
+			req.URL.RawQuery = tt.query.Encode()
 			resp := (&browser{t: t, handler: handler}).do(req)
-			if got := tokenErrorCode(t, resp, tt.wantStatus); got != tt.wantError {
-				t.Errorf("POST %s error = %q, want %q", tokenPath, got, tt.wantError)
+			if diff := jsonErrorDiff(resp, tt.wantStatus, tt.wantError); diff != "" {
+				t.Errorf("POST %s response mismatch (-want +got):\n%s", tokenPath, diff)
 			}
 		})
 	}
@@ -358,14 +340,14 @@ func TestTokenPrivateKeyJWT(t *testing.T) {
 		{name: "RS256", key: rs, kid: rs.kid},
 		{name: "PS256", key: ps, kid: ps.kid},
 		{name: "ES256", key: es, kid: es.kid},
-		{name: "no kid", key: es},
-		{name: "aud an array of the issuer alone", key: rs, kid: rs.kid, edit: func(c map[string]any, _ url.Values) { c["aud"] = []string{loginIssuer} }},
-		{name: "typ client-authentication+jwt", key: rs, kid: rs.kid, typ: "client-authentication+jwt"},
-		{name: "typ JWT", key: rs, kid: rs.kid, typ: "JWT"},
-		{name: "no iat", key: rs, kid: rs.kid, edit: func(c map[string]any, _ url.Values) { delete(c, "iat") }},
-		{name: "nbf now", key: rs, kid: rs.kid, edit: func(c map[string]any, _ url.Values) { c["nbf"] = time.Now().Unix() }},
-		{name: "claims pulsar does not know", key: rs, kid: rs.kid, edit: func(c map[string]any, _ url.Values) { c["x-unknown"] = true }},
-		{name: "client_id in the body", key: rs, kid: rs.kid, edit: func(_ map[string]any, f url.Values) { f.Set("client_id", "jwt") }},
+		{name: "no_kid", key: es},
+		{name: "aud_an_array_of_the_issuer_alone", key: rs, kid: rs.kid, edit: func(c map[string]any, _ url.Values) { c["aud"] = []string{loginIssuer} }},
+		{name: "typ_client_authentication_jwt", key: rs, kid: rs.kid, typ: "client-authentication+jwt"},
+		{name: "typ_JWT", key: rs, kid: rs.kid, typ: "JWT"},
+		{name: "no_iat", key: rs, kid: rs.kid, edit: func(c map[string]any, _ url.Values) { delete(c, "iat") }},
+		{name: "nbf_now", key: rs, kid: rs.kid, edit: func(c map[string]any, _ url.Values) { c["nbf"] = time.Now().Unix() }},
+		{name: "claims_pulsar_does_not_know", key: rs, kid: rs.kid, edit: func(c map[string]any, _ url.Values) { c["x-unknown"] = true }},
+		{name: "client_id_in_the_body", key: rs, kid: rs.kid, edit: func(_ map[string]any, f url.Values) { f.Set("client_id", "jwt") }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -438,8 +420,8 @@ func TestDiscoveryAssertionAlgorithms(t *testing.T) {
 			form := jwtForm(code(t, handler, clientParams("jwt", jwtRedirectURI)), signAssertion(t, tt.alg, tt.key, tt.kid, assertionClaims()))
 			resp := postTokenRequest(t, handler, form)
 			if !slices.Contains(metadata.Algs, tt.alg) {
-				if got := tokenErrorCode(t, resp, http.StatusUnauthorized); got != "invalid_client" {
-					t.Errorf("POST %s with an assertion by %s, which discovery does not list: error = %q, want %q", tokenPath, tt.alg, got, "invalid_client")
+				if diff := jsonErrorDiff(resp, http.StatusUnauthorized, "invalid_client"); diff != "" {
+					t.Errorf("POST %s with an assertion by %s, which discovery does not list: response mismatch (-want +got):\n%s", tokenPath, tt.alg, diff)
 				}
 				return
 			}
@@ -509,56 +491,56 @@ func TestTokenPrivateKeyJWTRejected(t *testing.T) {
 		assertion func() string
 		edit      func(form url.Values) // edits the form after the assertion is set
 	}{
-		{name: "an unregistered key under a registered kid", assertion: signedBy(jose.RS256, unregistered, rs.kid)},
-		{name: "an unregistered key without kid", assertion: signedBy(jose.RS256, unregistered, "")},
-		{name: "a registered key under a kid jwt did not register", assertion: signedBy(jose.ES256, es.key, "unknown")},
-		{name: "alg none", assertion: func() string { return unsigned(t, assertionClaims()) }},
-		{name: "alg HS256", assertion: signedBy(jose.HS256, []byte("a secret of 32 bytes, as HS256 w"), rs.kid)},
-		{name: "alg RS384, not allowed", assertion: signedBy(jose.RS384, rs.key, rs.kid)},
-		{name: "PS256 with the RS256 key", assertion: signedBy(jose.PS256, rs.key, rs.kid)},
-		{name: "RS256 with the PS256 key", assertion: signedBy(jose.RS256, ps.key, ps.kid)},
-		{name: "iss another Client", assertion: with("iss", "rp")},
-		{name: "iss in another case", assertion: with("iss", "JWT")},
-		{name: "no iss", assertion: with("iss", nil)},
-		{name: "sub another Client", assertion: with("sub", "post")},
-		{name: "no sub", assertion: with("sub", nil)},
-		{name: "iss and sub a client_secret_basic Client", assertion: func() string {
+		{name: "an_unregistered_key_under_a_registered_kid", assertion: signedBy(jose.RS256, unregistered, rs.kid)},
+		{name: "an_unregistered_key_without_kid", assertion: signedBy(jose.RS256, unregistered, "")},
+		{name: "a_registered_key_under_a_kid_jwt_did_not_register", assertion: signedBy(jose.ES256, es.key, "unknown")},
+		{name: "alg_none", assertion: func() string { return unsigned(t, assertionClaims()) }},
+		{name: "alg_HS256", assertion: signedBy(jose.HS256, []byte("a secret of 32 bytes, as HS256 w"), rs.kid)},
+		{name: "alg_RS384_not_allowed", assertion: signedBy(jose.RS384, rs.key, rs.kid)},
+		{name: "PS256_with_the_RS256_key", assertion: signedBy(jose.PS256, rs.key, rs.kid)},
+		{name: "RS256_with_the_PS256_key", assertion: signedBy(jose.RS256, ps.key, ps.kid)},
+		{name: "iss_another_Client", assertion: with("iss", "rp")},
+		{name: "iss_in_another_case", assertion: with("iss", "JWT")},
+		{name: "no_iss", assertion: with("iss", nil)},
+		{name: "sub_another_Client", assertion: with("sub", "post")},
+		{name: "no_sub", assertion: with("sub", nil)},
+		{name: "iss_and_sub_a_client_secret_basic_Client", assertion: func() string {
 			c := assertionClaims()
 			c["iss"], c["sub"] = "rp", "rp"
 			return signAssertion(t, rs.alg, rs.key, rs.kid, c)
 		}},
-		{name: "aud another server", assertion: with("aud", "https://other.example/token")},
-		{name: "aud the token endpoint", assertion: with("aud", tokenEndpoint)},
-		{name: "aud an array of the token endpoint alone", assertion: with("aud", []string{tokenEndpoint})},
-		{name: "aud an array of the issuer and the token endpoint", assertion: with("aud", []string{loginIssuer, tokenEndpoint})},
-		{name: "aud an array of another server and the issuer", assertion: with("aud", []string{"https://other.example", loginIssuer})},
-		{name: "aud an empty array", assertion: with("aud", []string{})},
-		{name: "aud null", assertion: with("aud", json.RawMessage("null"))},
-		{name: "aud an array of the issuer and a number", assertion: with("aud", []any{loginIssuer, 1})},
-		{name: "aud the issuer with a slash", assertion: with("aud", loginIssuer+"/")},
-		{name: "aud the issuer in another case", assertion: with("aud", strings.ToUpper(loginIssuer))},
-		{name: "aud the authorization endpoint", assertion: with("aud", loginIssuer+"/authorize")},
-		{name: "no aud", assertion: with("aud", nil)},
-		{name: "no exp", assertion: with("exp", nil)},
-		{name: "exp now", assertion: with("exp", time.Duration(0))},
-		{name: "exp passed", assertion: with("exp", -time.Minute)},
-		{name: "exp more than an hour away", assertion: with("exp", time.Hour+time.Minute)},
-		{name: "exp not a number", assertion: with("exp", "soon")},
-		{name: "nbf more than a minute away", assertion: with("nbf", 2*time.Minute)},
-		{name: "no jti", assertion: with("jti", nil)},
-		{name: "client_id another Client", assertion: valid, edit: func(f url.Values) { f.Set("client_id", "post") }},
+		{name: "aud_another_server", assertion: with("aud", "https://other.example/token")},
+		{name: "aud_the_token_endpoint", assertion: with("aud", tokenEndpoint)},
+		{name: "aud_an_array_of_the_token_endpoint_alone", assertion: with("aud", []string{tokenEndpoint})},
+		{name: "aud_an_array_of_the_issuer_and_the_token_endpoint", assertion: with("aud", []string{loginIssuer, tokenEndpoint})},
+		{name: "aud_an_array_of_another_server_and_the_issuer", assertion: with("aud", []string{"https://other.example", loginIssuer})},
+		{name: "aud_an_empty_array", assertion: with("aud", []string{})},
+		{name: "aud_null", assertion: with("aud", json.RawMessage("null"))},
+		{name: "aud_an_array_of_the_issuer_and_a_number", assertion: with("aud", []any{loginIssuer, 1})},
+		{name: "aud_the_issuer_with_a_slash", assertion: with("aud", loginIssuer+"/")},
+		{name: "aud_the_issuer_in_another_case", assertion: with("aud", strings.ToUpper(loginIssuer))},
+		{name: "aud_the_authorization_endpoint", assertion: with("aud", loginIssuer+"/authorize")},
+		{name: "no_aud", assertion: with("aud", nil)},
+		{name: "no_exp", assertion: with("exp", nil)},
+		{name: "exp_now", assertion: with("exp", time.Duration(0))},
+		{name: "exp_passed", assertion: with("exp", -time.Minute)},
+		{name: "exp_more_than_an_hour_away", assertion: with("exp", time.Hour+time.Minute)},
+		{name: "exp_not_a_number", assertion: with("exp", "soon")},
+		{name: "nbf_more_than_a_minute_away", assertion: with("nbf", 2*time.Minute)},
+		{name: "no_jti", assertion: with("jti", nil)},
+		{name: "client_id_another_Client", assertion: valid, edit: func(f url.Values) { f.Set("client_id", "post") }},
 		{
-			name:      "client_assertion_type another type",
+			name:      "client_assertion_type_another_type",
 			assertion: valid,
 			edit: func(f url.Values) {
 				f.Set("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:saml2-bearer")
 			},
 		},
-		{name: "no client_assertion_type", assertion: valid, edit: func(f url.Values) { f.Del("client_assertion_type") }},
-		{name: "no client_assertion", assertion: valid, edit: func(f url.Values) { f.Del("client_assertion") }},
-		{name: "not a JWT", assertion: func() string { return "not a JWT" }},
-		{name: "two JWTs", assertion: func() string { return valid() + " " + valid() }},
-		{name: "the JWS JSON serialization", assertion: func() string {
+		{name: "no_client_assertion_type", assertion: valid, edit: func(f url.Values) { f.Del("client_assertion_type") }},
+		{name: "no_client_assertion", assertion: valid, edit: func(f url.Values) { f.Del("client_assertion") }},
+		{name: "not_a_JWT", assertion: func() string { return "not a JWT" }},
+		{name: "two_JWTs", assertion: func() string { return valid() + " " + valid() }},
+		{name: "the_JWS_JSON_serialization", assertion: func() string {
 			return signJWS(t, rs.alg, rs.key, rs.kid, "", assertionClaims()).FullSerialize()
 		}},
 	}
@@ -569,8 +551,8 @@ func TestTokenPrivateKeyJWTRejected(t *testing.T) {
 			if tt.edit != nil {
 				tt.edit(form)
 			}
-			if got := tokenErrorCode(t, postTokenRequest(t, handler, form), http.StatusUnauthorized); got != "invalid_client" {
-				t.Errorf("POST %s error = %q, want %q", tokenPath, got, "invalid_client")
+			if diff := jsonErrorDiff(postTokenRequest(t, handler, form), http.StatusUnauthorized, "invalid_client"); diff != "" {
+				t.Errorf("POST %s response mismatch (-want +got):\n%s", tokenPath, diff)
 			}
 		})
 	}
@@ -620,8 +602,8 @@ func TestTokenMalformedRequestKeepsAssertion(t *testing.T) {
 	form := jwtForm(code(t, handler, clientParams("jwt", jwtRedirectURI)), assertion)
 	malformed := maps.Clone(form)
 	malformed.Del("code")
-	if got := tokenErrorCode(t, postTokenRequest(t, handler, malformed), http.StatusBadRequest); got != "invalid_request" {
-		t.Errorf("POST %s without code error = %q, want %q", tokenPath, got, "invalid_request")
+	if diff := jsonErrorDiff(postTokenRequest(t, handler, malformed), http.StatusBadRequest, "invalid_request"); diff != "" {
+		t.Errorf("POST %s without code response mismatch (-want +got):\n%s", tokenPath, diff)
 	}
 	if got := idTokenAudience(t, handler, postTokenRequest(t, handler, form)); got != "jwt" {
 		t.Errorf("POST %s ID token aud = %v, want %q", tokenPath, got, "jwt")
@@ -652,8 +634,8 @@ func TestTokenPrivateKeyJWTReplay(t *testing.T) {
 		}
 
 		time.Sleep(30 * time.Second)
-		if got := tokenErrorCode(t, redeem(assertion), http.StatusUnauthorized); got != "invalid_client" {
-			t.Errorf("POST %s with the assertion again error = %q, want %q", tokenPath, got, "invalid_client")
+		if diff := jsonErrorDiff(redeem(assertion), http.StatusUnauthorized, "invalid_client"); diff != "" {
+			t.Errorf("POST %s with the assertion again response mismatch (-want +got):\n%s", tokenPath, diff)
 		}
 
 		second := assertionClaims()
@@ -661,15 +643,15 @@ func TestTokenPrivateKeyJWTReplay(t *testing.T) {
 		second["exp"] = time.Now().Add(time.Minute).Unix()
 		later := signAssertion(t, k.alg, k.key, k.kid, second)
 		time.Sleep(29 * time.Second)
-		if got := tokenErrorCode(t, redeem(later), http.StatusUnauthorized); got != "invalid_client" {
-			t.Errorf("POST %s with the jti 59s into the first assertion's minute error = %q, want %q", tokenPath, got, "invalid_client")
+		if diff := jsonErrorDiff(redeem(later), http.StatusUnauthorized, "invalid_client"); diff != "" {
+			t.Errorf("POST %s with the jti 59s into the first assertion's minute response mismatch (-want +got):\n%s", tokenPath, diff)
 		}
 
 		// The first assertion's exp: it is refused for that alone, since
 		// its jti may be used again.
 		time.Sleep(time.Second)
-		if got := tokenErrorCode(t, redeem(assertion), http.StatusUnauthorized); got != "invalid_client" {
-			t.Errorf("POST %s with the first assertion at its exp error = %q, want %q", tokenPath, got, "invalid_client")
+		if diff := jsonErrorDiff(redeem(assertion), http.StatusUnauthorized, "invalid_client"); diff != "" {
+			t.Errorf("POST %s with the first assertion at its exp response mismatch (-want +got):\n%s", tokenPath, diff)
 		}
 		if resp := redeem(later); resp.status != http.StatusOK {
 			t.Errorf("POST %s with the jti once the first assertion expired status = %d, want %d; body %q", tokenPath, resp.status, http.StatusOK, resp.body)
@@ -686,7 +668,7 @@ func TestTokenPrivateKeyJWTReplayAcrossClocks(t *testing.T) {
 
 	databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 	synctest.Test(t, func(t *testing.T) {
-		pool := newBubblePool(t, databaseURL)
+		pool := postgrestest.Open(t, databaseURL)
 		handler := newFlowHandler(t, pool)
 		k := jwtKey(jose.RS256)
 		assertion := signAssertion(t, k.alg, k.key, k.kid, assertionClaims()) // exp a minute from now
@@ -704,8 +686,8 @@ func TestTokenPrivateKeyJWTReplayAcrossClocks(t *testing.T) {
 		if err := oidc.DeleteDue(t.Context(), pool, time.Now().Add(time.Minute)); err != nil {
 			t.Fatalf("oidc.DeleteDue() = %v, want nil", err)
 		}
-		if got := tokenErrorCode(t, redeem(), http.StatusUnauthorized); got != "invalid_client" {
-			t.Errorf("POST %s with the assertion again error = %q, want %q", tokenPath, got, "invalid_client")
+		if diff := jsonErrorDiff(redeem(), http.StatusUnauthorized, "invalid_client"); diff != "" {
+			t.Errorf("POST %s with the assertion again response mismatch (-want +got):\n%s", tokenPath, diff)
 		}
 	})
 }
@@ -732,8 +714,8 @@ func TestTokenPrivateKeyJWTConcurrentReplay(t *testing.T) {
 		// held is the statement whose lock the requests wait for.
 		held string
 	}{
-		{name: "new jti", held: record(time.Now().Add(time.Minute))},
-		{name: "jti of an expired assertion", recorded: record(time.Now().Add(-time.Second)), held: "SELECT FROM client_assertions FOR UPDATE"},
+		{name: "new_jti", held: record(time.Now().Add(time.Minute))},
+		{name: "jti_of_an_expired_assertion", recorded: record(time.Now().Add(-time.Second)), held: "SELECT FROM client_assertions FOR UPDATE"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -869,8 +851,8 @@ func TestTokenClientSecretNotThrottled(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			for i := range 20 {
-				if got := tokenErrorCode(t, tt.wrong(), http.StatusUnauthorized); got != "invalid_client" {
-					t.Fatalf("POST %s with a wrong secret, number %d: error = %q, want %q", tokenPath, i+1, got, "invalid_client")
+				if diff := jsonErrorDiff(tt.wrong(), http.StatusUnauthorized, "invalid_client"); diff != "" {
+					t.Fatalf("POST %s with a wrong secret, number %d: response mismatch (-want +got):\n%s", tokenPath, i+1, diff)
 				}
 			}
 			if got := idTokenAudience(t, handler, tt.right(code(t, handler, clientParams(tt.clientID, tt.redirectURI)))); got != tt.clientID {

@@ -17,9 +17,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/google/go-cmp/cmp"
-	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/palebluedot4/pulsar/internal/config"
 	"github.com/palebluedot4/pulsar/internal/postgres/postgrestest"
 	"github.com/palebluedot4/pulsar/internal/signing"
 )
@@ -66,16 +64,7 @@ func issuedTokens(t *testing.T, handler http.Handler, params url.Values) (access
 // response, failing the test for any other.
 func tokensOf(t *testing.T, resp response) (accessToken, idToken string) {
 	t.Helper()
-	if resp.status != http.StatusOK {
-		t.Fatalf("POST %s status = %d, want %d; body %q", tokenPath, resp.status, http.StatusOK, resp.body)
-	}
-	var tokens struct {
-		AccessToken string `json:"access_token"`
-		IDToken     string `json:"id_token"`
-	}
-	if err := json.Unmarshal([]byte(resp.body), &tokens); err != nil {
-		t.Fatalf("POST %s body is not a token response: %v", tokenPath, err)
-	}
+	tokens := tokenResponseOf(t, resp)
 	return tokens.AccessToken, tokens.IDToken
 }
 
@@ -90,9 +79,9 @@ type tokenSending struct {
 
 // The ways a Client may send a UserInfo request.
 var (
-	getHeader  = tokenSending{name: "GET, header", method: http.MethodGet, header: true}
-	postHeader = tokenSending{name: "POST, header", method: http.MethodPost, header: true}
-	postBody   = tokenSending{name: "POST, body", method: http.MethodPost, body: true}
+	getHeader  = tokenSending{name: "GET_header", method: http.MethodGet, header: true}
+	postHeader = tokenSending{name: "POST_header", method: http.MethodPost, header: true}
+	postBody   = tokenSending{name: "POST_body", method: http.MethodPost, body: true}
 )
 
 // userInfo sends a UserInfo request with token, as s says.
@@ -119,22 +108,37 @@ func newUserInfoRequest(t *testing.T, s tokenSending, token string) *http.Reques
 	return req
 }
 
-// userInfoClaims returns the claims of a successful UserInfo response,
-// failing the test for any other.
-func userInfoClaims(t *testing.T, resp response) map[string]any {
+// userInfos sends a UserInfo request by getHeader with each of tokens, and
+// returns the responses.
+func userInfos(t *testing.T, handler http.Handler, tokens []string) []response {
 	t.Helper()
-	if resp.status != http.StatusOK {
-		t.Fatalf("UserInfo status = %d, want %d; WWW-Authenticate %q", resp.status, http.StatusOK, resp.header.Get("WWW-Authenticate"))
+	resps := make([]response, len(tokens))
+	for i, token := range tokens {
+		resps[i] = userInfo(t, handler, getHeader, token)
 	}
-	wantHeader := map[string]string{"Content-Type": "application/json", "Cache-Control": "no-store", "Pragma": "no-cache"}
-	if diff := cmp.Diff(wantHeader, headers(resp.header, wantHeader)); diff != "" {
-		t.Errorf("UserInfo headers mismatch (-want +got):\n%s", diff)
+	return resps
+}
+
+// userInfoDiff returns how resps differ from successful UserInfo responses
+// with claims, which no cache may keep, or "" if they do not.
+func userInfoDiff(claims map[string]any, resps ...response) string {
+	type userInfoResponse struct {
+		Status  int
+		Header  map[string]string
+		Claims  map[string]any
+		NotJSON string // the body, if it is not a JSON object
 	}
-	var claims map[string]any
-	if err := json.Unmarshal([]byte(resp.body), &claims); err != nil {
-		t.Fatalf("UserInfo body %q is not a JSON object: %v", resp.body, err)
+	wantHeader := map[string]string{"Content-Type": "application/json", "Cache-Control": "no-store", "Pragma": "no-cache", "WWW-Authenticate": ""}
+	var want, got []userInfoResponse
+	for _, resp := range resps {
+		want = append(want, userInfoResponse{Status: http.StatusOK, Header: wantHeader, Claims: claims})
+		r := userInfoResponse{Status: resp.status, Header: headers(resp.header, wantHeader)}
+		if err := json.Unmarshal([]byte(resp.body), &r.Claims); err != nil {
+			r.NotJSON = resp.body
+		}
+		got = append(got, r)
 	}
-	return claims
+	return cmp.Diff(want, got)
 }
 
 // REQ-CORE-36, REQ-CORE-37, REQ-CORE-38, REQ-CORE-39, REQ-CORE-40,
@@ -149,24 +153,24 @@ func TestUserInfo(t *testing.T) {
 
 	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
 	scopes := []struct {
+		name  string
 		scope string
 		want  map[string]any
 	}{
-		{scope: "openid", want: claimsOf()},
-		{scope: "openid profile", want: claimsOf(aliceProfile)},
-		{scope: "openid email", want: claimsOf(aliceEmail)},
-		{scope: "openid address", want: claimsOf(aliceAddress)},
-		{scope: "openid phone", want: claimsOf(alicePhone)},
-		{scope: "openid profile email address phone", want: claimsOf(aliceProfile, aliceEmail, aliceAddress, alicePhone)},
+		{name: "openid", scope: "openid", want: claimsOf()},
+		{name: "profile", scope: "openid profile", want: claimsOf(aliceProfile)},
+		{name: "email", scope: "openid email", want: claimsOf(aliceEmail)},
+		{name: "address", scope: "openid address", want: claimsOf(aliceAddress)},
+		{name: "phone", scope: "openid phone", want: claimsOf(alicePhone)},
+		{name: "all", scope: "openid profile email address phone", want: claimsOf(aliceProfile, aliceEmail, aliceAddress, alicePhone)},
 	}
 	for _, s := range []tokenSending{getHeader, postHeader, postBody} {
 		for _, sc := range scopes {
-			t.Run(s.name+"/"+sc.scope, func(t *testing.T) {
+			t.Run(s.name+"_"+sc.name, func(t *testing.T) {
 				t.Parallel()
 				accessToken, _ := issuedTokens(t, handler, withScope(sc.scope))
-				got := userInfoClaims(t, userInfo(t, handler, s, accessToken))
-				if diff := cmp.Diff(sc.want, got); diff != "" {
-					t.Errorf("UserInfo %s with scope %q claims mismatch (-want +got):\n%s", s.name, sc.scope, diff)
+				if diff := userInfoDiff(sc.want, userInfo(t, handler, s, accessToken)); diff != "" {
+					t.Errorf("UserInfo %s with scope %q response mismatch (-want +got):\n%s", s.name, sc.scope, diff)
 				}
 			})
 		}
@@ -180,45 +184,27 @@ const bearerChallenge = `Bearer realm="` + loginIssuer + `"`
 // bearerErrorCode matches the error attribute of a Bearer challenge.
 var bearerErrorCode = regexp.MustCompile(`, error="([^"]*)"`)
 
-// userInfoError returns the error code in the WWW-Authenticate challenge
-// of a UserInfo error response, or "" if it has none, failing the test
-// unless the response has status and a Bearer challenge for loginIssuer
-// that no cache may keep.
-func userInfoError(t *testing.T, resp response, status int) string {
-	t.Helper()
-	if resp.status != status {
-		t.Errorf("UserInfo status = %d, want %d; body %q", resp.status, status, resp.body)
+// userInfoErrorDiff returns how resp differs from a UserInfo error response
+// with status, and a Bearer challenge for loginIssuer with the error code, or
+// without one if code is "", that no cache may keep, or "" if it does not.
+func userInfoErrorDiff(resp response, status int, code string) string {
+	type userInfoError struct {
+		Status       int
+		CacheControl string
+		Challenge    string // without the error and what follows it
+		Error        string
 	}
-	if got := resp.header.Get("Cache-Control"); got != "no-store" {
-		t.Errorf("UserInfo Cache-Control = %q, want %q", got, "no-store")
+	got := userInfoError{Status: resp.status, CacheControl: resp.header.Get("Cache-Control"), Challenge: resp.header.Get("WWW-Authenticate")}
+	if m := bearerErrorCode.FindStringSubmatchIndex(got.Challenge); m != nil {
+		got.Error = got.Challenge[m[2]:m[3]]
+		got.Challenge = got.Challenge[:m[0]]
 	}
-	challenge := resp.header.Get("WWW-Authenticate")
-	if !strings.HasPrefix(challenge, bearerChallenge) {
-		t.Fatalf("UserInfo WWW-Authenticate = %q, want a challenge that starts %q", challenge, bearerChallenge)
-	}
-	m := bearerErrorCode.FindStringSubmatch(challenge)
-	if m == nil {
-		if challenge != bearerChallenge {
-			t.Errorf("UserInfo WWW-Authenticate = %q, want %q or one with an error", challenge, bearerChallenge)
-		}
-		return ""
-	}
-	return m[1]
+	return cmp.Diff(userInfoError{Status: status, CacheControl: "no-store", Challenge: bearerChallenge, Error: code}, got)
 }
 
-// forger signs JWTs with the OP's own signing key, read from the database
-// the handler uses, so that a test can present a token the OP's key
-// signed with any header typ and claims.
-func forger(t *testing.T, pool *pgxpool.Pool) *signing.KeySet {
-	t.Helper()
-	keys := signing.New(pool, config.Secret{})
-	if err := keys.Load(t.Context()); err != nil {
-		t.Fatalf("Load() error = %v", err)
-	}
-	return keys
-}
-
-// forge returns a JWT signed with keys, with typ and claims.
+// forge returns a JWT signed with keys, with typ and claims. With the OP's
+// own keys (loadedKeys), a test presents a token the OP's key signed with
+// any header typ and claims.
 func forge(t *testing.T, keys *signing.KeySet, typ string, claims map[string]any) string {
 	t.Helper()
 	token, err := keys.SignJWT(typ, claims)
@@ -226,6 +212,23 @@ func forge(t *testing.T, keys *signing.KeySet, typ string, claims map[string]any
 		t.Fatalf("SignJWT() error = %v", err)
 	}
 	return token
+}
+
+// setClaim sets the claim name of claims to value, or removes it if value is
+// nil.
+func setClaim(claims map[string]any, name string, value any) {
+	if value == nil {
+		delete(claims, name)
+		return
+	}
+	claims[name] = value
+}
+
+// withClaim returns a copy of claims changed as setClaim does.
+func withClaim(claims map[string]any, name string, value any) map[string]any {
+	c := maps.Clone(claims)
+	setClaim(c, name, value)
+	return c
 }
 
 // REQ-AT-6, REQ-AT-7, REQ-AT-8, REQ-AT-9, REQ-AT-10, REQ-AT-11,
@@ -242,18 +245,10 @@ func TestUserInfoInvalidToken(t *testing.T) {
 
 	pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
 	handler := newFlowHandler(t, pool)
-	keys := forger(t, pool)
+	keys := loadedKeys(t, pool)
 	accessToken, idToken := issuedTokens(t, handler, withScope("openid email"))
 	valid := verify(t, handler, accessToken).claims
-	with := func(name string, value any) map[string]any {
-		c := maps.Clone(valid)
-		if value == nil {
-			delete(c, name)
-		} else {
-			c[name] = value
-		}
-		return c
-	}
+	with := func(name string, value any) map[string]any { return withClaim(valid, name, value) }
 	other := jwtKey(jose.RS256)
 	// The issued token with its claims widened to every scope and its
 	// signature kept.
@@ -269,36 +264,36 @@ func TestUserInfoInvalidToken(t *testing.T) {
 		ok    bool // the token passes every check
 	}{
 		{name: "issued", token: accessToken, ok: true},
-		{name: "forged with every claim valid", token: forge(t, keys, "at+jwt", valid), ok: true},
-		{name: "typ with the application/ prefix", token: forge(t, keys, "application/at+jwt", valid), ok: true},
-		{name: "aud an array holding the issuer", token: forge(t, keys, "at+jwt", with("aud", []string{"https://rs.example", loginIssuer})), ok: true},
-		{name: "claims changed after signing", token: tampered},
-		{name: "signed by another key", token: signAssertion(t, other.alg, other.key, valid["jti"].(string)[:4], valid)},
-		{name: "unsigned, alg none", token: unsigned(t, valid)},
-		{name: "not a JWT", token: "mF_9.B5f-4.1JqM"}, //nolint:gosec // G101: RFC 6750's example token, guarding nothing.
-		{name: "the ID token", token: idToken},
-		{name: "typ JWT", token: forge(t, keys, "JWT", valid)},
-		{name: "another iss", token: forge(t, keys, "at+jwt", with("iss", "https://op.example"))},
-		{name: "another aud", token: forge(t, keys, "at+jwt", with("aud", "https://rs.example"))},
-		{name: "aud the Client", token: forge(t, keys, "at+jwt", with("aud", "rp"))},
-		{name: "no aud", token: forge(t, keys, "at+jwt", with("aud", nil))},
+		{name: "forged_with_every_claim_valid", token: forge(t, keys, "at+jwt", valid), ok: true},
+		{name: "typ_with_the_application_prefix", token: forge(t, keys, "application/at+jwt", valid), ok: true},
+		{name: "aud_an_array_holding_the_issuer", token: forge(t, keys, "at+jwt", with("aud", []string{"https://rs.example", loginIssuer})), ok: true},
+		{name: "claims_changed_after_signing", token: tampered},
+		{name: "signed_by_another_key", token: signAssertion(t, other.alg, other.key, valid["jti"].(string)[:4], valid)},
+		{name: "unsigned_alg_none", token: unsigned(t, valid)},
+		{name: "not_a_JWT", token: "mF_9.B5f-4.1JqM"}, //nolint:gosec // G101: RFC 6750's example token, guarding nothing.
+		{name: "the_ID_token", token: idToken},
+		{name: "typ_JWT", token: forge(t, keys, "JWT", valid)},
+		{name: "another_iss", token: forge(t, keys, "at+jwt", with("iss", "https://op.example"))},
+		{name: "another_aud", token: forge(t, keys, "at+jwt", with("aud", "https://rs.example"))},
+		{name: "aud_the_Client", token: forge(t, keys, "at+jwt", with("aud", "rp"))},
+		{name: "no_aud", token: forge(t, keys, "at+jwt", with("aud", nil))},
 		{name: "expired", token: forge(t, keys, "at+jwt", with("exp", time.Now().Add(-time.Second).Unix()))},
-		{name: "no exp", token: forge(t, keys, "at+jwt", with("exp", nil))},
-		{name: "jti with no record", token: forge(t, keys, "at+jwt", with("jti", rand.Text()))},
-		{name: "sub of no End-User", token: forge(t, keys, "at+jwt", with("sub", "00000000-0000-4000-8000-000000000000"))},
+		{name: "no_exp", token: forge(t, keys, "at+jwt", with("exp", nil))},
+		{name: "jti_with_no_record", token: forge(t, keys, "at+jwt", with("jti", rand.Text()))},
+		{name: "sub_of_no_End_User", token: forge(t, keys, "at+jwt", with("sub", "00000000-0000-4000-8000-000000000000"))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			resp := userInfo(t, handler, getHeader, tt.token)
 			if tt.ok {
-				if diff := cmp.Diff(claimsOf(aliceEmail), userInfoClaims(t, resp)); diff != "" {
-					t.Errorf("UserInfo claims mismatch (-want +got):\n%s", diff)
+				if diff := userInfoDiff(claimsOf(aliceEmail), resp); diff != "" {
+					t.Errorf("UserInfo response mismatch (-want +got):\n%s", diff)
 				}
 				return
 			}
-			if got := userInfoError(t, resp, http.StatusUnauthorized); got != "invalid_token" {
-				t.Errorf("UserInfo error = %q, want %q", got, "invalid_token")
+			if diff := userInfoErrorDiff(resp, http.StatusUnauthorized, "invalid_token"); diff != "" {
+				t.Errorf("UserInfo response mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -315,12 +310,12 @@ func TestUserInfoTokenExpires(t *testing.T) {
 		handler := newBubbleFlowHandler(t, databaseURL)
 		accessToken, _ := issuedTokens(t, handler, withScope("openid"))
 		time.Sleep(10*time.Minute - time.Second)
-		if diff := cmp.Diff(claimsOf(), userInfoClaims(t, userInfo(t, handler, getHeader, accessToken))); diff != "" {
-			t.Errorf("UserInfo a second before exp claims mismatch (-want +got):\n%s", diff)
+		if diff := userInfoDiff(claimsOf(), userInfo(t, handler, getHeader, accessToken)); diff != "" {
+			t.Errorf("UserInfo a second before exp response mismatch (-want +got):\n%s", diff)
 		}
 		time.Sleep(time.Second)
-		if got := userInfoError(t, userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized); got != "invalid_token" {
-			t.Errorf("UserInfo at exp error = %q, want %q", got, "invalid_token")
+		if diff := userInfoErrorDiff(userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized, "invalid_token"); diff != "" {
+			t.Errorf("UserInfo at exp response mismatch (-want +got):\n%s", diff)
 		}
 	})
 }
@@ -345,40 +340,40 @@ func TestUserInfoRequestErrors(t *testing.T) {
 		wantStatus int
 		wantError  string
 	}{
-		{name: "no token", method: http.MethodGet, wantStatus: http.StatusUnauthorized},
-		{name: "no token, by POST", method: http.MethodPost, body: form(url.Values{}), wantStatus: http.StatusUnauthorized},
+		{name: "no_token", method: http.MethodGet, wantStatus: http.StatusUnauthorized},
+		{name: "no_token_by_POST", method: http.MethodPost, body: form(url.Values{}), wantStatus: http.StatusUnauthorized},
 		{
-			name: "Basic credentials", method: http.MethodGet,
+			name: "Basic_credentials", method: http.MethodGet,
 			header:     http.Header{"Authorization": {"Basic " + base64.StdEncoding.EncodeToString([]byte("rp:"+rpSecret))}},
 			wantStatus: http.StatusUnauthorized,
 		},
 		{
-			name: "token in the query", method: http.MethodGet, target: "?" + url.Values{"access_token": {accessToken}}.Encode(),
+			name: "token_in_the_query", method: http.MethodGet, target: "?" + url.Values{"access_token": {accessToken}}.Encode(),
 			wantStatus: http.StatusUnauthorized,
 		},
 		{
-			name: "token in the header and the body", method: http.MethodPost,
+			name: "token_in_the_header_and_the_body", method: http.MethodPost,
 			header:     http.Header{"Authorization": {"Bearer " + accessToken}},
 			body:       form(url.Values{"access_token": {accessToken}}),
 			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
 		},
 		{
-			name: "two Authorization headers", method: http.MethodGet,
+			name: "two_Authorization_headers", method: http.MethodGet,
 			header:     http.Header{"Authorization": {"Bearer " + accessToken, "Bearer " + accessToken}},
 			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
 		},
 		{
-			name: "access_token repeated in the body", method: http.MethodPost,
+			name: "access_token_repeated_in_the_body", method: http.MethodPost,
 			body:       form(url.Values{"access_token": {accessToken, accessToken}}),
 			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
 		},
 		{
-			name: "body with a malformed escape", method: http.MethodPost,
+			name: "body_with_a_malformed_escape", method: http.MethodPost,
 			body:       strings.NewReader(url.Values{"access_token": {accessToken}}.Encode() + "&%zz"),
 			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
 		},
 		{
-			name: "Bearer without a token", method: http.MethodGet,
+			name: "Bearer_without_a_token", method: http.MethodGet,
 			header:     http.Header{"Authorization": {"Bearer"}},
 			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
 		},
@@ -396,8 +391,8 @@ func TestUserInfoRequestErrors(t *testing.T) {
 			}
 			maps.Copy(req.Header, tt.header)
 			b := &browser{t: t, handler: handler}
-			if got := userInfoError(t, b.do(req), tt.wantStatus); got != tt.wantError {
-				t.Errorf("UserInfo error = %q, want %q", got, tt.wantError)
+			if diff := userInfoErrorDiff(b.do(req), tt.wantStatus, tt.wantError); diff != "" {
+				t.Errorf("UserInfo response mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -418,9 +413,9 @@ func TestUserInfoHeaderForms(t *testing.T) {
 		contentType string
 		body        string
 	}{
-		{name: "lowercase scheme", method: http.MethodGet, auth: "bearer " + accessToken},
-		{name: "POST, JSON body", method: http.MethodPost, auth: "Bearer " + accessToken, contentType: "application/json", body: "{}"},
-		{name: "POST, malformed form body", method: http.MethodPost, auth: "Bearer " + accessToken, contentType: "application/x-www-form-urlencoded", body: "%zz"},
+		{name: "lowercase_scheme", method: http.MethodGet, auth: "bearer " + accessToken},
+		{name: "POST_JSON_body", method: http.MethodPost, auth: "Bearer " + accessToken, contentType: "application/json", body: "{}"},
+		{name: "POST_malformed_form_body", method: http.MethodPost, auth: "Bearer " + accessToken, contentType: "application/x-www-form-urlencoded", body: "%zz"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -431,8 +426,8 @@ func TestUserInfoHeaderForms(t *testing.T) {
 				req.Header.Set("Content-Type", tt.contentType)
 			}
 			b := &browser{t: t, handler: handler}
-			if diff := cmp.Diff(claimsOf(), userInfoClaims(t, b.do(req))); diff != "" {
-				t.Errorf("UserInfo claims mismatch (-want +got):\n%s", diff)
+			if diff := userInfoDiff(claimsOf(), b.do(req)); diff != "" {
+				t.Errorf("UserInfo response mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

@@ -135,19 +135,20 @@ func TestAuthenticateEndUserAdmit(t *testing.T) {
 	}
 	refused := errors.New("refused")
 	tests := []struct {
+		name        string
 		username    string
 		admitErr    error
 		wantSubject string // of the End-User admit is called with, or "" for nil
 		wantOK      bool
 		wantErr     error
 	}{
-		{username: "alice", wantSubject: "7c9e6679-7425-40de-944b-e07fc1f90ae7", wantOK: true},
-		{username: "alice", admitErr: refused, wantSubject: "7c9e6679-7425-40de-944b-e07fc1f90ae7", wantErr: refused},
-		{username: "carol"},
-		{username: "carol", admitErr: refused, wantErr: refused},
+		{name: "admitted", username: "alice", wantSubject: "7c9e6679-7425-40de-944b-e07fc1f90ae7", wantOK: true},
+		{name: "refused", username: "alice", admitErr: refused, wantSubject: "7c9e6679-7425-40de-944b-e07fc1f90ae7", wantErr: refused},
+		{name: "unknown_username_admitted", username: "carol"},
+		{name: "unknown_username_refused", username: "carol", admitErr: refused, wantErr: refused},
 	}
 	for _, tt := range tests {
-		t.Run(fmt.Sprintf("%s/%v", tt.username, tt.admitErr), func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			calls := 0
 			var gotSubject string

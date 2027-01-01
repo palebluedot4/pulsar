@@ -2,10 +2,10 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"html"
 	"maps"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
@@ -29,7 +29,6 @@ var (
 	consentAction           = regexp.MustCompile(`<form method="post" action="([^"]*)">`)
 	consentScopeDescription = regexp.MustCompile(`<li><code>([^<]*)</code>: ([^<]*)</li>`)
 	consentRemembered       = regexp.MustCompile(`<p id="remembered">[^<]*</p>`)
-	consentHidden           = regexp.MustCompile(`<input type="hidden" name="([^"]*)" value="([^"]*)">`)
 )
 
 // consentPage is a consent page: the Client it names, the scopes it lists,
@@ -42,31 +41,60 @@ type consentPage struct {
 	hidden url.Values
 }
 
-// parseConsentPage returns the consent page that resp shows, failing the
-// test if it shows none.
-func parseConsentPage(t *testing.T, resp response) consentPage {
-	t.Helper()
+// readConsentPage returns the consent page that resp shows, or an error if
+// it shows none.
+func readConsentPage(resp response) (consentPage, error) {
 	if resp.status != http.StatusOK {
-		t.Fatalf("status = %d, want %d and the consent page; Location %q", resp.status, http.StatusOK, resp.header.Get("Location"))
+		return consentPage{}, fmt.Errorf("status = %d, want %d and the consent page; Location %q", resp.status, http.StatusOK, resp.header.Get("Location"))
 	}
 	client := consentClient.FindStringSubmatch(resp.body)
 	action := consentAction.FindStringSubmatch(resp.body)
 	if client == nil || action == nil || !wholePage(resp) {
-		t.Fatalf("body = %q, want the consent page", resp.body)
+		return consentPage{}, fmt.Errorf("body = %q, want the consent page", resp.body)
 	}
 	u, err := url.Parse(html.UnescapeString(action[1]))
 	if err != nil {
-		t.Fatalf("consent form action %q is not a URL: %v", action[1], err)
+		return consentPage{}, fmt.Errorf("consent form action is not a URL: %v", err)
 	}
 	var scopes []string
 	for _, m := range consentScope.FindAllStringSubmatch(resp.body, -1) {
 		scopes = append(scopes, html.UnescapeString(m[1]))
 	}
-	hidden := url.Values{}
-	for _, m := range consentHidden.FindAllStringSubmatch(resp.body, -1) {
-		hidden.Add(html.UnescapeString(m[1]), html.UnescapeString(m[2]))
+	return consentPage{client: html.UnescapeString(client[1]), scopes: scopes, action: u, hidden: hiddenFields(resp.body)}, nil
+}
+
+// parseConsentPage is readConsentPage for the steps before the one a test is
+// about: it fails the test rather than return an error.
+func parseConsentPage(t *testing.T, resp response) consentPage {
+	t.Helper()
+	page, err := readConsentPage(resp)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return consentPage{client: html.UnescapeString(client[1]), scopes: scopes, action: u, hidden: hidden}
+	return page
+}
+
+// hiddenField matches a hidden field of a form on any of pulsar's pages.
+var hiddenField = regexp.MustCompile(`<input type="hidden" name="([^"]*)" value="([^"]*)">`)
+
+// hiddenFields returns the hidden fields in markup, a page or a part of
+// one, by name.
+func hiddenFields(markup string) url.Values {
+	fields := url.Values{}
+	for _, m := range hiddenField.FindAllStringSubmatch(markup, -1) {
+		fields.Add(html.UnescapeString(m[1]), html.UnescapeString(m[2]))
+	}
+	return fields
+}
+
+// scopeDescriptions returns the description of each scope that markup, a
+// consent page or a part of one, describes.
+func scopeDescriptions(markup string) map[string]string {
+	described := map[string]string{}
+	for _, m := range consentScopeDescription.FindAllStringSubmatch(markup, -1) {
+		described[html.UnescapeString(m[1])] = html.UnescapeString(m[2])
+	}
+	return described
 }
 
 // decide submits the consent form of the page resp shows with decision,
@@ -139,25 +167,25 @@ func TestConsentPageRemembered(t *testing.T) {
 		endParagraph = "</p>"
 	)
 	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
-	public := authorizationParams()
-	public.Set("client_id", publicPKCE.clientID)
-	public.Set("redirect_uri", publicPKCE.redirectURI)
+	public := clientParams(publicPKCE.clientID, publicPKCE.redirectURI)
 	withChallenge(public, publicPKCE.challenge)
 	tests := []struct {
 		name   string
 		params url.Values
 		want   string // the paragraph, or "" if there is none
 	}{
-		{name: "confidential Client", params: authorizationParams(), want: remembered + endParagraph},
-		{name: "confidential Client, offline access", params: offlineAccessParams(), want: remembered + alwaysAsked + endParagraph},
-		{name: "public Client", params: public},
+		{name: "confidential_Client", params: authorizationParams(), want: remembered + endParagraph},
+		{name: "confidential_Client_offline_access", params: offlineAccessParams(), want: remembered + alwaysAsked + endParagraph},
+		{name: "public_Client", params: public},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			b := &browser{t: t, handler: handler}
 			resp := b.signIn(b.authorize(http.MethodGet, tt.params))
-			parseConsentPage(t, resp)
+			if _, err := readConsentPage(resp); err != nil {
+				t.Fatalf("after the login: %v", err)
+			}
 			if got := consentRemembered.FindString(resp.body); got != tt.want {
 				t.Errorf("consent page says %q about remembering, want %q", got, tt.want)
 			}
@@ -176,7 +204,7 @@ func TestConsentDecision(t *testing.T) {
 		want     url.Values // the response's parameters; a code is checked for presence only
 	}{
 		{decision: "allow", want: url.Values{"code": {"present"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}},
-		{decision: "deny", want: url.Values{"error": {"access_denied"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}},
+		{decision: "deny", want: accessDenied},
 	}
 	for _, tt := range tests {
 		t.Run(tt.decision, func(t *testing.T) {
@@ -210,10 +238,10 @@ func TestConsentFormMalformed(t *testing.T) {
 		target string
 		form   url.Values
 	}{
-		{name: "no request", target: consentPath, form: url.Values{"decision": {"allow"}}},
-		{name: "no decision", target: consentPath + "?" + authorizationParams().Encode()},
-		{name: "unknown decision", target: consentPath + "?" + authorizationParams().Encode(), form: url.Values{"decision": {"maybe"}}},
-		{name: "too large a form", target: consentPath + "?" + authorizationParams().Encode(), form: url.Values{"decision": {"allow"}, "end_user": {strings.Repeat("a", 64<<10)}}},
+		{name: "no_request", target: consentPath, form: url.Values{"decision": {"allow"}}},
+		{name: "no_decision", target: consentPath + "?" + authorizationParams().Encode()},
+		{name: "unknown_decision", target: consentPath + "?" + authorizationParams().Encode(), form: url.Values{"decision": {"maybe"}}},
+		{name: "too_large_a_form", target: consentPath + "?" + authorizationParams().Encode(), form: url.Values{"decision": {"allow"}, "end_user": {strings.Repeat("a", 64<<10)}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -239,7 +267,9 @@ func TestConsentDecisionBoundToEndUser(t *testing.T) {
 
 	next := location(t, b.submitConsent(alicePage, url.Values{"decision": {"allow"}}, nil))
 	resp := b.send(http.MethodGet, next.RequestURI(), nil)
-	parseConsentPage(t, resp)
+	if _, err := readConsentPage(resp); err != nil {
+		t.Fatalf("bob's request after alice's decision: %v", err)
+	}
 	if !strings.Contains(resp.body, "Signed in as bob.") {
 		t.Errorf("consent page after alice's page was allowed while bob is signed in = %q, want bob's", resp.body)
 	}
@@ -254,18 +284,22 @@ func TestConsentDecisionExpires(t *testing.T) {
 	databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 	synctest.Test(t, func(t *testing.T) {
 		b := &browser{t: t, handler: newBubbleFlowHandler(t, databaseURL)}
-		wantCode(t, b.decide(b.signIn(b.authorize(http.MethodGet, authorizationParams())), "allow"), "first request")
+		b.giveConsent(authorizationParams())
 
 		params := requestWith(url.Values{"prompt": {"consent"}})
 		page := parseConsentPage(t, b.authorize(http.MethodGet, params))
 		b.submitConsent(page, url.Values{"decision": {"allow"}}, nil)
 		time.Sleep(10*time.Minute - 2*time.Second) // the answer's time is in whole seconds
-		wantCode(t, b.authorize(http.MethodGet, params), "request allowed just under 10 minutes ago")
+		if err := codeError(b.authorize(http.MethodGet, params)); err != nil {
+			t.Fatalf("request allowed just under 10 minutes ago: %v", err)
+		}
 
 		page = parseConsentPage(t, b.authorize(http.MethodGet, params))
 		b.submitConsent(page, url.Values{"decision": {"allow"}}, nil)
 		time.Sleep(10 * time.Minute)
-		parseConsentPage(t, b.authorize(http.MethodGet, params))
+		if _, err := readConsentPage(b.authorize(http.MethodGet, params)); err != nil {
+			t.Errorf("request allowed 10 minutes ago: %v", err)
+		}
 	})
 }
 
@@ -279,19 +313,21 @@ func TestConsentDecisionAfterFailure(t *testing.T) {
 
 	databaseURL := postgrestest.NewDatabase(t)
 	b := &browser{t: t, handler: newFlowHandler(t, postgrestest.Open(t, databaseURL))}
-	wantCode(t, b.decide(b.signIn(b.authorize(http.MethodGet, authorizationParams())), "allow"), "first request")
+	b.giveConsent(authorizationParams())
 
 	params := requestWith(url.Values{"prompt": {"consent"}})
 	page := parseConsentPage(t, b.authorize(http.MethodGet, params))
 	next := location(t, b.submitConsent(page, url.Values{"decision": {"allow"}}, nil))
 	restore := postgrestest.FailOn(t, databaseURL, "INSERT", "authorization_codes")
 	want := url.Values{"error": {"server_error"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
-	if diff := cmp.Diff(want, errorResponse(t, b.send(http.MethodGet, next.RequestURI(), nil))); diff != "" {
+	if diff := errorResponseDiff(b.send(http.MethodGet, next.RequestURI(), nil), want); diff != "" {
 		t.Errorf("request whose code cannot be stored: error response mismatch (-want +got):\n%s", diff)
 	}
 	restore()
 
-	parseConsentPage(t, b.authorize(http.MethodGet, params))
+	if _, err := readConsentPage(b.authorize(http.MethodGet, params)); err != nil {
+		t.Errorf("request sent again: %v", err)
+	}
 }
 
 // REQ-CORE-28: the consent page describes every scope the discovery
@@ -313,10 +349,7 @@ func TestConsentPageDescribesEveryScope(t *testing.T) {
 	params := withScope(strings.Join(discovery.ScopesSupported, " "))
 	params.Set("prompt", "consent")
 	resp = b.signIn(b.authorize(http.MethodGet, params))
-	described := map[string]string{}
-	for _, m := range consentScopeDescription.FindAllStringSubmatch(resp.body, -1) {
-		described[html.UnescapeString(m[1])] = html.UnescapeString(m[2])
-	}
+	described := scopeDescriptions(resp.body)
 	for _, s := range discovery.ScopesSupported {
 		if described[s] == "" {
 			t.Errorf("consent page for scopes %q describes %q as %q, want a description", discovery.ScopesSupported, s, described[s])
@@ -331,21 +364,31 @@ func (b *browser) submitConsent(page consentPage, form url.Values, header http.H
 	b.t.Helper()
 	body := maps.Clone(page.hidden)
 	maps.Copy(body, form)
-	req := httptest.NewRequestWithContext(b.t.Context(), http.MethodPost, "https://op.example"+page.action.RequestURI(), strings.NewReader(body.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req := newFormRequest(b.t, page.action.RequestURI(), body)
 	maps.Copy(req.Header, header)
 	return b.do(req)
 }
 
-// wantCode fails the test unless resp redirects to rp with a code.
-func wantCode(t *testing.T, resp response, what string) {
-	t.Helper()
-	if resp.status != http.StatusSeeOther {
-		t.Fatalf("%s status = %d, want %d and a code; body %q", what, resp.status, http.StatusSeeOther, resp.body)
+// codeError returns an error unless resp redirects to rp with a code.
+func codeError(resp response) error {
+	callback, err := redirect(resp)
+	if err != nil {
+		return err
 	}
-	callback := location(t, resp)
 	if got := withoutQuery(callback); got != rpRedirectURI || callback.Query().Get("code") == "" {
-		t.Fatalf("%s redirected to %q, want a code at %q", what, callback, rpRedirectURI)
+		return fmt.Errorf("redirected to %q, want a code at %q", callback, rpRedirectURI)
+	}
+	return nil
+}
+
+// giveConsent signs the browser in as alice through an authorization request
+// from rp with params, and allows it on the consent page, failing the test if
+// it gets no code.
+func (b *browser) giveConsent(params url.Values) {
+	b.t.Helper()
+	resp := b.decide(b.signIn(b.authorize(http.MethodGet, params)), "allow")
+	if err := codeError(resp); err != nil {
+		b.t.Fatalf("authorization request allowed: %v", err)
 	}
 }
 
@@ -356,19 +399,11 @@ func TestConsentDeniedAgain(t *testing.T) {
 	t.Parallel()
 
 	b := &browser{t: t, handler: newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))}
-	if got := errorResponse(t, b.decide(b.signIn(b.authorize(http.MethodGet, authorizationParams())), "deny")).Get("error"); got != "access_denied" {
-		t.Fatalf("denied request error = %q, want %q", got, "access_denied")
+	if diff := errorResponseDiff(b.decide(b.signIn(b.authorize(http.MethodGet, authorizationParams())), "deny"), accessDenied); diff != "" {
+		t.Fatalf("request denied: error response mismatch (-want +got):\n%s", diff)
 	}
-	parseConsentPage(t, b.authorize(http.MethodGet, authorizationParams()))
-}
-
-// wantDenied checks that resp sends the Client access_denied for the
-// request with authorizationParams' state.
-func wantDenied(t *testing.T, resp response) {
-	t.Helper()
-	want := url.Values{"error": {"access_denied"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
-	if diff := cmp.Diff(want, errorResponse(t, resp)); diff != "" {
-		t.Errorf("request denied: error response mismatch (-want +got):\n%s", diff)
+	if _, err := readConsentPage(b.authorize(http.MethodGet, authorizationParams())); err != nil {
+		t.Errorf("request sent again: %v", err)
 	}
 }
 
@@ -384,16 +419,20 @@ func TestConsentDeniedAfterLoginSessionChanged(t *testing.T) {
 		// change changes the Login Session after the page was shown.
 		change func(b *browser)
 	}{
-		{name: "another request allowed", change: func(b *browser) {
+		{name: "another_request_allowed", change: func(b *browser) {
 			b.t.Helper()
-			wantCode(b.t, b.decide(b.authorize(http.MethodGet, requestWith(url.Values{"state": {"allowed"}})), "allow"), "another request")
+			if err := codeError(b.decide(b.authorize(http.MethodGet, requestWith(url.Values{"state": {"allowed"}})), "allow")); err != nil {
+				b.t.Fatalf("another request: %v", err)
+			}
 		}},
-		{name: "another End-User signed in", change: func(b *browser) {
+		{name: "another_End_User_signed_in", change: func(b *browser) {
 			b.t.Helper()
 			b.login("bob", bobPassword, nil)
-			wantCode(b.t, b.decide(b.authorize(http.MethodGet, authorizationParams()), "allow"), "bob's request")
+			if err := codeError(b.decide(b.authorize(http.MethodGet, authorizationParams()), "allow")); err != nil {
+				b.t.Fatalf("bob's request: %v", err)
+			}
 		}},
-		{name: "logged out", change: func(b *browser) {
+		{name: "logged_out", change: func(b *browser) {
 			b.t.Helper()
 			b.answerLogout(b.logout(http.MethodGet, nil), confirmLogout)
 		}},
@@ -404,7 +443,9 @@ func TestConsentDeniedAfterLoginSessionChanged(t *testing.T) {
 			b := &browser{t: t, handler: newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))}
 			page := parseConsentPage(t, b.signIn(b.authorize(http.MethodGet, authorizationParams())))
 			tt.change(b)
-			wantDenied(t, b.submitConsent(page, url.Values{"decision": {"deny"}}, nil))
+			if diff := errorResponseDiff(b.submitConsent(page, url.Values{"decision": {"deny"}}, nil), accessDenied); diff != "" {
+				t.Errorf("request denied: error response mismatch (-want +got):\n%s", diff)
+			}
 		})
 	}
 }
@@ -418,7 +459,9 @@ func TestConsentDenialForgetsRequest(t *testing.T) {
 	b := &browser{t: t, handler: newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))}
 	params := requestWith(url.Values{"prompt": {"login"}})
 	page := parseConsentPage(t, b.signIn(b.authorize(http.MethodGet, params)))
-	wantDenied(t, b.submitConsent(page, url.Values{"decision": {"deny"}}, nil))
+	if diff := errorResponseDiff(b.submitConsent(page, url.Values{"decision": {"deny"}}, nil), accessDenied); diff != "" {
+		t.Errorf("request denied: error response mismatch (-want +got):\n%s", diff)
+	}
 	if got := location(t, b.authorize(http.MethodGet, params)).Path; got != loginPath {
 		t.Errorf("request with prompt=login denied and sent again redirects to %q, want the login page %q", got, loginPath)
 	}
@@ -426,8 +469,12 @@ func TestConsentDenialForgetsRequest(t *testing.T) {
 	params = requestWith(url.Values{"prompt": {"consent"}})
 	page = parseConsentPage(t, b.authorize(http.MethodGet, params))
 	b.submitConsent(page, url.Values{"decision": {"allow"}}, nil)
-	wantDenied(t, b.submitConsent(page, url.Values{"decision": {"deny"}}, nil))
-	parseConsentPage(t, b.authorize(http.MethodGet, params))
+	if diff := errorResponseDiff(b.submitConsent(page, url.Values{"decision": {"deny"}}, nil), accessDenied); diff != "" {
+		t.Errorf("request denied: error response mismatch (-want +got):\n%s", diff)
+	}
+	if _, err := readConsentPage(b.authorize(http.MethodGet, params)); err != nil {
+		t.Errorf("request with prompt=consent allowed, denied and sent again: %v", err)
+	}
 }
 
 // REQ-OAUTH-10, REQ-OAUTH-23: a denial is answered at a redirect URI only
@@ -444,10 +491,10 @@ func TestConsentDenialRefused(t *testing.T) {
 		header http.Header
 		want   int
 	}{
-		{name: "query that cannot be parsed", query: "client_id=%zz", want: http.StatusBadRequest},
-		{name: "unregistered Client", query: requestWith(url.Values{"client_id": {"unknown"}}).Encode(), want: http.StatusBadRequest},
-		{name: "unregistered redirect URI", query: requestWith(url.Values{"redirect_uri": {"https://attacker.example/"}}).Encode(), want: http.StatusBadRequest},
-		{name: "cross-origin submission", query: authorizationParams().Encode(), header: http.Header{"Sec-Fetch-Site": {"cross-site"}}, want: http.StatusForbidden},
+		{name: "query_that_cannot_be_parsed", query: "client_id=%zz", want: http.StatusBadRequest},
+		{name: "unregistered_Client", query: requestWith(url.Values{"client_id": {"unknown"}}).Encode(), want: http.StatusBadRequest},
+		{name: "unregistered_redirect_URI", query: requestWith(url.Values{"redirect_uri": {"https://attacker.example/"}}).Encode(), want: http.StatusBadRequest},
+		{name: "cross_origin_submission", query: authorizationParams().Encode(), header: http.Header{"Sec-Fetch-Site": {"cross-site"}}, want: http.StatusForbidden},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -491,21 +538,33 @@ func TestConsentRemembered(t *testing.T) {
 	t.Parallel()
 
 	b := &browser{t: t, handler: newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))}
-	wantCode(t, b.decide(b.signIn(b.authorize(http.MethodGet, withScope("openid profile"))), "allow"), "first request, allowed")
+	b.giveConsent(withScope("openid profile"))
 
-	wantCode(t, b.authorize(http.MethodGet, withScope("openid profile")), "request for the scopes allowed")
-	wantCode(t, b.authorize(http.MethodGet, withScope("profile openid")), "request for the scopes allowed, in another order")
+	if err := codeError(b.authorize(http.MethodGet, withScope("openid profile"))); err != nil {
+		t.Fatalf("request for the scopes allowed: %v", err)
+	}
+	if err := codeError(b.authorize(http.MethodGet, withScope("profile openid"))); err != nil {
+		t.Fatalf("request for the scopes allowed, in another order: %v", err)
+	}
 
 	resp := b.authorize(http.MethodGet, withScope("openid email"))
 	if diff := cmp.Diff([]string{"openid", "email"}, parseConsentPage(t, resp).scopes); diff != "" {
 		t.Errorf("request for a scope not yet allowed: consent page scopes mismatch (-want +got):\n%s", diff)
 	}
-	wantCode(t, b.decide(resp, "allow"), "request for a scope not yet allowed, allowed")
-	wantCode(t, b.authorize(http.MethodGet, withScope("openid profile email")), "request for the scopes allowed in two Consents")
+	if err := codeError(b.decide(resp, "allow")); err != nil {
+		t.Fatalf("request for a scope not yet allowed, allowed: %v", err)
+	}
+	if err := codeError(b.authorize(http.MethodGet, withScope("openid profile email"))); err != nil {
+		t.Fatalf("request for the scopes allowed in two Consents: %v", err)
+	}
 
 	resp = b.authorize(http.MethodGet, requestWith(url.Values{"scope": {"openid profile"}, "prompt": {"consent"}}))
-	parseConsentPage(t, resp)
-	wantCode(t, b.decide(resp, "allow"), "prompt=consent, allowed")
+	if _, err := readConsentPage(resp); err != nil {
+		t.Fatalf("prompt=consent: %v", err)
+	}
+	if err := codeError(b.decide(resp, "allow")); err != nil {
+		t.Fatalf("prompt=consent, allowed: %v", err)
+	}
 }
 
 // REQ-CORE-16, REQ-CORE-28: what the End-User allows one Client in several
@@ -525,8 +584,8 @@ func TestConsentsAllowedAtOnce(t *testing.T) {
 		stored bool   // whether a Consent is stored before
 		held   string // the statement whose lock the requests wait for
 	}{
-		{name: "first Consent", held: "INSERT INTO consents (subject, client_id, scopes, resource_servers) VALUES ('" + aliceSubject + "', 'rp', '{}', '{}')"},
-		{name: "Consent widened", stored: true, held: "SELECT FROM consents FOR UPDATE"},
+		{name: "first_Consent", held: "INSERT INTO consents (subject, client_id, scopes, resource_servers) VALUES ('" + aliceSubject + "', 'rp', '{}', '{}')"},
+		{name: "Consent_widened", stored: true, held: "SELECT FROM consents FOR UPDATE"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -534,13 +593,15 @@ func TestConsentsAllowedAtOnce(t *testing.T) {
 			handler, databaseURL := newAtOnceHandler(t, len(allowed))
 			if tt.stored {
 				b := &browser{t: t, handler: handler}
-				wantCode(t, b.decide(b.signIn(b.authorize(http.MethodGet, withScope("openid"))), "allow"), "first request, allowed")
+				b.giveConsent(withScope("openid"))
 			}
 			browsers := make([]*browser, len(allowed))
 			for i, params := range allowed {
 				b := &browser{t: t, handler: handler}
 				page := parseConsentPage(t, b.signIn(b.authorize(http.MethodGet, params)))
-				wantStartsAgain(t, submitDecision(page, "allow")(b), params, "consent form")
+				if diff := startsAgainDiff(submitDecision(page, "allow")(b), params); diff != "" {
+					t.Errorf("consent form response mismatch (-want +got):\n%s", diff)
+				}
 				browsers[i] = b
 			}
 			// The request that follows the decision stores the Consent.
@@ -548,8 +609,12 @@ func TestConsentsAllowedAtOnce(t *testing.T) {
 				return browsers[i].authorize(http.MethodGet, allowed[i])
 			})
 			for i, params := range allowed {
-				wantCode(t, resps[i], "request allowed: "+params.Encode())
-				wantCode(t, browsers[i].authorize(http.MethodGet, params), "request sent again: "+params.Encode())
+				if err := codeError(resps[i]); err != nil {
+					t.Fatalf("request allowed: %s: %v", params.Encode(), err)
+				}
+				if err := codeError(browsers[i].authorize(http.MethodGet, params)); err != nil {
+					t.Fatalf("request sent again: %s: %v", params.Encode(), err)
+				}
 			}
 		})
 	}
@@ -566,55 +631,58 @@ func TestConsentCannotBeForged(t *testing.T) {
 	tests := []struct {
 		name string
 		// forge acts on b, signed in as alice without a Consent, and
-		// returns the request that must still show the consent page.
-		forge func(b *browser) url.Values
+		// returns the request that must still show the consent page, or an
+		// error if what it submits is not answered as it must be.
+		forge func(b *browser) (url.Values, error)
 	}{
 		{
-			name: "decision in the authorization request",
-			forge: func(*browser) url.Values {
-				return requestWith(url.Values{"scope": {"openid profile"}, "decision": {"allow"}, "allowed": {"allow"}, "consent": {"allow"}})
+			name: "decision_in_the_authorization_request",
+			forge: func(*browser) (url.Values, error) {
+				return requestWith(url.Values{"scope": {"openid profile"}, "decision": {"allow"}, "allowed": {"allow"}, "consent": {"allow"}}), nil
 			},
 		},
 		{
-			name: "decision for another request",
-			forge: func(b *browser) url.Values {
+			name: "decision_for_another_request",
+			forge: func(b *browser) (url.Values, error) {
 				t := b.t
 				page := parseConsentPage(t, b.authorize(http.MethodGet, withScope("openid")))
 				b.submitConsent(page, url.Values{"decision": {"allow"}}, nil)
-				return withScope("openid profile")
+				return withScope("openid profile"), nil
 			},
 		},
 		{
-			name: "decision in another browser",
-			forge: func(b *browser) url.Values {
+			name: "decision_in_another_browser",
+			forge: func(b *browser) (url.Values, error) {
 				t := b.t
 				other := &browser{t: t, handler: b.handler}
 				page := parseConsentPage(t, other.signIn(other.authorize(http.MethodGet, withScope("openid profile"))))
 				other.submitConsent(page, url.Values{"decision": {"allow"}}, nil)
-				return withScope("openid profile")
+				return withScope("openid profile"), nil
 			},
 		},
 		{
-			name: "cross-origin submission",
-			forge: func(b *browser) url.Values {
+			name: "cross_origin_submission",
+			forge: func(b *browser) (url.Values, error) {
 				t := b.t
 				params := withScope("openid profile")
 				page := parseConsentPage(t, b.authorize(http.MethodGet, params))
 				resp := b.submitConsent(page, url.Values{"decision": {"allow"}}, http.Header{"Sec-Fetch-Site": {"cross-site"}})
 				if resp.status != http.StatusForbidden {
-					t.Errorf("cross-origin POST %s status = %d, want %d", consentPath, resp.status, http.StatusForbidden)
+					return nil, fmt.Errorf("cross-origin POST %s status = %d, want %d", consentPath, resp.status, http.StatusForbidden)
 				}
-				return params
+				return params, nil
 			},
 		},
 		{
-			name: "scope added to the form",
-			forge: func(b *browser) url.Values {
+			name: "scope_added_to_the_form",
+			forge: func(b *browser) (url.Values, error) {
 				t := b.t
 				page := parseConsentPage(t, b.authorize(http.MethodGet, withScope("openid")))
 				resp := b.submitConsent(page, url.Values{"decision": {"allow"}, "scope": {"openid profile"}}, nil)
-				wantCode(t, b.send(http.MethodGet, location(t, resp).RequestURI(), nil), "allowed with a scope added to the form")
-				return withScope("openid profile")
+				if err := codeError(b.send(http.MethodGet, location(t, resp).RequestURI(), nil)); err != nil {
+					return nil, fmt.Errorf("allowed with a scope added to the form: %v", err)
+				}
+				return withScope("openid profile"), nil
 			},
 		},
 	}
@@ -623,8 +691,13 @@ func TestConsentCannotBeForged(t *testing.T) {
 			t.Parallel()
 			b := &browser{t: t, handler: newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))}
 			b.signIn(b.authorize(http.MethodGet, withScope("openid email")))
-			params := tt.forge(b)
-			parseConsentPage(t, b.authorize(http.MethodGet, params))
+			params, err := tt.forge(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := readConsentPage(b.authorize(http.MethodGet, params)); err != nil {
+				t.Errorf("request without a valid decision: %v", err)
+			}
 		})
 	}
 }

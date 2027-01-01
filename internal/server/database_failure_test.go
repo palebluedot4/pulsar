@@ -14,8 +14,6 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/palebluedot4/pulsar/internal/postgres/postgrestest"
 )
 
@@ -71,8 +69,7 @@ func TestAuthorizationDatabaseFailure(t *testing.T) {
 	// signedInWithConsent signs b in as alice, with her Consent to rp's
 	// request.
 	signedInWithConsent := func(b *browser) response {
-		b.t.Helper()
-		wantCode(b.t, b.decide(b.signIn(b.authorize(http.MethodGet, authorizationParams())), "allow"), "request before the failure")
+		b.giveConsent(authorizationParams())
 		return response{}
 	}
 	authorizeAgain := func(b *browser, _ response) response {
@@ -97,31 +94,31 @@ func TestAuthorizationDatabaseFailure(t *testing.T) {
 		request func(b *browser, prev response) response
 	}{
 		{
-			name:      "Login Session not read",
+			name:      "Login_Session_not_read",
 			before:    signedInWithConsent,
 			breakStep: hold(lockLoginSessions),
 			request:   authorizeAgain,
 		},
 		{
-			name:      "Login Session not saved",
+			name:      "Login_Session_not_saved",
 			before:    signedInWithConsent,
 			breakStep: failOn("UPDATE", "login_sessions"),
 			request:   authorizeAgain,
 		},
 		{
-			name:      "Login Session not read on a denial",
+			name:      "Login_Session_not_read_on_a_denial",
 			before:    toConsent,
 			breakStep: hold(lockLoginSessions),
 			request:   deny,
 		},
 		{
-			name:      "Login Session not saved on a denial",
+			name:      "Login_Session_not_saved_on_a_denial",
 			before:    toConsent,
 			breakStep: failOn("UPDATE", "login_sessions"),
 			request:   deny,
 		},
 		{
-			name:      "Consent not stored",
+			name:      "Consent_not_stored",
 			before:    toConsent,
 			breakStep: failOn("INSERT", "consents"),
 			request: func(b *browser, consentPage response) response {
@@ -130,7 +127,7 @@ func TestAuthorizationDatabaseFailure(t *testing.T) {
 			},
 		},
 		{
-			name: "Consent not read",
+			name: "Consent_not_read",
 			before: func(b *browser) response {
 				b.t.Helper()
 				return b.authorize(http.MethodGet, authorizationParams())
@@ -151,7 +148,7 @@ func TestAuthorizationDatabaseFailure(t *testing.T) {
 			tt.breakStep(t, databaseURL)
 			resp := tt.request(b, prev)
 			want := url.Values{"error": {"server_error"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
-			if diff := cmp.Diff(want, errorResponse(t, resp)); diff != "" {
+			if diff := errorResponseDiff(resp, want); diff != "" {
 				t.Errorf("authorization request with the %s: error response mismatch (-want +got):\n%s", tt.name, diff)
 			}
 		})
@@ -200,17 +197,17 @@ func TestTokenDatabaseFailure(t *testing.T) {
 		setUp     func(t *testing.T, handler http.Handler) (send func() response)
 		breakStep breakStep
 	}{
-		{name: "code not redeemed", setUp: redeemCode, breakStep: failOn("UPDATE", "authorization_codes")},
-		{name: "access token not recorded", setUp: redeemCode, breakStep: failOn("INSERT", "access_tokens")},
-		{name: "Refresh Token Family not started", setUp: redeemOfflineCode, breakStep: failOn("INSERT", "refresh_token_families")},
-		{name: "refresh token not recorded", setUp: redeemOfflineCode, breakStep: failOn("INSERT", "refresh_tokens")},
-		{name: "code presented again not locked", setUp: redeemCodeAgain, breakStep: hold(lockCodes)},
-		{name: "tokens of a code presented again not revoked", setUp: redeemCodeAgain, breakStep: failOn("DELETE", "access_tokens")},
-		{name: "Refresh Token Family not locked", setUp: refresh, breakStep: hold(lockFamilies)},
-		{name: "refresh token not marked used", setUp: refresh, breakStep: failOn("UPDATE", "refresh_tokens")},
-		{name: "replacement refresh token not recorded", setUp: refresh, breakStep: failOn("INSERT", "refresh_tokens")},
-		{name: "access token of a refresh not recorded", setUp: refresh, breakStep: failOn("INSERT", "access_tokens")},
-		{name: "family of a refresh token presented again not revoked", setUp: refreshAgain, breakStep: failOn("UPDATE", "refresh_token_families")},
+		{name: "code_not_redeemed", setUp: redeemCode, breakStep: failOn("UPDATE", "authorization_codes")},
+		{name: "access_token_not_recorded", setUp: redeemCode, breakStep: failOn("INSERT", "access_tokens")},
+		{name: "Refresh_Token_Family_not_started", setUp: redeemOfflineCode, breakStep: failOn("INSERT", "refresh_token_families")},
+		{name: "refresh_token_not_recorded", setUp: redeemOfflineCode, breakStep: failOn("INSERT", "refresh_tokens")},
+		{name: "code_presented_again_not_locked", setUp: redeemCodeAgain, breakStep: hold(lockCodes)},
+		{name: "tokens_of_a_code_presented_again_not_revoked", setUp: redeemCodeAgain, breakStep: failOn("DELETE", "access_tokens")},
+		{name: "Refresh_Token_Family_not_locked", setUp: refresh, breakStep: hold(lockFamilies)},
+		{name: "refresh_token_not_marked_used", setUp: refresh, breakStep: failOn("UPDATE", "refresh_tokens")},
+		{name: "replacement_refresh_token_not_recorded", setUp: refresh, breakStep: failOn("INSERT", "refresh_tokens")},
+		{name: "access_token_of_a_refresh_not_recorded", setUp: refresh, breakStep: failOn("INSERT", "access_tokens")},
+		{name: "family_of_a_refresh_token_presented_again_not_revoked", setUp: refreshAgain, breakStep: failOn("UPDATE", "refresh_token_families")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -218,8 +215,8 @@ func TestTokenDatabaseFailure(t *testing.T) {
 			handler, databaseURL := newFailingFlowHandler(t)
 			send := tt.setUp(t, handler)
 			tt.breakStep(t, databaseURL)
-			if got := tokenErrorCode(t, send(), http.StatusInternalServerError); got != "server_error" {
-				t.Errorf("POST %s with the %s: error = %q, want %q", tokenPath, tt.name, got, "server_error")
+			if diff := jsonErrorDiff(send(), http.StatusInternalServerError, "server_error"); diff != "" {
+				t.Errorf("POST %s with the %s: response mismatch (-want +got):\n%s", tokenPath, tt.name, diff)
 			}
 		})
 	}
@@ -239,10 +236,10 @@ func TestRevocationDatabaseFailure(t *testing.T) {
 		token     func(tokenResponse) string // the token revoked
 		breakStep breakStep
 	}{
-		{name: "Refresh Token Family not locked", token: refreshToken, breakStep: hold(lockFamilies)},
-		{name: "Refresh Token Family not revoked", token: refreshToken, breakStep: failOn("UPDATE", "refresh_token_families")},
-		{name: "access tokens of a Refresh Token Family not revoked", token: refreshToken, breakStep: failOn("DELETE", "access_tokens")},
-		{name: "access token not revoked", token: func(r tokenResponse) string { return r.AccessToken }, breakStep: failOn("DELETE", "access_tokens")},
+		{name: "Refresh_Token_Family_not_locked", token: refreshToken, breakStep: hold(lockFamilies)},
+		{name: "Refresh_Token_Family_not_revoked", token: refreshToken, breakStep: failOn("UPDATE", "refresh_token_families")},
+		{name: "access_tokens_of_a_Refresh_Token_Family_not_revoked", token: refreshToken, breakStep: failOn("DELETE", "access_tokens")},
+		{name: "access_token_not_revoked", token: func(r tokenResponse) string { return r.AccessToken }, breakStep: failOn("DELETE", "access_tokens")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -250,8 +247,8 @@ func TestRevocationDatabaseFailure(t *testing.T) {
 			handler, databaseURL := newFailingFlowHandler(t)
 			tokens := c.offlineTokens(t, handler, "", nil)
 			tt.breakStep(t, databaseURL)
-			if got := revocationErrorCode(t, c.revoke(t, handler, tt.token(tokens), ""), http.StatusInternalServerError); got != "server_error" {
-				t.Errorf("POST %s with the %s: error = %q, want %q", revocationPath, tt.name, got, "server_error")
+			if diff := jsonErrorDiff(c.revoke(t, handler, tt.token(tokens), ""), http.StatusInternalServerError, "server_error"); diff != "" {
+				t.Errorf("POST %s with the %s: response mismatch (-want +got):\n%s", revocationPath, tt.name, diff)
 			}
 		})
 	}
@@ -274,10 +271,10 @@ func TestLogoutDatabaseFailure(t *testing.T) {
 		answer    string
 		breakStep breakStep
 	}{
-		{name: "Login Session not read", breakStep: hold(lockLoginSessions)},
-		{name: "Login Session not saved", breakStep: failOn("UPDATE", "login_sessions")},
-		{name: "Login Session not read for the confirmation", answer: confirmLogout, breakStep: hold(lockLoginSessions)},
-		{name: "Login Session not saved for staying signed in", answer: declineLogout, breakStep: failOn("UPDATE", "login_sessions")},
+		{name: "Login_Session_not_read", breakStep: hold(lockLoginSessions)},
+		{name: "Login_Session_not_saved", breakStep: failOn("UPDATE", "login_sessions")},
+		{name: "Login_Session_not_read_for_the_confirmation", answer: confirmLogout, breakStep: hold(lockLoginSessions)},
+		{name: "Login_Session_not_saved_for_staying_signed_in", answer: declineLogout, breakStep: failOn("UPDATE", "login_sessions")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -320,7 +317,9 @@ func TestLogoutNotEnded(t *testing.T) {
 	if resp.status != http.StatusInternalServerError {
 		t.Errorf("confirmed logout whose Login Session is not ended: status = %d, want %d; Location %q", resp.status, http.StatusInternalServerError, resp.header.Get("Location"))
 	}
-	wantSignedIn(t, b, "after a logout whose Login Session was not ended")
+	if err := codeError(b.promptNone()); err != nil {
+		t.Fatalf("prompt=none after a logout whose Login Session was not ended: %v", err)
+	}
 }
 
 // The login page, a login and the consent form get 500, and set no cookie,
@@ -349,15 +348,15 @@ func TestLoginDatabaseFailure(t *testing.T) {
 		setUp     func(b *browser) (send func() response)
 		breakStep breakStep
 	}{
-		{name: "login page, Login Session not read", setUp: getPage, breakStep: hold(lockLoginSessions)},
-		{name: "login page, Login Session not extended", setUp: getPage, breakStep: failOn("UPDATE", "login_sessions")},
-		{name: "login, attempt not counted", setUp: login, breakStep: failOn("INSERT", "login_attempts")},
-		{name: "login, attempts not forgotten", setUp: login, breakStep: failOn("DELETE", "login_attempts")},
-		{name: "login, Login Session not read", setUp: login, breakStep: hold(lockLoginSessions)},
-		{name: "login, Login Session replaced not ended", setUp: login, breakStep: failOn("DELETE", "login_sessions")},
-		{name: "login, Login Session not stored", setUp: login, breakStep: failOn("INSERT", "login_sessions")},
-		{name: "consent form, Login Session not read", setUp: consent, breakStep: hold(lockLoginSessions)},
-		{name: "consent form, decision not stored", setUp: consent, breakStep: failOn("UPDATE", "login_sessions")},
+		{name: "login_page_Login_Session_not_read", setUp: getPage, breakStep: hold(lockLoginSessions)},
+		{name: "login_page_Login_Session_not_extended", setUp: getPage, breakStep: failOn("UPDATE", "login_sessions")},
+		{name: "login_attempt_not_counted", setUp: login, breakStep: failOn("INSERT", "login_attempts")},
+		{name: "login_attempts_not_forgotten", setUp: login, breakStep: failOn("DELETE", "login_attempts")},
+		{name: "login_Login_Session_not_read", setUp: login, breakStep: hold(lockLoginSessions)},
+		{name: "login_Login_Session_replaced_not_ended", setUp: login, breakStep: failOn("DELETE", "login_sessions")},
+		{name: "login_Login_Session_not_stored", setUp: login, breakStep: failOn("INSERT", "login_sessions")},
+		{name: "consent_form_Login_Session_not_read", setUp: consent, breakStep: hold(lockLoginSessions)},
+		{name: "consent_form_decision_not_stored", setUp: consent, breakStep: failOn("UPDATE", "login_sessions")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

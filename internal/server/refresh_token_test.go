@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -31,20 +32,30 @@ type tokenResponse struct {
 	Scope        string `json:"scope"`
 }
 
-// tokenResponseOf returns the token response in resp, failing the test
-// unless it is successful and has the headers of RFC 6749 §5.1.
-func tokenResponseOf(t *testing.T, resp response) tokenResponse {
-	t.Helper()
+// readTokenResponse returns the token response in resp, or an error unless it
+// is successful and has the headers of RFC 6749 §5.1.
+func readTokenResponse(resp response) (tokenResponse, error) {
 	if resp.status != http.StatusOK {
-		t.Fatalf("POST %s status = %d, want %d; body %q", tokenPath, resp.status, http.StatusOK, resp.body)
+		return tokenResponse{}, fmt.Errorf("status = %d, want %d; body %q", resp.status, http.StatusOK, resp.body)
 	}
 	wantHeader := map[string]string{"Content-Type": "application/json", "Cache-Control": "no-store", "Pragma": "no-cache"}
 	if diff := cmp.Diff(wantHeader, headers(resp.header, wantHeader)); diff != "" {
-		t.Errorf("POST %s headers mismatch (-want +got):\n%s", tokenPath, diff)
+		return tokenResponse{}, fmt.Errorf("headers mismatch (-want +got):\n%s", diff)
 	}
 	var r tokenResponse
 	if err := json.Unmarshal([]byte(resp.body), &r); err != nil {
-		t.Fatalf("POST %s body %q is not a token response: %v", tokenPath, resp.body, err)
+		return tokenResponse{}, fmt.Errorf("body %q is not a token response: %v", resp.body, err)
+	}
+	return r, nil
+}
+
+// tokenResponseOf is readTokenResponse for the steps before the one a test
+// is about: it fails the test rather than return an error.
+func tokenResponseOf(t *testing.T, resp response) tokenResponse {
+	t.Helper()
+	r, err := readTokenResponse(resp)
+	if err != nil {
+		t.Fatalf("POST %s: %v", tokenPath, err)
 	}
 	return r
 }
@@ -96,14 +107,15 @@ func (c pkceClient) refresh(t *testing.T, handler http.Handler, refreshToken, sc
 	return c.redeem(t, handler, form)
 }
 
-// wantAtLeast160Bits fails the test unless token, which name describes,
-// is at least 160 bits in base64url, so that guessing one is as unlikely
-// as RFC 6749 §10.10 recommends.
-func wantAtLeast160Bits(t *testing.T, name, token string) {
-	t.Helper()
-	if raw, err := base64.RawURLEncoding.DecodeString(token); err != nil || len(raw) < 20 {
-		t.Errorf("%s = %q, want at least 160 bits in base64url", name, token)
+// tokenBits returns the number of bits that token holds in base64url, or 0
+// if it is not base64url. RFC 6749 §10.10 recommends at least 160, so that
+// guessing a token is unlikely.
+func tokenBits(token string) int {
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return 0
 	}
+	return 8 * len(raw)
 }
 
 // documentedSize is the number of characters of an authorization code and
@@ -140,8 +152,8 @@ func TestRefreshToken(t *testing.T) {
 		client   pkceClient
 		verifier string
 	}{
-		{name: "confidential Client", client: rpNoPKCE},
-		{name: "public Client", client: publicPKCE, verifier: pkceVerifier},
+		{name: "confidential_Client", client: rpNoPKCE},
+		{name: "public_Client", client: publicPKCE, verifier: pkceVerifier},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -165,7 +177,9 @@ func TestRefreshToken(t *testing.T) {
 					now := time.Now()
 					got := tokenResponseOf(t, tt.client.refresh(t, handler, refreshToken, ""))
 
-					wantAtLeast160Bits(t, step+": refresh_token", got.RefreshToken)
+					if bits := tokenBits(got.RefreshToken); bits < 160 {
+						t.Errorf("%s: refresh_token = %q, of %d bits, want at least 160", step, got.RefreshToken, bits)
+					}
 					if slices.Contains(redeemed, got.RefreshToken) {
 						t.Errorf("%s: refresh_token = %q, one already redeemed; want a new one", step, got.RefreshToken)
 					}
@@ -201,16 +215,16 @@ func TestRefreshToken(t *testing.T) {
 					if at.typ != "at+jwt" {
 						t.Errorf("%s: access token typ = %q, want %q", step, at.typ, "at+jwt")
 					}
-					if diff := cmp.Diff(claimsOf(aliceEmail), userInfoClaims(t, userInfo(t, handler, getHeader, got.AccessToken))); diff != "" {
-						t.Errorf("%s: UserInfo claims mismatch (-want +got):\n%s", step, diff)
+					if diff := userInfoDiff(claimsOf(aliceEmail), userInfo(t, handler, getHeader, got.AccessToken)); diff != "" {
+						t.Errorf("%s: UserInfo response mismatch (-want +got):\n%s", step, diff)
 					}
 
 					redeemed = append(redeemed, got.RefreshToken)
 					refreshToken = got.RefreshToken
 				}
 
-				if got := tokenErrorCode(t, tt.client.refresh(t, handler, first.RefreshToken, ""), http.StatusBadRequest); got != "invalid_grant" {
-					t.Errorf("POST %s with a refresh token already redeemed error = %q, want %q", tokenPath, got, "invalid_grant")
+				if diff := jsonErrorDiff(tt.client.refresh(t, handler, first.RefreshToken, ""), http.StatusBadRequest, "invalid_grant"); diff != "" {
+					t.Errorf("POST %s with a refresh token already redeemed response mismatch (-want +got):\n%s", tokenPath, diff)
 				}
 			})
 		})
@@ -238,12 +252,12 @@ func TestRefreshTokenScope(t *testing.T) {
 		wantUserInfo map[string]any
 	}{
 		{name: "omitted", wantScope: granted, wantUserInfo: claimsOf(aliceEmail)},
-		{name: "the same, in another order", scope: "offline_access email openid", wantScope: "offline_access email openid", wantUserInfo: claimsOf(aliceEmail)},
+		{name: "the_same_in_another_order", scope: "offline_access email openid", wantScope: "offline_access email openid", wantUserInfo: claimsOf(aliceEmail)},
 		{name: "narrower", scope: "openid", wantScope: "openid", wantUserInfo: claimsOf()},
-		{name: "narrower, with a value repeated", scope: "openid email email", wantScope: "openid email", wantUserInfo: claimsOf(aliceEmail)},
-		{name: "narrower, without openid", scope: "email offline_access", wantScope: "email offline_access", wantUserInfo: claimsOf(aliceEmail)},
+		{name: "narrower_with_a_value_repeated", scope: "openid email email", wantScope: "openid email", wantUserInfo: claimsOf(aliceEmail)},
+		{name: "narrower_without_openid", scope: "email offline_access", wantScope: "email offline_access", wantUserInfo: claimsOf(aliceEmail)},
 		{
-			name: "narrower, with a claim requested from UserInfo", claims: `{"userinfo": {"phone_number": null}}`,
+			name: "narrower_with_a_claim_requested_from_UserInfo", claims: `{"userinfo": {"phone_number": null}}`,
 			scope: "openid", wantScope: "openid", wantUserInfo: claimsOf(map[string]any{"phone_number": "+1 555 0100"}),
 		},
 	}
@@ -262,8 +276,8 @@ func TestRefreshTokenScope(t *testing.T) {
 			if diff := cmp.Diff(tt.wantScope, verify(t, handler, got.AccessToken).claims["scope"]); diff != "" {
 				t.Errorf("POST %s for scope %q: access token scope mismatch (-want +got):\n%s", tokenPath, tt.scope, diff)
 			}
-			if diff := cmp.Diff(tt.wantUserInfo, userInfoClaims(t, userInfo(t, handler, getHeader, got.AccessToken))); diff != "" {
-				t.Errorf("UserInfo for scope %q: claims mismatch (-want +got):\n%s", tt.scope, diff)
+			if diff := userInfoDiff(tt.wantUserInfo, userInfo(t, handler, getHeader, got.AccessToken)); diff != "" {
+				t.Errorf("UserInfo for scope %q: response mismatch (-want +got):\n%s", tt.scope, diff)
 			}
 			// An ID token, for the original grant, whatever the scope.
 			if sub := verify(t, handler, got.IDToken).claims["sub"]; sub != aliceSubject {
@@ -285,14 +299,20 @@ func TestRefreshTokenScopeNotGranted(t *testing.T) {
 	t.Parallel()
 
 	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
-	for _, scope := range []string{"openid email offline_access phone", "openid profile", "openid unknown"} {
-		t.Run(scope, func(t *testing.T) {
+	for name, scope := range map[string]string{
+		"all_granted_and_one_more": "openid email offline_access phone",
+		"another_in_its_place":     "openid profile",
+		"unknown":                  "openid unknown",
+	} {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			first := rpNoPKCE.offlineTokens(t, handler, "", url.Values{"scope": {"openid email offline_access"}})
-			if got := tokenErrorCode(t, rpNoPKCE.refresh(t, handler, first.RefreshToken, scope), http.StatusBadRequest); got != "invalid_scope" {
-				t.Errorf("POST %s for scope %q error = %q, want %q", tokenPath, scope, got, "invalid_scope")
+			if diff := jsonErrorDiff(rpNoPKCE.refresh(t, handler, first.RefreshToken, scope), http.StatusBadRequest, "invalid_scope"); diff != "" {
+				t.Errorf("POST %s for scope %q response mismatch (-want +got):\n%s", tokenPath, scope, diff)
 			}
-			tokenResponseOf(t, rpNoPKCE.refresh(t, handler, first.RefreshToken, ""))
+			if _, err := readTokenResponse(rpNoPKCE.refresh(t, handler, first.RefreshToken, "")); err != nil {
+				t.Errorf("POST %s after the refused refresh: %v", tokenPath, err)
+			}
 		})
 	}
 }
@@ -315,21 +335,21 @@ func TestRefreshTokenOtherClient(t *testing.T) {
 		basic credentials
 		form  func(t *testing.T) url.Values
 	}{
-		{name: "by client_secret_basic", owner: publicPKCE, verifier: pkceVerifier, basic: credentials{"rp", rpSecret}},
-		{name: "by client_secret_basic, another confidential Client", owner: rpNoPKCE, basic: credentials{"other", otherSecret}},
+		{name: "by_client_secret_basic", owner: publicPKCE, verifier: pkceVerifier, basic: credentials{"rp", rpSecret}},
+		{name: "by_client_secret_basic_another_confidential_Client", owner: rpNoPKCE, basic: credentials{"other", otherSecret}},
 		{
-			name: "by client_secret_post", owner: rpNoPKCE,
+			name: "by_client_secret_post", owner: rpNoPKCE,
 			form: func(*testing.T) url.Values { return url.Values{"client_id": {"post"}, "client_secret": {postSecret}} },
 		},
 		{
-			name: "by private_key_jwt", owner: rpNoPKCE,
+			name: "by_private_key_jwt", owner: rpNoPKCE,
 			form: func(t *testing.T) url.Values {
 				t.Helper()
 				return url.Values{"client_assertion_type": {jwtBearer}, "client_assertion": {signAssertion(t, rs.alg, rs.key, rs.kid, assertionClaims())}}
 			},
 		},
 		{
-			name: "as a public Client", owner: rpNoPKCE,
+			name: "as_a_public_Client", owner: rpNoPKCE,
 			form: func(*testing.T) url.Values { return url.Values{"client_id": {"public"}} },
 		},
 	}
@@ -341,10 +361,12 @@ func TestRefreshTokenOtherClient(t *testing.T) {
 			if tt.form != nil {
 				maps.Copy(form, tt.form(t))
 			}
-			if got := tokenErrorCode(t, tokenRequest(t, handler, tt.basic.id, tt.basic.secret, form), http.StatusBadRequest); got != "invalid_grant" {
-				t.Errorf("POST %s with another Client's refresh token error = %q, want %q", tokenPath, got, "invalid_grant")
+			if diff := jsonErrorDiff(tokenRequest(t, handler, tt.basic.id, tt.basic.secret, form), http.StatusBadRequest, "invalid_grant"); diff != "" {
+				t.Errorf("POST %s with another Client's refresh token response mismatch (-want +got):\n%s", tokenPath, diff)
 			}
-			tokenResponseOf(t, tt.owner.refresh(t, handler, first.RefreshToken, ""))
+			if _, err := readTokenResponse(tt.owner.refresh(t, handler, first.RefreshToken, "")); err != nil {
+				t.Errorf("POST %s by the Client the refresh token was issued to: %v", tokenPath, err)
+			}
 		})
 	}
 }
@@ -369,41 +391,41 @@ func TestRefreshTokenErrors(t *testing.T) {
 		wantError  string
 	}{
 		{
-			name: "no refresh_token", owner: rpNoPKCE, basic: rpNoPKCE.basic,
+			name: "no_refresh_token", owner: rpNoPKCE, basic: rpNoPKCE.basic,
 			edit:       func(v url.Values) { v.Del("refresh_token") },
 			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
 		},
 		{
-			name: "repeated refresh_token", owner: rpNoPKCE, basic: rpNoPKCE.basic,
+			name: "repeated_refresh_token", owner: rpNoPKCE, basic: rpNoPKCE.basic,
 			edit:       func(v url.Values) { v.Add("refresh_token", v.Get("refresh_token")) },
 			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
 		},
 		{
-			name: "repeated scope", owner: rpNoPKCE, basic: rpNoPKCE.basic,
+			name: "repeated_scope", owner: rpNoPKCE, basic: rpNoPKCE.basic,
 			edit:       func(v url.Values) { v["scope"] = []string{"openid", "openid"} },
 			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
 		},
 		{
-			name: "unknown refresh token", owner: rpNoPKCE, basic: rpNoPKCE.basic,
+			name: "unknown_refresh_token", owner: rpNoPKCE, basic: rpNoPKCE.basic,
 			edit:       func(v url.Values) { v.Set("refresh_token", "unknown") },
 			wantStatus: http.StatusBadRequest, wantError: "invalid_grant",
 		},
 		{
-			name: "wrong secret", owner: rpNoPKCE, basic: credentials{"rp", otherSecret},
+			name: "wrong_secret", owner: rpNoPKCE, basic: credentials{"rp", otherSecret},
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "confidential Client without authentication", owner: rpNoPKCE,
+			name: "confidential_Client_without_authentication", owner: rpNoPKCE,
 			edit:       func(v url.Values) { v.Set("client_id", "rp") },
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "confidential Client by a method other than the registered one", owner: rpNoPKCE,
+			name: "confidential_Client_by_a_method_other_than_the_registered_one", owner: rpNoPKCE,
 			edit:       func(v url.Values) { v.Set("client_id", "rp"); v.Set("client_secret", rpSecret) },
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 		{
-			name: "public Client without client_id", owner: publicPKCE, verifier: pkceVerifier,
+			name: "public_Client_without_client_id", owner: publicPKCE, verifier: pkceVerifier,
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 	}
@@ -414,8 +436,8 @@ func TestRefreshTokenErrors(t *testing.T) {
 			if tt.edit != nil {
 				tt.edit(form)
 			}
-			if got := tokenErrorCode(t, tokenRequest(t, handler, tt.basic.id, tt.basic.secret, form), tt.wantStatus); got != tt.wantError {
-				t.Errorf("POST %s error = %q, want %q", tokenPath, got, tt.wantError)
+			if diff := jsonErrorDiff(tokenRequest(t, handler, tt.basic.id, tt.basic.secret, form), tt.wantStatus, tt.wantError); diff != "" {
+				t.Errorf("POST %s response mismatch (-want +got):\n%s", tokenPath, diff)
 			}
 		})
 	}
@@ -441,9 +463,9 @@ func TestRefreshTokenFamilyExpiry(t *testing.T) {
 		waits      []time.Duration
 		wantStatus int
 	}{
-		{name: "inactive until a second before the end", waits: []time.Duration{30*day - time.Second}, wantStatus: http.StatusOK},
-		{name: "inactive until the end", waits: []time.Duration{30 * day}, wantStatus: http.StatusBadRequest},
-		{name: "refreshed a day before the end", waits: []time.Duration{29 * day, day}, wantStatus: http.StatusBadRequest},
+		{name: "inactive_until_a_second_before_the_end", waits: []time.Duration{30*day - time.Second}, wantStatus: http.StatusOK},
+		{name: "inactive_until_the_end", waits: []time.Duration{30 * day}, wantStatus: http.StatusBadRequest},
+		{name: "refreshed_a_day_before_the_end", waits: []time.Duration{29 * day, day}, wantStatus: http.StatusBadRequest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -465,42 +487,35 @@ func TestRefreshTokenFamilyExpiry(t *testing.T) {
 
 				resp := rpNoPKCE.refresh(t, handler, refreshToken, "")
 				if tt.wantStatus == http.StatusOK {
-					tokenResponseOf(t, resp)
+					if _, err := readTokenResponse(resp); err != nil {
+						t.Errorf("POST %s before the refresh token expires: %v", tokenPath, err)
+					}
 					return
 				}
-				if got := tokenErrorCode(t, resp, tt.wantStatus); got != "invalid_grant" {
-					t.Errorf("POST %s error = %q, want %q", tokenPath, got, "invalid_grant")
+				if diff := jsonErrorDiff(resp, tt.wantStatus, "invalid_grant"); diff != "" {
+					t.Errorf("POST %s response mismatch (-want +got):\n%s", tokenPath, diff)
 				}
 			})
 		})
 	}
 }
 
-// wantRevoked fails the test unless newest, the newest refresh token of a
-// Refresh Token Family of c, which has not been redeemed, is refused with
-// invalid_grant when c presents it, and UserInfo refuses each of
-// accessTokens, the family's, with 401 and invalid_token.
-func (c pkceClient) wantRevoked(t *testing.T, handler http.Handler, newest string, accessTokens []string) {
-	t.Helper()
-	if got := tokenErrorCode(t, c.refresh(t, handler, newest, ""), http.StatusBadRequest); got != "invalid_grant" {
-		t.Errorf("POST %s with the family's newest refresh token error = %q, want %q", tokenPath, got, "invalid_grant")
+// revokedDiff returns how the responses differ from those for a Refresh Token
+// Family that is revoked, or "" if they do not: refreshed, to a refresh with
+// the family's newest refresh token, which has not been redeemed, must be
+// invalid_grant, and userInfos, to UserInfo requests with the family's access
+// tokens, 401 and invalid_token.
+func revokedDiff(refreshed response, userInfos ...response) string {
+	var diffs strings.Builder
+	if diff := jsonErrorDiff(refreshed, http.StatusBadRequest, "invalid_grant"); diff != "" {
+		fmt.Fprintf(&diffs, "refresh:\n%s\n", diff)
 	}
-	for i, accessToken := range accessTokens {
-		if got := userInfoError(t, userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized); got != "invalid_token" {
-			t.Errorf("UserInfo with the family's access token %d error = %q, want %q", i, got, "invalid_token")
+	for i, resp := range userInfos {
+		if diff := userInfoErrorDiff(resp, http.StatusUnauthorized, "invalid_token"); diff != "" {
+			fmt.Fprintf(&diffs, "UserInfo with access token %d:\n%s\n", i, diff)
 		}
 	}
-}
-
-// wantAccepted fails the test unless UserInfo accepts each of
-// accessTokens, which when describes, and returns want.
-func wantAccepted(t *testing.T, handler http.Handler, when string, want map[string]any, accessTokens []string) {
-	t.Helper()
-	for i, accessToken := range accessTokens {
-		if diff := cmp.Diff(want, userInfoClaims(t, userInfo(t, handler, getHeader, accessToken))); diff != "" {
-			t.Errorf("UserInfo with access token %d %s claims mismatch (-want +got):\n%s", i, when, diff)
-		}
-	}
+	return diffs.String()
 }
 
 // REQ-BCP-11, REQ-BCP-9, REQ-OAUTH-19, REQ-OAUTH-35: a refresh token
@@ -520,9 +535,9 @@ func TestRefreshTokenReuseRevokesFamily(t *testing.T) {
 		verifier string
 		reused   int // which refresh token is presented again: 0 for the code's, then one per refresh
 	}{
-		{name: "the code's refresh token", client: rpNoPKCE, reused: 0},
-		{name: "a refresh's refresh token", client: rpNoPKCE, reused: 1},
-		{name: "by a public Client", client: publicPKCE, verifier: pkceVerifier, reused: 0},
+		{name: "the_codes_refresh_token", client: rpNoPKCE, reused: 0},
+		{name: "a_refreshs_refresh_token", client: rpNoPKCE, reused: 1},
+		{name: "by_a_public_Client", client: publicPKCE, verifier: pkceVerifier, reused: 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -535,12 +550,16 @@ func TestRefreshTokenReuseRevokesFamily(t *testing.T) {
 				refreshTokens = append(refreshTokens, r.RefreshToken)
 				accessTokens = append(accessTokens, r.AccessToken)
 			}
-			wantAccepted(t, handler, "before the reuse", claimsOf(), accessTokens)
-
-			if got := tokenErrorCode(t, tt.client.refresh(t, handler, refreshTokens[tt.reused], ""), http.StatusBadRequest); got != "invalid_grant" {
-				t.Errorf("POST %s with a refresh token already redeemed error = %q, want %q", tokenPath, got, "invalid_grant")
+			if diff := userInfoDiff(claimsOf(), userInfos(t, handler, accessTokens)...); diff != "" {
+				t.Errorf("UserInfo before the reuse response mismatch (-want +got):\n%s", diff)
 			}
-			tt.client.wantRevoked(t, handler, refreshTokens[len(refreshTokens)-1], accessTokens)
+
+			if diff := jsonErrorDiff(tt.client.refresh(t, handler, refreshTokens[tt.reused], ""), http.StatusBadRequest, "invalid_grant"); diff != "" {
+				t.Errorf("POST %s with a refresh token already redeemed response mismatch (-want +got):\n%s", tokenPath, diff)
+			}
+			if diff := revokedDiff(tt.client.refresh(t, handler, refreshTokens[len(refreshTokens)-1], ""), userInfos(t, handler, accessTokens)...); diff != "" {
+				t.Errorf("requests with the tokens of the revoked Refresh Token Family mismatch (-want +got):\n%s", diff)
+			}
 		})
 	}
 }
@@ -566,11 +585,11 @@ func TestRefreshTokenReuseWithInvalidParametersRevokesNothing(t *testing.T) {
 		wantStatus int
 		wantError  string
 	}{
-		{name: "by another Client", basic: credentials{"other", otherSecret}, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
-		{name: "as a public Client", form: url.Values{"client_id": {"public"}}, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
-		{name: "with a wrong secret", basic: credentials{"rp", otherSecret}, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "by_another_Client", basic: credentials{"other", otherSecret}, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
+		{name: "as_a_public_Client", form: url.Values{"client_id": {"public"}}, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
+		{name: "with_a_wrong_secret", basic: credentials{"rp", otherSecret}, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
 		{
-			name: "by a method other than the registered one", form: url.Values{"client_id": {"rp"}, "client_secret": {rpSecret}},
+			name: "by_a_method_other_than_the_registered_one", form: url.Values{"client_id": {"rp"}, "client_secret": {rpSecret}},
 			wantStatus: http.StatusUnauthorized, wantError: "invalid_client",
 		},
 	}
@@ -582,11 +601,15 @@ func TestRefreshTokenReuseWithInvalidParametersRevokesNothing(t *testing.T) {
 
 			form := refreshForm(first.RefreshToken, "")
 			maps.Copy(form, tt.form)
-			if got := tokenErrorCode(t, tokenRequest(t, handler, tt.basic.id, tt.basic.secret, form), tt.wantStatus); got != tt.wantError {
-				t.Errorf("POST %s with a refresh token already redeemed error = %q, want %q", tokenPath, got, tt.wantError)
+			if diff := jsonErrorDiff(tokenRequest(t, handler, tt.basic.id, tt.basic.secret, form), tt.wantStatus, tt.wantError); diff != "" {
+				t.Errorf("POST %s with a refresh token already redeemed response mismatch (-want +got):\n%s", tokenPath, diff)
 			}
-			wantAccepted(t, handler, "after the reuse", claimsOf(), []string{first.AccessToken, refreshed.AccessToken})
-			tokenResponseOf(t, rpNoPKCE.refresh(t, handler, refreshed.RefreshToken, ""))
+			if diff := userInfoDiff(claimsOf(), userInfos(t, handler, []string{first.AccessToken, refreshed.AccessToken})...); diff != "" {
+				t.Errorf("UserInfo after the reuse response mismatch (-want +got):\n%s", diff)
+			}
+			if _, err := readTokenResponse(rpNoPKCE.refresh(t, handler, refreshed.RefreshToken, "")); err != nil {
+				t.Errorf("POST %s with the family's newest refresh token: %v", tokenPath, err)
+			}
 		})
 	}
 }
@@ -613,15 +636,17 @@ func TestRefreshTokenConcurrentRedemption(t *testing.T) {
 			won = tokenResponseOf(t, r)
 			continue
 		}
-		if got := tokenErrorCode(t, r, http.StatusBadRequest); got != "invalid_grant" {
-			t.Errorf("POST %s of a refresh token redeemed at once by another request error = %q, want %q", tokenPath, got, "invalid_grant")
+		if diff := jsonErrorDiff(r, http.StatusBadRequest, "invalid_grant"); diff != "" {
+			t.Errorf("POST %s of a refresh token redeemed at once by another request response mismatch (-want +got):\n%s", tokenPath, diff)
 		}
 	}
 	want := map[int]int{http.StatusOK: 1, http.StatusBadRequest: requests - 1}
 	if diff := cmp.Diff(want, counts); diff != "" {
 		t.Fatalf("statuses of %d concurrent redemptions of one refresh token mismatch (-want +got):\n%s", requests, diff)
 	}
-	rpNoPKCE.wantRevoked(t, handler, won.RefreshToken, []string{first.AccessToken, won.AccessToken})
+	if diff := revokedDiff(rpNoPKCE.refresh(t, handler, won.RefreshToken, ""), userInfos(t, handler, []string{first.AccessToken, won.AccessToken})...); diff != "" {
+		t.Errorf("requests with the tokens of the revoked Refresh Token Family mismatch (-want +got):\n%s", diff)
+	}
 }
 
 // REQ-BCP-11: a refresh sent while its Refresh Token Family is being
@@ -657,8 +682,8 @@ func TestRefreshTokenWaitsForRevocationInProgress(t *testing.T) {
 	}
 
 	resp := serveWhileLocked(t, pool, handler, newTokenRequest(t, "rp", rpSecret, refreshForm(refreshToken, "")), tx)
-	if got := tokenErrorCode(t, resp, http.StatusBadRequest); got != "invalid_grant" {
-		t.Errorf("POST %s during the family's revocation error = %q, want %q", tokenPath, got, "invalid_grant")
+	if diff := jsonErrorDiff(resp, http.StatusBadRequest, "invalid_grant"); diff != "" {
+		t.Errorf("POST %s during the family's revocation response mismatch (-want +got):\n%s", tokenPath, diff)
 	}
 }
 
@@ -676,44 +701,35 @@ func TestRefreshTokenWaitsForRevocationInProgress(t *testing.T) {
 func TestRevocationWaitsForRefreshInProgress(t *testing.T) {
 	t.Parallel()
 
-	// wantRefused fails the test unless resp is a token endpoint's refusal.
-	wantRefused := func(t *testing.T, resp response) {
-		t.Helper()
-		if got := tokenErrorCode(t, resp, http.StatusBadRequest); got != "invalid_grant" {
-			t.Errorf("POST %s during a refresh in the family error = %q, want %q", tokenPath, got, "invalid_grant")
-		}
-	}
 	tests := []struct {
 		name string
 		// request returns the request that revokes the family, given the
 		// family's code and its first refresh token, already redeemed.
-		request func(t *testing.T, code, refreshToken string) *http.Request
-		// want checks the response to it.
-		want func(t *testing.T, resp response)
+		request   func(t *testing.T, code, refreshToken string) *http.Request
+		wantError string // "" for a successful revocation
 	}{
 		{
-			name: "by a refresh token presented again",
+			name: "by_a_refresh_token_presented_again",
 			request: func(t *testing.T, _, refreshToken string) *http.Request {
 				t.Helper()
 				return newTokenRequest(t, "rp", rpSecret, refreshForm(refreshToken, ""))
 			},
-			want: wantRefused,
+			wantError: "invalid_grant",
 		},
 		{
-			name: "by a second redemption of the code",
+			name: "by_a_second_redemption_of_the_code",
 			request: func(t *testing.T, code, _ string) *http.Request {
 				t.Helper()
 				return newTokenRequest(t, "rp", rpSecret, codeForm(code))
 			},
-			want: wantRefused,
+			wantError: "invalid_grant",
 		},
 		{
-			name: "at the revocation endpoint",
+			name: "at_the_revocation_endpoint",
 			request: func(t *testing.T, _, refreshToken string) *http.Request {
 				t.Helper()
 				return newRevocationRequest(t, "rp", rpSecret, revocationForm(refreshToken, ""))
 			},
-			want: wantRevocationOK,
 		},
 	}
 	for _, tt := range tests {
@@ -725,7 +741,9 @@ func TestRevocationWaitsForRefreshInProgress(t *testing.T) {
 			first := tokenResponseOf(t, rpNoPKCE.redeem(t, handler, codeForm(c)))
 			newest := tokenResponseOf(t, rpNoPKCE.refresh(t, handler, first.RefreshToken, "")).RefreshToken
 			accessToken, _ := issuedTokens(t, handler, withScope("openid"))
-			wantAccepted(t, handler, "before the refresh in progress", claimsOf(), []string{accessToken})
+			if diff := userInfoDiff(claimsOf(), userInfo(t, handler, getHeader, accessToken)); diff != "" {
+				t.Errorf("UserInfo before the refresh in progress response mismatch (-want +got):\n%s", diff)
+			}
 			codeHash := sha256.Sum256([]byte(c))
 			newestHash := sha256.Sum256([]byte(newest))
 
@@ -753,9 +771,16 @@ func TestRevocationWaitsForRefreshInProgress(t *testing.T) {
 				}
 			}
 
-			tt.want(t, serveWhileLocked(t, pool, handler, tt.request(t, c, first.RefreshToken), tx))
-			if got := userInfoError(t, userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized); got != "invalid_token" {
-				t.Errorf("UserInfo with the access token of the refresh in progress error = %q, want %q", got, "invalid_token")
+			resp := serveWhileLocked(t, pool, handler, tt.request(t, c, first.RefreshToken), tx)
+			diff := revocationDiff(resp)
+			if tt.wantError != "" {
+				diff = jsonErrorDiff(resp, http.StatusBadRequest, tt.wantError)
+			}
+			if diff != "" {
+				t.Errorf("revocation during a refresh in the family response mismatch (-want +got):\n%s", diff)
+			}
+			if diff := userInfoErrorDiff(userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized, "invalid_token"); diff != "" {
+				t.Errorf("UserInfo with the access token of the refresh in progress response mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -780,19 +805,21 @@ func TestRefreshTokenRegistryRemovals(t *testing.T) {
 		wantStatus int
 		wantError  string
 	}{
-		{name: "confidential Client removed", client: rpNoPKCE, removed: "rp", wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
-		{name: "public Client removed", client: publicPKCE, verifier: pkceVerifier, removed: "public", wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
-		{name: "End-User removed", client: rpNoPKCE, removed: aliceSubject, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
+		{name: "confidential_Client_removed", client: rpNoPKCE, removed: "rp", wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "public_Client_removed", client: publicPKCE, verifier: pkceVerifier, removed: "public", wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "End_User_removed", client: rpNoPKCE, removed: aliceSubject, wantStatus: http.StatusBadRequest, wantError: "invalid_grant"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			first := tt.client.offlineTokens(t, handler, tt.verifier, nil)
 			removed := newFlowHandlerFor(t, pool, flowRegistryWithout(t, tt.removed))
-			if got := tokenErrorCode(t, tt.client.refresh(t, removed, first.RefreshToken, ""), tt.wantStatus); got != tt.wantError {
-				t.Errorf("POST %s without %s in the registry error = %q, want %q", tokenPath, tt.removed, got, tt.wantError)
+			if diff := jsonErrorDiff(tt.client.refresh(t, removed, first.RefreshToken, ""), tt.wantStatus, tt.wantError); diff != "" {
+				t.Errorf("POST %s without %s in the registry response mismatch (-want +got):\n%s", tokenPath, tt.removed, diff)
 			}
-			tokenResponseOf(t, tt.client.refresh(t, handler, first.RefreshToken, ""))
+			if _, err := readTokenResponse(tt.client.refresh(t, handler, first.RefreshToken, "")); err != nil {
+				t.Errorf("POST %s with %s back in the registry: %v", tokenPath, tt.removed, err)
+			}
 		})
 	}
 }
@@ -820,20 +847,20 @@ func TestRedeemedCodeAndFamilyCleanup(t *testing.T) {
 		// refresh tokens.
 		wantCode, wantFamily bool
 	}{
-		{name: "without offline access, a second before its access token expires", wait: oidc.TokenLifetime - time.Second, wantCode: true},
-		{name: "without offline access, once its access token expired", wait: oidc.TokenLifetime},
-		{name: "a second before the family ends", offline: true, wait: 30*day - time.Second, wantCode: true, wantFamily: true},
-		{name: "once the family ended", offline: true, wait: 30 * day},
-		{name: "once a refresh token is presented again", offline: true, revoke: presentRefreshTokenAgain, wantFamily: true},
-		{name: "once a refresh token is revoked", offline: true, revoke: revokeRefreshToken, wantFamily: true},
-		{name: "once the code is redeemed again", offline: true, revoke: redeemCodeAgain, wantFamily: true},
+		{name: "without_offline_access_a_second_before_its_access_token_expires", wait: oidc.TokenLifetime - time.Second, wantCode: true},
+		{name: "without_offline_access_once_its_access_token_expired", wait: oidc.TokenLifetime},
+		{name: "a_second_before_the_family_ends", offline: true, wait: 30*day - time.Second, wantCode: true, wantFamily: true},
+		{name: "once_the_family_ended", offline: true, wait: 30 * day},
+		{name: "once_a_refresh_token_is_presented_again", offline: true, revoke: presentRefreshTokenAgain, wantFamily: true},
+		{name: "once_a_refresh_token_is_revoked", offline: true, revoke: revokeRefreshToken, wantFamily: true},
+		{name: "once_the_code_is_redeemed_again", offline: true, revoke: redeemCodeAgain, wantFamily: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 			synctest.Test(t, func(t *testing.T) {
-				pool := newBubblePool(t, databaseURL)
+				pool := postgrestest.Open(t, databaseURL)
 				handler := newFlowHandler(t, pool)
 				var c string
 				if tt.offline {
@@ -849,31 +876,31 @@ func TestRedeemedCodeAndFamilyCleanup(t *testing.T) {
 
 				codeHash := sha256.Sum256([]byte(c))
 				tokenHash := sha256.Sum256([]byte(first.RefreshToken))
-				// wantKept reports whether the code's record is kept, and
-				// the family's with its refresh token's, when.
-				wantKept := func(when string, wantCode, wantFamily bool) {
+				type records struct{ Code, Family, RefreshToken bool }
+				// kept returns which of the code's, its family's and the
+				// family's first refresh token's records are kept.
+				kept := func() records {
 					t.Helper()
-					var gotCode, gotFamily, gotRefreshToken bool
+					var got records
 					err := pool.QueryRow(t.Context(), `
 						SELECT EXISTS (SELECT FROM authorization_codes WHERE code_hash = $1),
 							EXISTS (SELECT FROM refresh_token_families WHERE code_hash = $1),
 							EXISTS (SELECT FROM refresh_tokens WHERE token_hash = $2)`,
 						codeHash[:], tokenHash[:],
-					).Scan(&gotCode, &gotFamily, &gotRefreshToken)
+					).Scan(&got.Code, &got.Family, &got.RefreshToken)
 					if err != nil {
-						t.Fatalf("looking for the code's, family's and refresh token's records %s: %v", when, err)
+						t.Fatalf("looking for the code's, family's and refresh token's records: %v", err)
 					}
-					if gotCode != wantCode {
-						t.Errorf("code's record kept %s = %t, want %t", when, gotCode, wantCode)
-					}
-					if gotFamily != wantFamily || gotRefreshToken != wantFamily {
-						t.Errorf("family's record kept %s = %t, its refresh token's %t; want %t", when, gotFamily, gotRefreshToken, wantFamily)
-					}
+					return got
 				}
 				issuedTokens(t, handler, withScope("openid"))
-				wantKept("after tokens were issued", true, tt.offline)
+				if diff := cmp.Diff(records{Code: true, Family: tt.offline, RefreshToken: tt.offline}, kept()); diff != "" {
+					t.Errorf("records kept after tokens were issued mismatch (-want +got):\n%s", diff)
+				}
 				deleteDue(t, pool)
-				wantKept("after the records due were deleted", tt.wantCode, tt.wantFamily)
+				if diff := cmp.Diff(records{Code: tt.wantCode, Family: tt.wantFamily, RefreshToken: tt.wantFamily}, kept()); diff != "" {
+					t.Errorf("records kept after the records due were deleted mismatch (-want +got):\n%s", diff)
+				}
 			})
 		})
 	}
@@ -883,7 +910,7 @@ func TestRedeemedCodeAndFamilyCleanup(t *testing.T) {
 // response for code, at the revocation endpoint.
 func revokeRefreshToken(t *testing.T, handler http.Handler, _ string, first tokenResponse) {
 	t.Helper()
-	wantRevocationOK(t, rpNoPKCE.revoke(t, handler, first.RefreshToken, "refresh_token"))
+	rpNoPKCE.mustRevoke(t, handler, first.RefreshToken, "refresh_token")
 }
 
 // presentRefreshTokenAgain revokes the Refresh Token Family of first, rp's
@@ -891,8 +918,8 @@ func revokeRefreshToken(t *testing.T, handler http.Handler, _ string, first toke
 func presentRefreshTokenAgain(t *testing.T, handler http.Handler, _ string, first tokenResponse) {
 	t.Helper()
 	tokenResponseOf(t, rpNoPKCE.refresh(t, handler, first.RefreshToken, ""))
-	if got := tokenErrorCode(t, rpNoPKCE.refresh(t, handler, first.RefreshToken, ""), http.StatusBadRequest); got != "invalid_grant" {
-		t.Fatalf("POST %s with a refresh token already redeemed error = %q, want %q", tokenPath, got, "invalid_grant")
+	if diff := jsonErrorDiff(rpNoPKCE.refresh(t, handler, first.RefreshToken, ""), http.StatusBadRequest, "invalid_grant"); diff != "" {
+		t.Fatalf("POST %s with a refresh token already redeemed response mismatch (-want +got):\n%s", tokenPath, diff)
 	}
 }
 
@@ -900,8 +927,8 @@ func presentRefreshTokenAgain(t *testing.T, handler http.Handler, _ string, firs
 // rp, started, by redeeming it again.
 func redeemCodeAgain(t *testing.T, handler http.Handler, code string, _ tokenResponse) {
 	t.Helper()
-	if got := tokenErrorCode(t, rpNoPKCE.redeem(t, handler, codeForm(code)), http.StatusBadRequest); got != "invalid_grant" {
-		t.Fatalf("second POST %s error = %q, want %q", tokenPath, got, "invalid_grant")
+	if diff := jsonErrorDiff(rpNoPKCE.redeem(t, handler, codeForm(code)), http.StatusBadRequest, "invalid_grant"); diff != "" {
+		t.Fatalf("second POST %s response mismatch (-want +got):\n%s", tokenPath, diff)
 	}
 }
 
@@ -919,10 +946,12 @@ func TestRefreshTokenReuseWhileEndUserRemovedRevokesFamily(t *testing.T) {
 	refreshed := tokenResponseOf(t, rpNoPKCE.refresh(t, handler, first.RefreshToken, ""))
 
 	removed := newFlowHandlerFor(t, pool, flowRegistryWithout(t, aliceSubject))
-	if got := tokenErrorCode(t, rpNoPKCE.refresh(t, removed, first.RefreshToken, ""), http.StatusBadRequest); got != "invalid_grant" {
-		t.Errorf("POST %s with a refresh token already redeemed, without alice in the registry error = %q, want %q", tokenPath, got, "invalid_grant")
+	if diff := jsonErrorDiff(rpNoPKCE.refresh(t, removed, first.RefreshToken, ""), http.StatusBadRequest, "invalid_grant"); diff != "" {
+		t.Errorf("POST %s with a refresh token already redeemed, without alice in the registry response mismatch (-want +got):\n%s", tokenPath, diff)
 	}
-	rpNoPKCE.wantRevoked(t, handler, refreshed.RefreshToken, []string{first.AccessToken, refreshed.AccessToken})
+	if diff := revokedDiff(rpNoPKCE.refresh(t, handler, refreshed.RefreshToken, ""), userInfos(t, handler, []string{first.AccessToken, refreshed.AccessToken})...); diff != "" {
+		t.Errorf("requests with the tokens of the revoked Refresh Token Family mismatch (-want +got):\n%s", diff)
+	}
 }
 
 // REQ-OAUTH-43, REQ-OAUTH-19: a code whose End-User has been removed from
@@ -936,7 +965,7 @@ func TestCodeOfRemovedEndUser(t *testing.T) {
 	handler := newFlowHandler(t, pool)
 	removed := newFlowHandlerFor(t, pool, flowRegistryWithout(t, aliceSubject))
 	for _, offline := range []bool{false, true} {
-		t.Run(fmt.Sprintf("offline access %t", offline), func(t *testing.T) {
+		t.Run(fmt.Sprintf("offline_access_%t", offline), func(t *testing.T) {
 			t.Parallel()
 			var c string
 			if offline {
@@ -944,10 +973,12 @@ func TestCodeOfRemovedEndUser(t *testing.T) {
 			} else {
 				c = rpNoPKCE.code(t, handler)
 			}
-			if got := tokenErrorCode(t, rpNoPKCE.redeem(t, removed, codeForm(c)), http.StatusBadRequest); got != "invalid_grant" {
-				t.Errorf("POST %s without alice in the registry error = %q, want %q", tokenPath, got, "invalid_grant")
+			if diff := jsonErrorDiff(rpNoPKCE.redeem(t, removed, codeForm(c)), http.StatusBadRequest, "invalid_grant"); diff != "" {
+				t.Errorf("POST %s without alice in the registry response mismatch (-want +got):\n%s", tokenPath, diff)
 			}
-			tokenResponseOf(t, rpNoPKCE.redeem(t, handler, codeForm(c)))
+			if _, err := readTokenResponse(rpNoPKCE.redeem(t, handler, codeForm(c))); err != nil {
+				t.Errorf("POST %s with alice back in the registry: %v", tokenPath, err)
+			}
 		})
 	}
 }

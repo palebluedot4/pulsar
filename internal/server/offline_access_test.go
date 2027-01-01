@@ -37,8 +37,8 @@ func TestOfflineAccess(t *testing.T) {
 		client   pkceClient
 		verifier string
 	}{
-		{name: "confidential Client", client: rpNoPKCE},
-		{name: "public Client", client: publicPKCE, verifier: pkceVerifier},
+		{name: "confidential_Client", client: rpNoPKCE},
+		{name: "public_Client", client: publicPKCE, verifier: pkceVerifier},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -54,14 +54,10 @@ func TestOfflineAccess(t *testing.T) {
 			if diff := cmp.Diff([]string{"openid", "offline_access"}, parseConsentPage(t, resp).scopes); diff != "" {
 				t.Errorf("consent page scopes mismatch (-want +got):\n%s", diff)
 			}
-			described := map[string]string{}
-			for _, m := range consentScopeDescription.FindAllStringSubmatch(resp.body, -1) {
-				described[m[1]] = m[2]
-			}
 			// The lifetime of a Refresh Token Family, which
 			// TestRefreshTokenFamilyExpiry proves.
-			if want := "for up to 30 days"; !strings.Contains(described["offline_access"], want) {
-				t.Errorf("consent page describes offline_access as %q, want it to contain %q", described["offline_access"], want)
+			if got, want := scopeDescriptions(resp.body)["offline_access"], "for up to 30 days"; !strings.Contains(got, want) {
+				t.Errorf("consent page describes offline_access as %q, want it to contain %q", got, want)
 			}
 
 			callback := location(t, b.decide(resp, "allow"))
@@ -95,7 +91,9 @@ func TestRefreshTokenStorage(t *testing.T) {
 	refreshed := tokenResponseOf(t, rpNoPKCE.refresh(t, handler, first.RefreshToken, ""))
 
 	for _, issued := range []tokenResponse{first, refreshed} {
-		wantAtLeast160Bits(t, "refresh_token", issued.RefreshToken)
+		if got := tokenBits(issued.RefreshToken); got < 160 {
+			t.Errorf("refresh_token = %q, of %d bits, want at least 160", issued.RefreshToken, got)
+		}
 		if len(issued.RefreshToken) != documentedSize {
 			t.Errorf("refresh_token = %q, of %d characters, want %d", issued.RefreshToken, len(issued.RefreshToken), documentedSize)
 		}
@@ -137,9 +135,8 @@ func TestOfflineAccessDenied(t *testing.T) {
 	t.Parallel()
 
 	b := &browser{t: t, handler: newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))}
-	got := errorResponse(t, b.decide(b.signIn(b.authorize(http.MethodGet, offlineAccessParams())), "deny"))
-	want := url.Values{"error": {"access_denied"}, "state": {"af0ifjsldkj"}, "iss": {loginIssuer}}
-	if diff := cmp.Diff(want, got); diff != "" {
+	resp := b.decide(b.signIn(b.authorize(http.MethodGet, offlineAccessParams())), "deny")
+	if diff := errorResponseDiff(resp, accessDenied); diff != "" {
 		t.Errorf("denied request for offline access: error response mismatch (-want +got):\n%s", diff)
 	}
 }
@@ -158,7 +155,7 @@ func TestOfflineAccessNotRemembered(t *testing.T) {
 	b := &browser{t: t, handler: handler}
 	params := offlineAccessParams()
 	params.Set("scope", "openid profile offline_access")
-	wantCode(t, b.decide(b.signIn(b.authorize(http.MethodGet, params)), "allow"), "request for offline access, allowed")
+	b.giveConsent(params)
 
 	var scopes []string
 	if err := pool.QueryRow(t.Context(), "SELECT scopes FROM consents WHERE subject = $1 AND client_id = 'rp'", aliceSubject).Scan(&scopes); err != nil {
@@ -169,7 +166,9 @@ func TestOfflineAccessNotRemembered(t *testing.T) {
 		t.Errorf("Consent after allowing offline access scopes mismatch (-want +got):\n%s", diff)
 	}
 
-	wantCode(t, b.authorize(http.MethodGet, withScope("openid profile")), "later request without offline_access")
+	if err := codeError(b.authorize(http.MethodGet, withScope("openid profile"))); err != nil {
+		t.Fatalf("later request without offline_access: %v", err)
+	}
 	if diff := cmp.Diff([]string{"openid", "profile", "offline_access"}, parseConsentPage(t, b.authorize(http.MethodGet, params)).scopes); diff != "" {
 		t.Errorf("consent page of a later request for offline access scopes mismatch (-want +got):\n%s", diff)
 	}
@@ -206,7 +205,9 @@ func TestOfflineAccessWithoutPromptConsent(t *testing.T) {
 	}
 
 	resp = b.authorize(http.MethodGet, params)
-	wantCode(t, resp, "request with offline_access, answered from the Consent")
+	if err := codeError(resp); err != nil {
+		t.Fatalf("request with offline_access, answered from the Consent: %v", err)
+	}
 	c = location(t, resp).Query().Get("code")
 	if diff := cmp.Diff(want, offlineAccess(tokenResponseOf(t, tokenRequest(t, handler, "rp", rpSecret, codeForm(c))))); diff != "" {
 		t.Errorf("POST %s for the request answered from the Consent: scope and refresh_token mismatch (-want +got):\n%s", tokenPath, diff)
@@ -215,7 +216,9 @@ func TestOfflineAccessWithoutPromptConsent(t *testing.T) {
 	silent := withScope("openid offline_access")
 	silent.Set("prompt", "none")
 	resp = b.authorize(http.MethodGet, silent)
-	wantCode(t, resp, "request with offline_access and prompt=none")
+	if err := codeError(resp); err != nil {
+		t.Fatalf("request with offline_access and prompt=none: %v", err)
+	}
 	c = location(t, resp).Query().Get("code")
 	if diff := cmp.Diff(want, offlineAccess(tokenResponseOf(t, tokenRequest(t, handler, "rp", rpSecret, codeForm(c))))); diff != "" {
 		t.Errorf("POST %s for the request with prompt=none: scope and refresh_token mismatch (-want +got):\n%s", tokenPath, diff)

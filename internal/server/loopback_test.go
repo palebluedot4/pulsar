@@ -43,13 +43,13 @@ func TestLoopbackRedirectURIAnyPort(t *testing.T) {
 		requested string
 		otherPort string // the requested URI with another port, which the code must not be redeemed for
 	}{
-		{name: "as registered, without a port", requested: loopbackRedirectURI, otherPort: "http://127.0.0.1:49152/callback"},
-		{name: "ephemeral port", requested: "http://127.0.0.1:49152/callback", otherPort: loopbackRedirectURI},
-		{name: "lowest port", requested: "http://127.0.0.1:1/callback", otherPort: "http://127.0.0.1:2/callback"},
-		{name: "highest port", requested: "http://127.0.0.1:65535/callback", otherPort: "http://127.0.0.1:65534/callback"},
-		{name: "IPv6, as registered, with a port", requested: loopbackIPv6RedirectURI, otherPort: "http://[::1]:8001/v6/callback"},
-		{name: "IPv6, another port", requested: "http://[::1]:51004/v6/callback", otherPort: loopbackIPv6RedirectURI},
-		{name: "IPv6, without a port", requested: "http://[::1]/v6/callback", otherPort: loopbackIPv6RedirectURI},
+		{name: "as_registered_without_a_port", requested: loopbackRedirectURI, otherPort: "http://127.0.0.1:49152/callback"},
+		{name: "ephemeral_port", requested: "http://127.0.0.1:49152/callback", otherPort: loopbackRedirectURI},
+		{name: "lowest_port", requested: "http://127.0.0.1:1/callback", otherPort: "http://127.0.0.1:2/callback"},
+		{name: "highest_port", requested: "http://127.0.0.1:65535/callback", otherPort: "http://127.0.0.1:65534/callback"},
+		{name: "IPv6_as_registered_with_a_port", requested: loopbackIPv6RedirectURI, otherPort: "http://[::1]:8001/v6/callback"},
+		{name: "IPv6_another_port", requested: "http://[::1]:51004/v6/callback", otherPort: loopbackIPv6RedirectURI},
+		{name: "IPv6_without_a_port", requested: "http://[::1]/v6/callback", otherPort: loopbackIPv6RedirectURI},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -69,8 +69,8 @@ func TestLoopbackRedirectURIAnyPort(t *testing.T) {
 			// A code is used up by a failed redemption too, so the one for
 			// another port is tried on a second code.
 			other := pkceClient{clientID: "loopback", redirectURI: tt.otherPort}
-			if got := tokenErrorCode(t, other.redeem(t, handler, other.form(code(t, handler, params), pkceVerifier)), http.StatusBadRequest); got != "invalid_grant" {
-				t.Errorf("POST %s with redirect_uri %q for a code issued for %q error = %q, want %q", tokenPath, tt.otherPort, tt.requested, got, "invalid_grant")
+			if diff := jsonErrorDiff(other.redeem(t, handler, other.form(code(t, handler, params), pkceVerifier)), http.StatusBadRequest, "invalid_grant"); diff != "" {
+				t.Errorf("POST %s with redirect_uri %q for a code issued for %q response mismatch (-want +got):\n%s", tokenPath, tt.otherPort, tt.requested, diff)
 			}
 
 			client := pkceClient{clientID: "loopback", redirectURI: tt.requested}

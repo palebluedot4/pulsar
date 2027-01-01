@@ -38,19 +38,19 @@ func TestTokenCodeReuseRevokesTokens(t *testing.T) {
 		// deleteDue is whether the records due are deleted after the wait.
 		deleteDue bool
 	}{
-		{name: "at once", client: rpNoPKCE},
-		{name: "30 seconds later", wait: 30 * time.Second, client: rpNoPKCE},
-		{name: "after the code expired", wait: 5 * time.Minute, client: rpNoPKCE},
-		{name: "after the code expired and the records due were deleted", wait: 5 * time.Minute, client: rpNoPKCE, deleteDue: true},
-		{name: "with PKCE", client: rpPKCE, verifier: pkceVerifier},
-		{name: "by a public Client", client: publicPKCE, verifier: pkceVerifier},
+		{name: "at_once", client: rpNoPKCE},
+		{name: "30_seconds_later", wait: 30 * time.Second, client: rpNoPKCE},
+		{name: "after_the_code_expired", wait: 5 * time.Minute, client: rpNoPKCE},
+		{name: "after_the_code_expired_and_the_records_due_were_deleted", wait: 5 * time.Minute, client: rpNoPKCE, deleteDue: true},
+		{name: "with_PKCE", client: rpPKCE, verifier: pkceVerifier},
+		{name: "by_a_public_Client", client: publicPKCE, verifier: pkceVerifier},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 			synctest.Test(t, func(t *testing.T) {
-				pool := newBubblePool(t, databaseURL)
+				pool := postgrestest.Open(t, databaseURL)
 				handler := newFlowHandler(t, pool)
 				form := tt.client.form(tt.client.code(t, handler), tt.verifier)
 				accessToken, _ := tokensOf(t, tt.client.redeem(t, handler, form))
@@ -58,15 +58,15 @@ func TestTokenCodeReuseRevokesTokens(t *testing.T) {
 				if tt.deleteDue {
 					deleteDue(t, pool)
 				}
-				if diff := cmp.Diff(claimsOf(aliceProfile), userInfoClaims(t, userInfo(t, handler, getHeader, accessToken))); diff != "" {
-					t.Errorf("UserInfo before the second redemption claims mismatch (-want +got):\n%s", diff)
+				if diff := userInfoDiff(claimsOf(aliceProfile), userInfo(t, handler, getHeader, accessToken)); diff != "" {
+					t.Errorf("UserInfo before the second redemption response mismatch (-want +got):\n%s", diff)
 				}
 
-				if got := tokenErrorCode(t, tt.client.redeem(t, handler, form), http.StatusBadRequest); got != "invalid_grant" {
-					t.Errorf("second POST %s error = %q, want %q", tokenPath, got, "invalid_grant")
+				if diff := jsonErrorDiff(tt.client.redeem(t, handler, form), http.StatusBadRequest, "invalid_grant"); diff != "" {
+					t.Errorf("second POST %s response mismatch (-want +got):\n%s", tokenPath, diff)
 				}
-				if got := userInfoError(t, userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized); got != "invalid_token" {
-					t.Errorf("UserInfo after the second redemption error = %q, want %q", got, "invalid_token")
+				if diff := userInfoErrorDiff(userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized, "invalid_token"); diff != "" {
+					t.Errorf("UserInfo after the second redemption response mismatch (-want +got):\n%s", diff)
 				}
 			})
 		})
@@ -91,17 +91,17 @@ func TestTokenCodeReuseRevokesFamily(t *testing.T) {
 		client   pkceClient
 		verifier string
 	}{
-		{name: "at once", client: rpNoPKCE},
-		{name: "after the code expired", wait: 2 * time.Minute, client: rpNoPKCE},
-		{name: "a day later", wait: 24 * time.Hour, client: rpNoPKCE},
-		{name: "a day later, by a public Client", wait: 24 * time.Hour, client: publicPKCE, verifier: pkceVerifier},
+		{name: "at_once", client: rpNoPKCE},
+		{name: "after_the_code_expired", wait: 2 * time.Minute, client: rpNoPKCE},
+		{name: "a_day_later", wait: 24 * time.Hour, client: rpNoPKCE},
+		{name: "a_day_later_by_a_public_Client", wait: 24 * time.Hour, client: publicPKCE, verifier: pkceVerifier},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			databaseURL := postgrestest.ResolveHost(t, postgrestest.NewDatabase(t))
 			synctest.Test(t, func(t *testing.T) {
-				pool := newBubblePool(t, databaseURL)
+				pool := postgrestest.Open(t, databaseURL)
 				handler := newFlowHandler(t, pool)
 				form := tt.client.form(tt.client.offlineCode(t, handler, nil), tt.verifier)
 				first := tokenResponseOf(t, tt.client.redeem(t, handler, form))
@@ -114,12 +114,16 @@ func TestTokenCodeReuseRevokesFamily(t *testing.T) {
 				if tt.wait < oidc.TokenLifetime {
 					accessTokens = append(accessTokens, first.AccessToken)
 				}
-				wantAccepted(t, handler, "before the second redemption", claimsOf(), accessTokens)
-
-				if got := tokenErrorCode(t, tt.client.redeem(t, handler, form), http.StatusBadRequest); got != "invalid_grant" {
-					t.Errorf("second POST %s error = %q, want %q", tokenPath, got, "invalid_grant")
+				if diff := userInfoDiff(claimsOf(), userInfos(t, handler, accessTokens)...); diff != "" {
+					t.Errorf("UserInfo before the second redemption response mismatch (-want +got):\n%s", diff)
 				}
-				tt.client.wantRevoked(t, handler, refreshed.RefreshToken, accessTokens)
+
+				if diff := jsonErrorDiff(tt.client.redeem(t, handler, form), http.StatusBadRequest, "invalid_grant"); diff != "" {
+					t.Errorf("second POST %s response mismatch (-want +got):\n%s", tokenPath, diff)
+				}
+				if diff := revokedDiff(tt.client.refresh(t, handler, refreshed.RefreshToken, ""), userInfos(t, handler, accessTokens)...); diff != "" {
+					t.Errorf("requests with the tokens of the revoked Refresh Token Family mismatch (-want +got):\n%s", diff)
+				}
 			})
 		})
 	}
@@ -151,7 +155,7 @@ func TestTokenCodeReuseWithInvalidParametersRevokesNothing(t *testing.T) {
 		wantError  string
 	}{
 		{
-			name:       "by another Client",
+			name:       "by_another_Client",
 			client:     rpNoPKCE,
 			basic:      credentials{"other", otherSecret},
 			form:       codeForm,
@@ -159,7 +163,7 @@ func TestTokenCodeReuseWithInvalidParametersRevokesNothing(t *testing.T) {
 			wantError:  "invalid_grant",
 		},
 		{
-			name:   "with another redirect URI",
+			name:   "with_another_redirect_URI",
 			client: rpNoPKCE,
 			basic:  credentials{"rp", rpSecret},
 			form: func(code string) url.Values {
@@ -171,7 +175,7 @@ func TestTokenCodeReuseWithInvalidParametersRevokesNothing(t *testing.T) {
 			wantError:  "invalid_grant",
 		},
 		{
-			name:       "with a code_verifier that does not match",
+			name:       "with_a_code_verifier_that_does_not_match",
 			client:     rpPKCE,
 			verifier:   pkceVerifier,
 			basic:      credentials{"rp", rpSecret},
@@ -180,7 +184,7 @@ func TestTokenCodeReuseWithInvalidParametersRevokesNothing(t *testing.T) {
 			wantError:  "invalid_grant",
 		},
 		{
-			name:       "without the code_verifier",
+			name:       "without_the_code_verifier",
 			client:     rpPKCE,
 			verifier:   pkceVerifier,
 			basic:      credentials{"rp", rpSecret},
@@ -189,7 +193,7 @@ func TestTokenCodeReuseWithInvalidParametersRevokesNothing(t *testing.T) {
 			wantError:  "invalid_grant",
 		},
 		{
-			name:       "with a code_verifier for a code without a challenge",
+			name:       "with_a_code_verifier_for_a_code_without_a_challenge",
 			client:     rpNoPKCE,
 			basic:      credentials{"rp", rpSecret},
 			form:       func(code string) url.Values { return rpNoPKCE.form(code, pkceVerifier) },
@@ -197,7 +201,7 @@ func TestTokenCodeReuseWithInvalidParametersRevokesNothing(t *testing.T) {
 			wantError:  "invalid_grant",
 		},
 		{
-			name:       "by a public Client with a code_verifier that does not match",
+			name:       "by_a_public_Client_with_a_code_verifier_that_does_not_match",
 			client:     publicPKCE,
 			verifier:   pkceVerifier,
 			form:       func(code string) url.Values { return publicPKCE.form(code, wrongVerifier) },
@@ -205,7 +209,7 @@ func TestTokenCodeReuseWithInvalidParametersRevokesNothing(t *testing.T) {
 			wantError:  "invalid_grant",
 		},
 		{
-			name:       "with a wrong secret",
+			name:       "with_a_wrong_secret",
 			client:     rpNoPKCE,
 			basic:      credentials{"rp", otherSecret},
 			form:       codeForm,
@@ -213,7 +217,7 @@ func TestTokenCodeReuseWithInvalidParametersRevokesNothing(t *testing.T) {
 			wantError:  "invalid_client",
 		},
 		{
-			name:   "by a method other than the registered one",
+			name:   "by_a_method_other_than_the_registered_one",
 			client: rpNoPKCE,
 			form: func(code string) url.Values {
 				form := codeForm(code)
@@ -229,7 +233,7 @@ func TestTokenCodeReuseWithInvalidParametersRevokesNothing(t *testing.T) {
 		for _, offline := range []bool{false, true} {
 			name := tt.name
 			if offline {
-				name += ", with offline access"
+				name += "_with_offline_access"
 			}
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
@@ -242,12 +246,16 @@ func TestTokenCodeReuseWithInvalidParametersRevokesNothing(t *testing.T) {
 				first := tokenResponseOf(t, tt.client.redeem(t, handler, tt.client.form(c, tt.verifier)))
 
 				replay := tokenRequest(t, handler, tt.basic.id, tt.basic.secret, tt.form(c))
-				if got := tokenErrorCode(t, replay, tt.wantStatus); got != tt.wantError {
-					t.Errorf("second POST %s error = %q, want %q", tokenPath, got, tt.wantError)
+				if diff := jsonErrorDiff(replay, tt.wantStatus, tt.wantError); diff != "" {
+					t.Errorf("second POST %s response mismatch (-want +got):\n%s", tokenPath, diff)
 				}
-				wantAccepted(t, handler, "after the second redemption", claimsOf(aliceProfile), []string{first.AccessToken})
+				if diff := userInfoDiff(claimsOf(aliceProfile), userInfo(t, handler, getHeader, first.AccessToken)); diff != "" {
+					t.Errorf("UserInfo after the second redemption response mismatch (-want +got):\n%s", diff)
+				}
 				if offline {
-					tokenResponseOf(t, tt.client.refresh(t, handler, first.RefreshToken, ""))
+					if _, err := readTokenResponse(tt.client.refresh(t, handler, first.RefreshToken, "")); err != nil {
+						t.Errorf("POST %s with the refresh token after the second redemption: %v", tokenPath, err)
+					}
 				}
 			})
 		}
@@ -273,11 +281,11 @@ func TestTokenCodeReuseAfterRecordDeletedRevokesNothing(t *testing.T) {
 		t.Fatalf("deleting the code's record: %d rows, error %v; want 1 row", tag.RowsAffected(), err)
 	}
 
-	if got := tokenErrorCode(t, tokenRequest(t, handler, "rp", rpSecret, form), http.StatusBadRequest); got != "invalid_grant" {
-		t.Errorf("second POST %s error = %q, want %q", tokenPath, got, "invalid_grant")
+	if diff := jsonErrorDiff(tokenRequest(t, handler, "rp", rpSecret, form), http.StatusBadRequest, "invalid_grant"); diff != "" {
+		t.Errorf("second POST %s response mismatch (-want +got):\n%s", tokenPath, diff)
 	}
-	if diff := cmp.Diff(claimsOf(), userInfoClaims(t, userInfo(t, handler, getHeader, accessToken))); diff != "" {
-		t.Errorf("UserInfo after the second redemption claims mismatch (-want +got):\n%s", diff)
+	if diff := userInfoDiff(claimsOf(), userInfo(t, handler, getHeader, accessToken)); diff != "" {
+		t.Errorf("UserInfo after the second redemption response mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -297,8 +305,8 @@ func TestTokenCodeReuseWaitsForRedemptionInProgress(t *testing.T) {
 	pool := postgrestest.Open(t, postgrestest.NewDatabase(t))
 	handler := newFlowHandler(t, pool)
 	accessToken, _ := issuedTokens(t, handler, withScope("openid"))
-	if diff := cmp.Diff(claimsOf(), userInfoClaims(t, userInfo(t, handler, getHeader, accessToken))); diff != "" {
-		t.Fatalf("UserInfo before the redemption in progress claims mismatch (-want +got):\n%s", diff)
+	if diff := userInfoDiff(claimsOf(), userInfo(t, handler, getHeader, accessToken)); diff != "" {
+		t.Fatalf("UserInfo before the redemption in progress response mismatch (-want +got):\n%s", diff)
 	}
 	jti := verify(t, handler, accessToken).claims["jti"]
 	c := code(t, handler, withScope("openid"))
@@ -321,11 +329,11 @@ func TestTokenCodeReuseWaitsForRedemptionInProgress(t *testing.T) {
 	}
 
 	resp := serveWhileLocked(t, pool, handler, newTokenRequest(t, "rp", rpSecret, codeForm(c)), tx)
-	if got := tokenErrorCode(t, resp, http.StatusBadRequest); got != "invalid_grant" {
-		t.Errorf("POST %s of the expired code error = %q, want %q", tokenPath, got, "invalid_grant")
+	if diff := jsonErrorDiff(resp, http.StatusBadRequest, "invalid_grant"); diff != "" {
+		t.Errorf("POST %s of the expired code response mismatch (-want +got):\n%s", tokenPath, diff)
 	}
-	if got := userInfoError(t, userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized); got != "invalid_token" {
-		t.Errorf("UserInfo with the token of the redemption in progress error = %q, want %q", got, "invalid_token")
+	if diff := userInfoErrorDiff(userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized, "invalid_token"); diff != "" {
+		t.Errorf("UserInfo with the token of the redemption in progress response mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -368,18 +376,18 @@ func TestTokenCodeReuseRevokesOnlyItsTokens(t *testing.T) {
 	handler := newFlowHandler(t, postgrestest.Open(t, postgrestest.NewDatabase(t)))
 	accessToken, _ := issuedTokens(t, handler, withScope("openid"))
 	form := codeForm(code(t, handler, withScope("openid")))
-	if got := tokenErrorCode(t, tokenRequest(t, handler, "other", otherSecret, form), http.StatusBadRequest); got != "invalid_grant" {
-		t.Errorf("POST %s by another Client error = %q, want %q", tokenPath, got, "invalid_grant")
+	if diff := jsonErrorDiff(tokenRequest(t, handler, "other", otherSecret, form), http.StatusBadRequest, "invalid_grant"); diff != "" {
+		t.Errorf("POST %s by another Client response mismatch (-want +got):\n%s", tokenPath, diff)
 	}
 	reused, _ := tokensOf(t, tokenRequest(t, handler, "rp", rpSecret, form))
-	if got := tokenErrorCode(t, tokenRequest(t, handler, "rp", rpSecret, form), http.StatusBadRequest); got != "invalid_grant" {
-		t.Errorf("second POST %s error = %q, want %q", tokenPath, got, "invalid_grant")
+	if diff := jsonErrorDiff(tokenRequest(t, handler, "rp", rpSecret, form), http.StatusBadRequest, "invalid_grant"); diff != "" {
+		t.Errorf("second POST %s response mismatch (-want +got):\n%s", tokenPath, diff)
 	}
-	if diff := cmp.Diff(claimsOf(), userInfoClaims(t, userInfo(t, handler, getHeader, accessToken))); diff != "" {
-		t.Errorf("UserInfo with a token of another code claims mismatch (-want +got):\n%s", diff)
+	if diff := userInfoDiff(claimsOf(), userInfo(t, handler, getHeader, accessToken)); diff != "" {
+		t.Errorf("UserInfo with a token of another code response mismatch (-want +got):\n%s", diff)
 	}
-	if got := userInfoError(t, userInfo(t, handler, getHeader, reused), http.StatusUnauthorized); got != "invalid_token" {
-		t.Errorf("UserInfo with the reused code's token error = %q, want %q", got, "invalid_token")
+	if diff := userInfoErrorDiff(userInfo(t, handler, getHeader, reused), http.StatusUnauthorized, "invalid_token"); diff != "" {
+		t.Errorf("UserInfo with the reused code's token response mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -437,7 +445,7 @@ func TestTokenConcurrentRedemption(t *testing.T) {
 	if diff := cmp.Diff(want, counts); diff != "" {
 		t.Fatalf("statuses of %d concurrent redemptions of one code mismatch (-want +got):\n%s", requests, diff)
 	}
-	if got := userInfoError(t, userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized); got != "invalid_token" {
-		t.Errorf("UserInfo with the token of a code redeemed %d times error = %q, want %q", requests, got, "invalid_token")
+	if diff := userInfoErrorDiff(userInfo(t, handler, getHeader, accessToken), http.StatusUnauthorized, "invalid_token"); diff != "" {
+		t.Errorf("UserInfo with the token of a code redeemed %d times response mismatch (-want +got):\n%s", requests, diff)
 	}
 }
