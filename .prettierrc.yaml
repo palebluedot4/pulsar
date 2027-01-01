@@ -1,0 +1,10 @@
+# This project's own options for Prettier. Beside .editorconfig, the format hook
+# reads only this file: others can hold code, which would run outside the sandbox.
+#
+# Name your own files in overrides. The template's files follow no option, so one
+# for every file fails `make check` on them:
+#
+#   overrides:
+#     - files: src/**
+#       options:
+#         singleQuote: true

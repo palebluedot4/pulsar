@@ -6,9 +6,8 @@
 # version under minimumReleaseAgeExclude, with the advisory beside it.
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
-  # GHSA-jjvp-r8pp-c49x, fixed in this release of 2026-12-27. Remove from
-  # 2027-01-03, when it is 7 days old.
-  - markdown-it@15.2.2
+  # GHSA-h3w3-h3f6-6jhg. Remove after 2027-01-06, when it has waited.
+  - markdown-it@15.3.0
 
 # Fail when a package is published with weaker proof of origin than before.
 trustPolicy: no-downgrade
@@ -20,21 +19,19 @@ savePrefix: ""
 # installing. Only `make tools` installs.
 verifyDepsBeforeRun: error
 
+# Each names the package that asks for it, so a project's own stays as it is.
 overrides:
   # GHSA-238p-pmpm-9mq7: prototype pollution in KaTeX, fixed in 0.18.2. It
   # comes with markdownlint, which never calls it. Remove once markdownlint
   # depends on a fixed version.
-  katex: 0.18.2
-  # GHSA-fr4w-pm8g-6jv6, GHSA-jhpg-x5vq-g93g and GHSA-j5w4-mvg7-mr9m: crafted
-  # Markdown exhausts the parser, fixed by 15.2.1; that release's own
-  # GHSA-jjvp-r8pp-c49x is fixed in 15.2.2, which also requires a linkify-it
-  # patched for GHSA-x9jh-v8j6-qjhm and GHSA-6686-rc3j-87cv. markdownlint-cli2
-  # 0.25.0 pins 15.0.3, but calls it only for a custom rule that asks for its
-  # parser, and there is none here. Remove once markdownlint-cli2 depends on a
-  # patched version.
-  markdown-it: 15.2.2
-  # GHSA-9f37-r769-8qmh and GHSA-frmr-2xh4-93x3: denial of service on a crafted
-  # regular expression, both fixed by 2.13.0. markdownlint 0.42.2 pins 2.9.1 and
-  # runs it on every file, but only on expressions of its own. Remove once
-  # markdownlint depends on a patched version.
-  re2js: 2.13.0
+  micromark-extension-math>katex: 0.18.2
+  # GHSA-fr4w-pm8g-6jv6, GHSA-jhpg-x5vq-g93g, GHSA-j5w4-mvg7-mr9m and
+  # GHSA-h3w3-h3f6-6jhg: crafted Markdown exhausts the parser, fixed in 15.3.0.
+  # It comes with markdownlint-cli2, which calls it only for a custom rule that
+  # asks for it. Remove once markdownlint-cli2 depends on a fixed version.
+  markdownlint-cli2>markdown-it: 15.3.0
+  # GHSA-9f37-r769-8qmh and GHSA-frmr-2xh4-93x3: a crafted regular expression
+  # exhausts it, fixed in 2.13.0. It comes with markdownlint, which runs only
+  # expressions of its own and of its configuration. Remove once markdownlint
+  # depends on a fixed version.
+  markdownlint>re2js: 2.13.0

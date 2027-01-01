@@ -50,11 +50,15 @@ jobs:
       # Untrusted text goes through the environment, never into the shell.
       - name: Check the commit messages
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          # The branch as it is now: its commits can have come in by a merge.
+          BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Empty for a push.
+          OPENER: ${{ github.event.pull_request.user.login }}
+          DEFAULT: origin/${{ github.event.repository.default_branch }}
         run: >-
           node_modules/.bin/node scripts/harness/check-commit-msg.ts
-          --range "$BASE" "$HEAD"
+          --range "$BASE" "$HEAD" "$OPENER" "$DEFAULT"
 
       # The audits that ask GitHub. Only this step sees the token.
       - run: make workflow-lint

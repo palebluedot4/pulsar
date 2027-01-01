@@ -110,8 +110,8 @@ rule. For more, an update keeps what is in these places:
 
 - Go: `.golangci.yml`, where its examples are.
 - Markdown: a `.markdownlint.jsonc` in the directory, which extends the one at the root.
-- Formatting: `.prettierignore`, but not for Go and shell, which Prettier does not
-  format.
+- Formatting: `.prettierignore`, or `.prettierrc.yaml` for an option of your own
+  files, but not for Go and shell, which Prettier does not format.
 - A whole check: `project.mk`, as in
   `CHECKS := $(filter-out markdown-lint,$(CHECKS))`. The format hook does not read this,
   and still runs its tools on each file that Claude edits. Nor does CI for
@@ -140,6 +140,10 @@ list wins.
   cannot reach GitHub, so give the user the command.
 - `docs/harness.md` says why each control on this work exists. Read it before you
   change one.
+- Your sandbox cannot write some tracked files, such as those in `.claude/hooks/` and
+  `scripts/harness/`: `docs/harness.md` names them. A `git switch` or `git rebase` that
+  changes one leaves the old file there, and says "unable to unlink". So ask the user to
+  run it, and never commit such a leftover.
 
 ## Dependencies
 
