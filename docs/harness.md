@@ -96,14 +96,31 @@ history of each control, is in
 ### Rules, in `.claude/rules/`
 
 - **Why:** Code in a style that the authorities advise against, a change larger
-  than its task, a careless update. Each file holds only what no tool checks, and
-  most load only with the files they are about, so that `AGENTS.md` stays short.
-  `harness.md` is pulsar's own, on the tests of its scripts; the others are the
-  template's
+  than its task, a careless update, a README written from memory. Each file holds only
+  what no tool checks, and most load only with the files they are about, so that
+  `AGENTS.md` stays short. An update of the template corrects its rules, and never
+  `AGENTS.md`. `harness.md` is pulsar's own, on the tests of its scripts; the others
+  are the template's
 - **Proof:** None. The sources of each rule are in the template's surveys
-- **Misses:** A file written through a shell command does not load its rule. Tools
-  other than Claude Code do not read them
+- **Misses:** A file written through a shell command does not load its rule, and work
+  that starts with no file loads none: for both, `AGENTS.md` says under "Read first"
+  what to open. Tools other than Claude Code load no rule at all
 - **Remove when:** A linter gets the rule
+
+### Shared surveys, `.claude/rules/shared-surveys.md`
+
+- **Why:** The same thing done differently in each project, because nobody opened what was
+  already found. It names the template's survey for each kind of work
+- **Proof:** None yet in this project
+- **Misses:** Claude can skip it, and without a network it cannot open a survey
+
+### Skill `release`, in `.claude/skills/`
+
+- **Why:** Release notes written from memory or from commit titles, and a tag on a commit
+  that no check has passed. Anthropic advises a skill for a procedure
+- **Proof:** None yet in this project. Its cases are in the template, and none of them
+  runs a command
+- **Misses:** Claude can forget to use it, although `AGENTS.md` names it
 
 ### Skill `right-sizing`, in `.claude/skills/`
 

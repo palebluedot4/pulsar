@@ -10,7 +10,8 @@ implements in `README.md`.
 
 - **Scale:** a reference implementation with one maintainer, which nobody runs in
   production. Size every design to this, and say what growth would change the choice.
-- Ask before you push, deploy, pay for anything or turn on a metered service.
+- Ask before you push, publish, deploy, pay for anything, turn on a metered service
+  or make an exception to a check.
 - This repository is public. No secret, personal detail or private name goes in
   it, commit messages included.
 - Never weaken or delete a test to make it pass. If a requirement is wrong, say so
@@ -49,17 +50,43 @@ What the tree does not say by itself:
 - `docs/behavior.md` says what each endpoint does, `docs/configuration.md` the
   settings and the registry, `docs/operations.md` how to run it. Change them
   with the behavior.
-- `docs/scope.md` lists what pulsar leaves out on purpose, and until when. Read it
-  before you add a feature, an endpoint or a setting, or propose one.
 - `docs/adr/` holds decisions, `docs/research/` the dated surveys they cite, and
   `GLOSSARY.md` the terms. `docs/agents/domain.md` says how to use them.
 - `.claude/skills/right-sizing/` is the one skill written here; `evals/` says how it
   is measured.
 
+## Read first
+
+Claude Code loads a rule by itself when it opens a file that the rule is about. A
+command such as `go get` opens none, and other agents load no rule. So read the file
+yourself before you:
+
+- add or propose a feature, an endpoint or a setting: `docs/scope.md`, which lists what
+  pulsar leaves out on purpose, and until when
+- add or change a requirement: `docs/requirements/README.md`
+- release a version, or write its notes: `.claude/skills/release/SKILL.md`. Here,
+  also run `make fuzz` before the tag
+- add or update a package, tool, action, skill or plugin: `.claude/rules/dependencies.md`,
+  then Dependencies below
+- make an exception to a check: `.claude/rules/exceptions.md`
+- write a skill: `.claude/rules/skills.md`
+- set up or change what other projects have too, such as CI, the Dockerfile or the GitHub
+  page: `.claude/rules/shared-surveys.md`, which names the survey to read
+- research a tool or a convention: `.claude/rules/research.md`
+- write a README: `.claude/rules/readme.md`
+- write any other file through a shell command: its rule in `.claude/rules/`
+- change a hook, a permission or another control: `docs/harness.md`
+- open or triage an issue, or write a spec: `docs/agents/issue-tracker.md` and
+  `docs/agents/triage-labels.md`
+- start a run with nobody watching: `docs/exec-plans/PLANS.md`, for the plan it needs
+
+Where rules and authorities are silent, match the surrounding file. What says that it
+belongs to the template, and `scripts/harness/`, is not edited here: a change belongs in
+the template.
+
 ## Requirements and tests
 
-`docs/requirements/README.md` says which clauses of the specifications get an
-ID. An entry quotes its source clause:
+An entry in `docs/requirements/` quotes its source clause:
 
 ```markdown
 - REQ-PKCE-4 (§4.6): "If the values are not equal, an error response
@@ -79,80 +106,11 @@ ID. An entry quotes its source clause:
   `testing/synctest`; a test that needs the same random values each time uses
   `testing/cryptotest.SetGlobalRandom`.
 
-## Where rules are
-
-`.claude/rules/` holds rules for one kind of file or one kind of work each: the
-authorities on style in order, and only what no tool checks. Claude Code loads
-the matching one when it opens a file. Before you write such a file through a
-shell command, read it yourself. Where rules and authorities are silent, match
-the surrounding file.
-
-A file there that says that it belongs to the template is not edited here, and
-neither is anything in `scripts/harness/`. A change belongs in the template.
-
-### Research
-
-The surveys behind the template's rules and tools are in
-[nebula](https://github.com/palebluedot4/nebula/tree/main/docs/research). Look
-there before you research a tool or a convention. What matters only to this project
-goes in `docs/research/`: read `.claude/rules/research.md` before you write there.
-What other projects need too belongs in nebula, which everyone can read.
-Show the user the text of an issue for it, with no private name and no fact about
-this project, its users or its data, and open it only when they agree.
-
-### Exceptions to the checks
-
-A check can be wrong for this project, for example where somebody else decides a name.
-Then say which exception you would make, and make it once the user agrees. Keep it
-narrow: one line before one directory, and that before the whole project. Write the
-reason beside it. For one line, use the comment that the tool has for it, naming the
-rule. For more, an update keeps what is in these places:
-
-- Go: `.golangci.yml`, where its examples are.
-- Markdown: a `.markdownlint.jsonc` in the directory, which extends the one at the root.
-- Formatting: `.prettierignore`, or `.prettierrc.yaml` for an option of your own
-  files, but not for Go and shell, which Prettier does not format.
-- A whole check: `project.mk`, as in
-  `CHECKS := $(filter-out markdown-lint,$(CHECKS))`. The format hook does not read this,
-  and still runs its tools on each file that Claude edits. Nor does CI for
-  `workflow-lint`.
-
-### Departures
-
-Rules of the template that do not apply here, by ID and with the reason. This
-list wins.
-
-- **GB-5**, for `-s -w` in the `Dockerfile`: they make the program 31% smaller, and
-  `make govulncheck` reads the source, so it loses nothing. A vulnerability scan of the
-  image, or a debugger attached to it, would change this (`docs/research/go-build.md`).
-
-## Working
-
-- Before calling a change finished, use the `review-change` skill. It picks the
-  level, and for a small change that is no review.
-  Also important in this project: what an endpoint accepts or answers, a lifetime,
-  an entry in `docs/requirements/`, and a result accepted in `conformance/`.
-- In a pull request, push once the review's fixes are done and not after each round:
-  every push runs the conformance suite. Answer each thread before you resolve it.
-- Before a run with nobody watching, write an ExecPlan: `docs/exec-plans/PLANS.md`.
-- Issues and specs are GitHub issues: `docs/agents/issue-tracker.md`. The triage
-  labels are in `docs/agents/triage-labels.md`. `gh api` runs in the sandbox, which
-  cannot reach GitHub, so give the user the command.
-- `docs/harness.md` says why each control on this work exists. Read it before you
-  change one.
-- Your sandbox cannot write some tracked files, such as those in `.claude/hooks/` and
-  `scripts/harness/`: `docs/harness.md` names them. A `git switch` or `git rebase` that
-  changes one leaves the old file there, and says "unable to unlink". So ask the user to
-  run it, and never commit such a leftover.
-
 ## Dependencies
 
-- Before you add or update a package, tool, action, skill or plugin, read
-  `.claude/rules/dependencies.md`. It does not load by itself for a command.
 - Where the standard library does not cover a need, a `golang.org/x` package that fits
   comes first, but not `x/exp`; then the most widely endorsed one, with the evidence in
   `docs/research/`.
-- Routine updates need no question.
 - Besides npm packages and the tools that the template pins, Dependabot does not see two
   things. The `go` line goes up in all three `go.mod` files together with the `golang`
   image. The conformance suite's images go up together with the scripts that
@@ -160,14 +118,33 @@ list wins.
 - Held versions: PostgreSQL stays on 18, MongoDB on the version that the conformance
   suite names, and the runner's Python on its minor version.
 
-## Commits
+## Working
 
-- Conventional Commits, without a scope: `fix: correct a link`.
-- A body says why, when the title and the diff do not show it. Otherwise leave it
-  out.
+- Before calling a change finished, use the `review-change` skill. These count as
+  important here too: what an endpoint accepts or answers, a lifetime, an entry in
+  `docs/requirements/`, and a result accepted in `conformance/`.
+- In a pull request, push once the review's fixes are done and not after each round:
+  every push runs the conformance suite. Answer each thread before you resolve it.
+- Your sandbox cannot write some tracked files, such as those in `.claude/hooks/` and
+  `scripts/harness/`: `docs/harness.md` names them. Ask the user to run a `git switch` or
+  `git rebase` that changes one: in the sandbox it says "unable to unlink" and leaves the
+  old file there, which you never commit.
+- The sandbox cannot reach GitHub either. A `gh` command that `.claude/settings.json`
+  does not list under `excludedCommands`, such as `gh api`, is for the user to run.
+- Every claim in a commit message, a release or a document is literally true. Open its
+  source; if you find none, say so. "Passes the OpenID conformance suite for Basic OP" is
+  a claim; "certified" or "compliant" is not, until it is.
+- Conventional Commits, without a scope: `fix: correct a link`. The hook checks the
+  form. A body says why, when the title and the diff do not show it.
 - No line credits an AI or a co-author: whoever commits a change answers for it.
 - American English, as in the Go standard library and OAuth's own names. `make spell`
   catches common British spellings, not all of them.
-- Every claim in a commit message or a document is literally true. "Passes the OpenID
-  conformance suite for Basic OP" is a claim; "certified" or "compliant" is not, until
-  it is.
+
+## Departures
+
+Rules of the template that do not apply here, by ID and with the reason. This
+list wins.
+
+- **GB-5**, for `-s -w` in the `Dockerfile`: they make the program 31% smaller, and
+  `make govulncheck` reads the source, so it loses nothing. A vulnerability scan of the
+  image, or a debugger attached to it, would change this (`docs/research/go-build.md`).
