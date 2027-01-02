@@ -123,10 +123,13 @@ function messages(
 ): Map<string, string> {
   const skipsBots = opener === "" || bots.has(opener);
   // On a new branch GitHub gives zeros for the base, and after a forced push a
-  // commit that the clone lacks. Then only the newest commit is checked.
+  // commit that the clone lacks. Then only the newest commit is checked. In a
+  // pull request the base is a branch, which can be deleted by the time somebody
+  // runs CI again. Then every commit that the default branch lacks is checked.
   const known =
     spawnSync("git", ["cat-file", "-e", `${base}^{commit}`]).status === 0;
-  const range = known ? [`${base}..${head}`] : ["--max-count=1", head];
+  const range = known ? [`${base}..${head}`] : [head];
+  if (!known && opener === "") range.push("--max-count=1");
   if (opener !== "" && defaultBranch !== "") range.push(`^${defaultBranch}`);
   const commits = git("rev-list", ...range)
     .split("\n")

@@ -20,7 +20,9 @@ stamp are in [`go-build.md`](go-build.md), and the image itself in
 protects `v*` tags (`docs/harness.md`), and release immutability was turned on
 before the first GitHub Release. The checkout that builds the images, now in
 `integration.yml`, is unchanged, and there
-is no release workflow. Recommendation 5 still waits for a consumer. The rest
+is no release workflow. Recommendation 5 still waits for a consumer. Since January
+2027 the template's skill `release` picks the number and writes the notes, where
+recommendation 1 left the number open and 4 called a GitHub Release optional. The rest
 of this survey describes 2026-12-23.
 
 Read for it: Semantic Versioning 2.0.0, the Go modules reference and the

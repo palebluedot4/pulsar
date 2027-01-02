@@ -15,7 +15,11 @@ differs from them, they win, and one of the two needs a correction: say so.
 - **RES-1. Look first**, in this folder and then in the
   [template's surveys](https://github.com/palebluedot4/nebula/tree/main/docs/research):
   the question may be answered. One subject is one file, named after it, with no date
-  or number, which would go wrong at the first correction.
+  or number, which would go wrong at the first correction. Only what matters to this
+  project alone goes here. What other projects need too belongs in the template, which
+  everyone can read: show the user the text of an issue for it, with no private name
+  and no fact about this project, its users or its data, and open it only when they
+  agree.
 - **RES-2. Start with a header.** `checked` and `decides` are always there:
 
   ```yaml

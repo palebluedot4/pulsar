@@ -37,8 +37,7 @@ pins the models and turns Claude Code's auto-updates off for the run.
   says what a case is for: `gap` where a model without the skill falls short, `guard`
   where the skill must not make things worse, and `no-trigger` where it must not fire. A
   case that needs files to start from has a `fixture.sh`, which `--scaffold` runs. The
-  cases of the template's skill, `review-change`, are
-  in the template.
+  cases of the template's skills, `release` and `review-change`, are in the template.
 - **Repository controls** (`AGENTS.md`, hooks, gates) cannot be evaluated
   that way, since the evaluator loads no project configuration. They are not
   evaluated at all: each names other evidence in `docs/harness.md`, as the

@@ -34,4 +34,4 @@ overrides:
   # exhausts it, fixed in 2.13.0. It comes with markdownlint, which runs only
   # expressions of its own and of its configuration. Remove once markdownlint
   # depends on a fixed version.
-  markdownlint>re2js: 2.13.0
+  markdownlint>re2js: 2.13.1

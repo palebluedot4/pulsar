@@ -21,6 +21,10 @@ CLAUDE.local.md
 .claude/settings.local.json
 .claude/worktrees/
 
+# Raw results of skill evals: they hold paths of this machine. The record is
+# results.md beside the cases
+**/.claude/skills/**/evals/results/
+
 # Go: test binaries, profiles, a local workspace
 *.test
 *.out
@@ -37,6 +41,3 @@ CLAUDE.local.md
 # Per run of `make mutation`; the scores worth keeping go in
 # docs/mutation-testing.md
 /mutation/
-
-# Skill eval runs; the summary worth keeping is results.md beside the cases
-/.claude/skills/*/evals/results/
