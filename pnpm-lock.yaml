@@ -184,7 +184,7 @@ settings:
 overrides:
   micromark-extension-math>katex: 0.18.2
   markdownlint-cli2>markdown-it: 15.3.0
-  markdownlint>re2js: 2.13.0
+  markdownlint>re2js: 2.13.1
 
 importers:
 
@@ -611,8 +611,8 @@ packages:
   queue-microtask@1.2.3:
     resolution: {integrity: sha512-NuaNSa6flKT5JaSYQzJok04JzTL1CA6aGhv5rfLW3PgqA+M2ChpZQnAC8h8i4ZFkBS8X5RqkDBHA7r4hej3K9A==}
 
-  re2js@2.13.0:
-    resolution: {integrity: sha512-h0k47YTLehBNpdNqdKHrufKAYnoONVmdJO48AIBKaAzQJDmi2mye7iR2TL/hz9bTuV42zc4LKbGaebJcYZWx0A==}
+  re2js@2.13.1:
+    resolution: {integrity: sha512-fNHfWn57KsnPeIoILk3krO9vp+ss+F4m75yrX6YjvnFfaDGFmwge3Sup78oFDNZxAL/w7BDdKuEQavwm/A3VwQ==}
     engines: {node: '>=20.0.0'}
 
   reusify@1.1.0:
@@ -815,7 +815,7 @@ snapshots:
       micromark-extension-gfm-table: 2.1.2
       micromark-extension-math: 3.1.0
       micromark-util-types: 2.0.3
-      re2js: 2.13.0
+      re2js: 2.13.1
       string-width: 8.3.0
     transitivePeerDependencies:
       - supports-color
@@ -1029,7 +1029,7 @@ snapshots:
 
   queue-microtask@1.2.3: {}
 
-  re2js@2.13.0: {}
+  re2js@2.13.1: {}
 
   reusify@1.1.0: {}
 

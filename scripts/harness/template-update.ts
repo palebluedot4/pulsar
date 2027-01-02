@@ -97,6 +97,11 @@ function droppedEdits(old: string): string[] {
   });
 }
 
+/** Returns the answers without what Copier itself keeps with them. */
+function withoutSettings(answers: string): string {
+  return answers.replaceAll(/^_.*\n/gm, "");
+}
+
 /** Makes a project from some answers and the version that this one is at now. */
 function render(answers: string, directory: string): void {
   const now = readFileSync(answersFile, "utf8");
@@ -107,7 +112,7 @@ function render(answers: string, directory: string): void {
     return value.replace(/^'(.*)'$/, "$1");
   };
   const data = `${directory}.yml`;
-  writeFileSync(data, answers.replaceAll(/^_.*\n/gm, ""));
+  writeFileSync(data, withoutSettings(answers));
   run(
     "uvx",
     copier,
@@ -168,7 +173,6 @@ function showChanges(old: string, now: string): void {
 
 function update(scratch: string, args: readonly string[]): number {
   const old = join(scratch, "old");
-  const same = join(scratch, "same");
   const now = join(scratch, "now");
   const answers = readFileSync(answersFile, "utf8");
 
@@ -193,15 +197,20 @@ function update(scratch: string, args: readonly string[]): number {
     const line = new RegExp(`^${key}: .*$`, "m");
     before = before.replace(line, (own) => line.exec(answersNow)?.[0] ?? own);
   }
-  let isSame = true;
-  try {
-    render(before, same);
-  } catch (error) {
-    if (!(error instanceof CommandError)) throw error;
-    isSame = false;
-    console.error("This version refuses an old answer, so no sample is added.");
+  let same = now;
+  if (withoutSettings(before) !== withoutSettings(answersNow)) {
+    const directory = join(scratch, "same");
+    try {
+      render(before, directory);
+      same = directory;
+    } catch (error) {
+      if (!(error instanceof CommandError)) throw error;
+      console.error(
+        "This version refuses an old answer, so no sample is added.",
+      );
+    }
   }
-  addFiles(old, isSame ? same : now, now);
+  addFiles(old, same, now);
   showChanges(old, now);
   if (conflicting.length > 0) return 3;
   if (dropped.length > 0) return 4;

@@ -3,7 +3,8 @@
 # From the template; changes belong there.
 #
 # Stop: runs `make check` before Claude may finish. -k reports every check that
-# fails, not only the first.
+# fails, not only the first. One after the other, since a project's checks may not run
+# side by side, as two of golangci-lint do not, and the end of the output stays readable.
 #
 # The result is kept with a hash of the working tree, untracked files included.
 # A tree that passed is not checked again, and a failure is reported once per

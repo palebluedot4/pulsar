@@ -33,11 +33,12 @@ history of each control, is in
 ### Permission rules, in `.claude/settings.json`
 
 - **Why:** An accident that is hard to undo: a secret read, the commit hook
-  skipped. A push asks first. Anthropic advises a deny rule for what must not
-  happen. Five `gh` commands that only read are allowed, since they run outside the
-  sandbox and would ask each time
+  skipped. A push asks first, and so does a release or a `gh` command that posts a
+  file, which could be one that Claude may not read. Anthropic advises a deny rule for
+  what must not happen. Five `gh` commands that only read are allowed, since they run
+  outside the sandbox and would ask each time
 - **Proof:** None yet in this project
-- **Misses:** The same act written another way, such as `git -C . push`, or
+- **Misses:** The same act written another way, such as `sh -c 'git push'`, or
   `git commit -m "fix: a" -n`. The rules match text. CI checks a pull request's
   commits again
 
@@ -53,18 +54,20 @@ history of each control, is in
   session started in: `.claude/hooks/`, `.githooks/`, `scripts/harness/`, `bin/` and
   `node_modules/`. Also the configuration that can name a plugin: `.prettierrc.yaml`.
   Claude Code itself adds `.claude/settings.json` and `.claude/skills/`
-- **Misses:** File tools, hooks, `git push` and some `gh` commands run outside it. The
-  largest gap is the Stop hook: it runs `make check`, and with it any test or script
-  that Claude wrote, with the user's own rights. Seen on 2026-11-05, when that hook
-  downloaded a file that the sandbox could not reach. Smaller ones are a file of this
-  project that the configuration above names, such as a plugin, and a push from a linked
-  worktree, which runs its `.githooks/`
+- **Misses:** File tools, hooks, `git push` and the `gh` commands under
+  `excludedCommands` run outside it. They are named one by one, because others, such as
+  `gh run download`, can write files that the hooks run. The largest gap is the Stop
+  hook: it runs `make check`, and with it any test or script that Claude wrote, with
+  the user's own rights. Seen on 2026-11-05, when that hook downloaded a file that the
+  sandbox could not reach. Smaller ones are a file of this project that the
+  configuration above names, such as a plugin, and a push from a linked worktree, which
+  runs its `.githooks/`
 - **Needs:** macOS, or Linux or WSL2 with `bubblewrap` and `socat`: Claude Code does
   not start here without it. The user runs what needs the network or Docker:
   `make setup`, `make template-update`, `make govulncheck`, `make db`,
-  `make conformance` and `make examples`. The user also runs any Git command that
-  changes a file that is read-only there, such as a switch to a branch with another
-  version of it
+  `make conformance`, `make examples` and every other `gh` command, such as `gh api`.
+  The user also runs any Git command that changes a file that is read-only there, such
+  as a switch to a branch with another version of it
 
 ### Shared tools in worktrees, in `.claude/settings.json`
 
